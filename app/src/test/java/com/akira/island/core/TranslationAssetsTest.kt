@@ -31,11 +31,25 @@ class TranslationAssetsTest {
     }
 
     @Test
+    fun turkishIncludesTheExistingCatalogAndPreservesPlaceholders() {
+        val baseline = Json.parseToJsonElement(File(assets, "fr.json").readText()).jsonObject.keys
+        val table = Json.parseToJsonElement(File(assets, "tr.json").readText()).jsonObject
+        assertTrue(table.keys.containsAll(baseline))
+        for ((key, value) in table) {
+            val text = value.jsonPrimitive.content
+            assertTrue("Blank translation for $key", text.isNotBlank())
+            assertEquals(key, placeholders.findAll(key).map { it.value }.sorted().toList(),
+                placeholders.findAll(text).map { it.value }.sorted().toList())
+        }
+    }
+
+    @Test
     fun translatedLanguagesAreSelectable() {
         assertEquals("id", AppLanguage.ID.code)
         assertEquals("pt", AppLanguage.PT.code)
         assertEquals("kk", AppLanguage.KK.code)
         assertEquals("fr", AppLanguage.FR.code)
         assertEquals("es", AppLanguage.ES.code)
+        assertEquals("tr", AppLanguage.TR.code)
     }
 }

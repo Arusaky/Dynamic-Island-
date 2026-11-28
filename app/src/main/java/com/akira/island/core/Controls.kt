@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import android.view.KeyEvent
 
 /** Команды, которые капсула отдаёт системе: плеер, таймер, фонарик, громкость. */
 object Controls {
@@ -41,26 +42,55 @@ object Controls {
     // Плеер
 
     /** Своя кнопка плеера — «Нравится» или «Не нравится». */
-    fun playerAction(action: String) {
-        mediaController?.transportControls?.sendCustomAction(action, null)
+    fun playerAction(action: String, pkg: String? = null) {
+        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+        runCatching { controller.transportControls.sendCustomAction(action, null) }
     }
 
-    fun playPause() {
-        val c = mediaController ?: return
-        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
-        else c.transportControls.play()
+    fun playPause(pkg: String? = null) {
+        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+        runCatching {
+            val playback = controller.playbackState
+            val pause = playback?.state == PlaybackState.STATE_PLAYING || playback?.state == PlaybackState.STATE_BUFFERING
+            val action = if (pause) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
+            val actions = playback?.actions ?: 0L
+            val key = when {
+                actions and PlaybackState.ACTION_PLAY_PAUSE != 0L -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                pause -> KeyEvent.KEYCODE_MEDIA_PAUSE
+                else -> KeyEvent.KEYCODE_MEDIA_PLAY
+            }
+            if (actions and action != 0L || !controller.dispatchMediaPress(key)) {
+                if (pause) controller.transportControls.pause() else controller.transportControls.play()
+            }
+        }
     }
 
-    fun next() {
-        mediaController?.transportControls?.skipToNext()
+    fun next(pkg: String? = null) = track(pkg, PlaybackState.ACTION_SKIP_TO_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
+
+    fun prev(pkg: String? = null) = track(pkg, PlaybackState.ACTION_SKIP_TO_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
+
+    private fun track(pkg: String?, action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
+        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+        runCatching { controller.transportOrKey(action, key, command) }
     }
 
-    fun prev() {
-        mediaController?.transportControls?.skipToPrevious()
+    private fun MediaController.transportOrKey(action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
+        val actions = playbackState?.actions ?: 0L
+        if (actions and action != 0L || !dispatchMediaPress(key)) {
+            transportControls.command()
+        }
     }
 
-    fun seekTo(ms: Long) {
-        mediaController?.transportControls?.seekTo(ms)
+    private fun MediaController.dispatchMediaPress(key: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val handled = dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0))
+        dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
+        return handled
+    }
+
+    fun seekTo(ms: Long, pkg: String? = null) {
+        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+        runCatching { controller.transportControls.seekTo(ms) }
     }
 
     // Таймер
@@ -133,6 +163,17 @@ object Controls {
                 intent.send()
             }
         }.isSuccess
+    }
+
+    internal fun openNotice(context: Context, notice: Notice) {
+        val message = notice.message ?: return
+        if (IslandBus.locked.value || IslandBus.reply.value != null) return
+        if (!send(context, message.intent)) openApp(context, message.pkg)
+        if (IslandBus.notice.value?.id == notice.id) {
+            IslandBus.messageDetail.value = false
+            IslandBus.noticeHold.value = false
+            IslandBus.notice.value = null
+        }
     }
 
     /** Отправить ответ через кнопку «Ответить» из уведомления — так же, как это делает шторка. */

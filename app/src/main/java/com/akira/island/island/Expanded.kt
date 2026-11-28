@@ -293,7 +293,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
         }
 
         MediaTimeline(m, s, lyrics)
-        MediaControls(m.like, m.dislike, m.playing)
+        MediaControls(m.pkg, m.like, m.dislike, m.playing)
     }
 }
 
@@ -331,7 +331,7 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>) {
             fraction = { if (m.durationMs > 0) m.positionAt(clock.value).toFloat() / m.durationMs else 0f },
             color = Color.White,
             enabled = m.canSeek && m.durationMs > 0,
-            onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong()) },
+            onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg) },
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -347,15 +347,15 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>) {
  * а кнопки при этом не перерисовываются.
  */
 @Composable
-private fun MediaControls(like: PlayerAction?, dislike: PlayerAction?, playing: Boolean) {
+private fun MediaControls(pkg: String, like: PlayerAction?, dislike: PlayerAction?, playing: Boolean) {
     val context = LocalContext.current
     val ratings: @Composable () -> Unit = {
         like?.let { a ->
             RoundButton(if (a.on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, size = 30.dp, bg = Color.Transparent,
-                fg = if (a.on) Tints.Red else Dim, iconScale = 0.66f) { Controls.playerAction(a.action) }
+                fg = if (a.on) Tints.Red else Dim, iconScale = 0.66f) { Controls.playerAction(a.action, pkg) }
         }
         dislike?.let { a ->
-            RoundButton(Icons.Rounded.HeartBroken, size = 30.dp, bg = Color.Transparent, fg = Dim, iconScale = 0.62f) { Controls.playerAction(a.action) }
+            RoundButton(Icons.Rounded.HeartBroken, size = 30.dp, bg = Color.Transparent, fg = Dim, iconScale = 0.62f) { Controls.playerAction(a.action, pkg) }
         }
     }
     val output: @Composable () -> Unit = {
@@ -365,9 +365,9 @@ private fun MediaControls(like: PlayerAction?, dislike: PlayerAction?, playing: 
         val narrow = maxWidth < 260.dp
         val transport: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Ios.back, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.prev() }
-                RoundButton(if (playing) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp, bg = Color.Transparent, iconScale = 0.667f) { Controls.playPause() }
-                RoundButton(Ios.forward, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.next() }
+                RoundButton(Ios.back, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.prev(pkg) }
+                RoundButton(if (playing) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp, bg = Color.Transparent, iconScale = 0.667f) { Controls.playPause(pkg) }
+                RoundButton(Ios.forward, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.next(pkg) }
             }
         }
         if (narrow) Column(Modifier.fillMaxWidth()) {

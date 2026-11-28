@@ -54,4 +54,12 @@ class PaymentRulesTest {
         assertEquals("12.50 USD", PayScreenParser.amount("Карта *1234. Покупка 12.50 USD"))
         assertTrue(PayScreenParser.ready("Для оплаты поднесите телефон к терминалу"))
     }
+
+    @Test
+    fun passwordAndCredentialWindowsAreNotGooglePaymentCandidates() {
+        assertFalse(PayScreenParser.isGooglePaymentCandidate("com.google.android.gms.credential.manager.PasswordActivity"))
+        assertFalse(PayScreenParser.isGooglePaymentCandidate("com.google.android.gms.tapandpay.support.CredentialActivity"))
+        assertTrue(PayScreenParser.isGooglePaymentCandidate("com.google.android.gms.tapandpay.ui.PaymentActivity"))
+        assertFalse(PayScreenParser.ready("Google Password Manager"))
+    }
 }

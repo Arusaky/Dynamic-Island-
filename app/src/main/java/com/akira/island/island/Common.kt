@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
@@ -96,10 +97,11 @@ import kotlinx.coroutines.launch
 
 /** Анимация формы острова по настройкам «Стиль раскрытия», «Длительность» и «Упругость». */
 fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
-    val damping = if (s.reduceEffects) 1f else s.elasticity.damping
+    val damping = if (s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
         ExpandStyle.SMOOTH -> tween(animDurationMs(s), easing = FastOutSlowInEasing)
+        ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
         ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
         ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
     }
@@ -108,7 +110,7 @@ fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
 /** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
 fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
     ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SMOOTH -> tween(animDurationMs(s) / 2)
+    ExpandStyle.SMOOTH, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
     else -> spring(stiffness = animStiffness(s) * 6f)
 }
 
@@ -248,6 +250,9 @@ fun rememberHaptic(): () -> Unit {
 fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5) {
     val moving = playing && animate
     val time = rememberFxClock(moving)
+    val tint = remember(color) { equalizerTint(color) }
+    val highlight = remember(tint) { lerp(tint, Color.White, 0.32f) }
+    val brush = remember(tint, highlight) { androidx.compose.ui.graphics.Brush.verticalGradient(listOf(highlight, tint)) }
     Canvas(modifier) {
         // Промежуток в 1,6 раза шире полоски
         val w = size.width / (bars + (bars - 1) * 1.6f)
@@ -262,13 +267,24 @@ fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifi
             }
             val bh = (size.height * h).coerceAtLeast(w)
             drawRoundRect(
-                color = color,
+                brush = brush,
                 topLeft = Offset(i * 2.6f * w, (size.height - bh) / 2),
                 size = Size(w, bh),
                 cornerRadius = CornerRadius(w / 2),
             )
         }
     }
+}
+
+internal fun equalizerTint(color: Color): Color {
+    if (color.luminance() >= 0.24f) return color
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val mid = (low + high) / 2f
+        if (lerp(color, Color.White, mid).luminance() >= 0.24f) high = mid else low = mid
+    }
+    return lerp(color, Color.White, high)
 }
 
 /** Батарейка как в iOS: заливка по уровню заряда и «носик» справа. */

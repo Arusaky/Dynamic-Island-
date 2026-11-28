@@ -144,10 +144,9 @@ class IslandService : AccessibilityService() {
     private var visible = true
     private var body = Rect.Zero
     private var bubble = Rect.Zero
-    /** С какого момента (uptimeMillis) окно касаний ждёт перекладки; 0 — не ждёт */
-    private var touchSince = 0L
+    private var touchPending = false
     private val touchUpdate = Runnable {
-        touchSince = 0L
+        touchPending = false
         updateTouchWindow()
     }
     /** Скриншот без острова: снимок — когда окно уже прозрачное, остров возвращается после */
@@ -196,8 +195,9 @@ class IslandService : AccessibilityService() {
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
         PixelFormat.TRANSLUCENT,
     ).apply {
-        gravity = Gravity.TOP or Gravity.START
+        gravity = Gravity.TOP or Gravity.LEFT
         title = "DynamicIslandTouch"
+        flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         x = -10
         y = -10
         cutoutAlways()
@@ -371,6 +371,7 @@ class IslandService : AccessibilityService() {
                                 // До целых пикселей: доли пикселя в конце пружины не двигают окна
                                 onBodyBounds = { r -> val q = r.snapped(); if (q != body) { body = q; onBoundsChanged() } },
                                 onBubbleBounds = { r -> val q = r.snapped(); if (q != bubble) { bubble = q; onBoundsChanged() } },
+                                onIdleNetworkVisible = { NetworkRates.idleVisible.value = it },
                                 onBackdropSampler = { sampler ->
                                     backdropSampler = sampler
                                     if (sampler == null) { backdropGeometry = null; scheduleBackdrop() }
@@ -398,6 +399,7 @@ class IslandService : AccessibilityService() {
             }
         }
         drawRoot.addView(compose)
+        drawRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleTouchWindow() }
         drawRoot.viewTreeObserver.addOnPreDrawListener {
             // Sample animated graphics-layer transforms even when content itself is cached.
             backdropSampler?.invoke()
@@ -515,6 +517,7 @@ class IslandService : AccessibilityService() {
         // «У камеры»: в альбомной ориентации остров повёрнут к краю с камерой; иначе — как обычно, сверху
         val turn = if (landscape && s.landscape == LandscapeMode.CAMERA) rotation else 0
         IslandBus.contentRotation.value = turn
+        NetworkRates.overlayVisible.value = visible
         display?.visibility = if (visible) View.VISIBLE else View.GONE
         // Остров спрятан — выключен, вне расписания, на экране блокировки или в повороте (скажем, смотрят видео):
         // Compose в его окне не рисует и не просыпается ради анимаций и эквалайзера, пока остров снова не покажется.
@@ -533,7 +536,9 @@ class IslandService : AccessibilityService() {
      */
     private fun placeDisplayWindow(s: IslandSettings, rotation: Int): Boolean {
         val band = dp(windowBandDp(s))
-        val offset = dp(s.topOffset - ISLAND_PAD_DP)
+        val offsetDp = s.topOffsetDp - ISLAND_PAD_DP
+        val offset = if (offsetDp % 1f == 0f) dp(offsetDp.toInt()) else
+            kotlin.math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetDp, resources.displayMetrics)).toInt()
         val p = displayParams
         val old = listOf(p.width, p.height, p.x, p.y, p.gravity)
         if (rotation == 0) {
@@ -583,14 +588,15 @@ class IslandService : AccessibilityService() {
 
     private fun onBoundsChanged() {
         scheduleBackdrop()
-        // Во время анимации границы меняются каждый кадр, а перекладка окна — вызов системы посреди кадра,
-        // от которого остров может дёрнуться, а на ColorOS — пропасть на треть секунды. Поэтому окно касаний
-        // перекладывается один раз, когда остров замер (120 мс без изменений), а если он движется долго
-        // (пасхалка) — не чаще раза в три секунды
-        val now = SystemClock.uptimeMillis()
-        if (touchSince == 0L) touchSince = now
-        handler.removeCallbacks(touchUpdate)
-        handler.postAtTime(touchUpdate, minOf(now + TOUCH_QUIET_MS, touchSince + TOUCH_MAX_WAIT_MS))
+        scheduleTouchWindow()
+    }
+
+    private fun scheduleTouchWindow() {
+        if (touchPending) return
+        touchPending = true
+        val view = display
+        if (view?.isAttachedToWindow == true) view.postOnAnimation(touchUpdate)
+        else handler.post(touchUpdate)
     }
 
     private fun updateTouchWindow() {
@@ -603,24 +609,21 @@ class IslandService : AccessibilityService() {
                 maxOf(body.right, bubble.right), maxOf(body.bottom, bubble.bottom),
             )
         }
-        val usable = visible && !area.isEmpty
         val origin = IntArray(2)
         display?.getLocationOnScreen(origin)
-        val x = if (usable) origin[0] + floor(area.left).toInt() else -10
-        val y = if (usable) origin[1] + floor(area.top).toInt() else -10
-        val w = if (usable) ceil(area.width).toInt().coerceAtLeast(1) else 1
-        val h = if (usable) ceil(area.height).toInt().coerceAtLeast(1) else 1
+        val left = origin[0] + floor(area.left).toInt()
+        val right = origin[0] + ceil(area.right).toInt()
+        val bottom = origin[1] + ceil(area.bottom).toInt()
+        val top = maxOf(origin[1] + floor(area.top).toInt(), if (IslandBus.contentRotation.value == 0) dp(STATUS_BAR_SWIPE_DP) else 0)
+        val usable = visible && IslandBus.screenOn.value && !area.isEmpty && bottom > top && right > left
+        val x = if (usable) left else -10
+        val y = if (usable) top else -10
+        val w = if (usable) right - left else 1
+        val h = if (usable) bottom - top else 1
         val flags = if (usable) touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else touchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         if (touchParams.x == x && touchParams.y == y && touchParams.width == w && touchParams.height == h &&
             touchParams.flags == flags
-        ) return
-        // Остров чуть сдвинулся или уменьшился, но остался внутри окна касаний — окно не трогаем: каждая
-        // перекладка — лишний вызов системы и риск мигания на некоторых оболочках
-        val slack = dp(8)
-        if (usable && flags == touchParams.flags && x >= touchParams.x && y >= touchParams.y &&
-            x + w <= touchParams.x + touchParams.width && y + h <= touchParams.y + touchParams.height &&
-            touchParams.width - w <= slack && touchParams.height - h <= slack
         ) return
         touchParams.x = x
         touchParams.y = y
@@ -709,7 +712,7 @@ class IslandService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         scrollToTop?.onAccessibilityEvent(event)
         when (event?.eventType) {
-            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> onWindowsChanged()
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> onWindowsChanged(event)
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> onWindowState(event)
             AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
                 clockReader?.onContentChanged(event)
@@ -772,9 +775,17 @@ class IslandService : AccessibilityService() {
     }
 
     /** Пока открыт ввод ответа: клавиатуру спрятали («Назад») — ввод закрывается, как в шторке. */
-    private fun onWindowsChanged() {
+    private fun onWindowsChanged(event: AccessibilityEvent) {
         checkUnlock()
         updateShadeState()
+        val foregroundChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
+            AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED
+        if (IslandBus.screenOn.value && !IslandBus.keyguard.value &&
+            (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)) {
+            foregroundWindow()?.let { (pkg, cls) ->
+                if (pkg != IslandBus.foregroundPackage.value) updateForeground(pkg, cls)
+            }
+        }
         if (IslandBus.reply.value == null) return
         if (keyboardShown()) {
             keyboardSeen = true
@@ -798,6 +809,7 @@ class IslandService : AccessibilityService() {
         if (!keyguardShown || !IslandBus.screenOn.value) return
         if (keyguard?.isKeyguardLocked == false) {
             keyguardShown = false
+            faceUnlock?.onDevicePresent()
             events?.onUnlocked()
         }
     }
@@ -809,13 +821,34 @@ class IslandService : AccessibilityService() {
         val cls = event.className?.toString().orEmpty()
         if (pkg == "com.android.systemui" || isKeyboard(pkg, cls)) return
         // Окно оплаты из сервисов Google (поднесли телефон к терминалу) — не «открытое приложение»
-        if (pkg == PayMonitor.GMS && "tapandpay" in cls.lowercase()) {
-            PayMonitor.onTapAndPay(this)
+        if (pkg == PayMonitor.GMS && PayScreenParser.isGooglePaymentCandidate(cls)) {
             payReader?.onTapAndPay()
             setScreenEvents(true)
             return
         }
         if (pkg == packageName && !cls.endsWith("Activity")) return
+        val focused = foregroundWindow()
+        if (focused == null || pkg == focused.first) updateForeground(pkg, cls)
+    }
+
+    private fun foregroundWindow(): Pair<String, String>? = runCatching {
+        windows.asSequence()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) }
+            .sortedByDescending { it.isActive }
+            .mapNotNull { window ->
+                val root = window.root ?: return@mapNotNull null
+                val pkg = root.packageName?.toString().orEmpty()
+                val cls = root.className?.toString().orEmpty()
+                @Suppress("DEPRECATION")
+                root.recycle()
+                (pkg to cls).takeIf {
+                    pkg.isNotBlank() && pkg != "com.android.systemui" && !isKeyboard(pkg, cls) &&
+                        !(pkg == PayMonitor.GMS && PayScreenParser.isGooglePaymentCandidate(cls))
+                }
+            }.firstOrNull()
+    }.getOrNull()
+
+    private fun updateForeground(pkg: String, cls: String) {
         // Открыли банк или кошелёк из другого приложения — подсказка оплаты; ушли из него — подсказка уходит
         PayMonitor.onForeground(pkg)
         if (IslandBus.foregroundPackage.value != pkg && pkg != packageName) PayMonitor.onAppOpened(this, pkg)
@@ -857,6 +890,8 @@ class IslandService : AccessibilityService() {
 
     override fun onDestroy() {
         faceUnlock?.stop(); faceUnlock = null
+        NetworkRates.overlayVisible.value = false
+        NetworkRates.idleVisible.value = false
         networkRateMonitor?.stop(); networkRateMonitor = null
         backdropClosed = true
         backdropSampler = null
@@ -869,6 +904,7 @@ class IslandService : AccessibilityService() {
         stopService(Intent(this, KeepAliveService::class.java))
         handler.removeCallbacks(shoot)
         handler.removeCallbacks(showAgain)
+        display?.removeCallbacks(touchUpdate)
         handler.removeCallbacks(touchUpdate)
         runCatching { displays?.unregisterDisplayListener(displayListener) }
         IslandBus.egg.value = false
@@ -931,8 +967,7 @@ class TouchRoot(
 
 /** Высота окна острова без поправки на крупный текст, dp */
 private const val WINDOW_BAND_DP = 480
-private const val TOUCH_QUIET_MS = 120L
-private const val TOUCH_MAX_WAIT_MS = 3000L
+private const val STATUS_BAR_SWIPE_DP = 8
 
 /** Границы до целых пикселей наружу */
 private fun Rect.snapped() = Rect(floor(left), floor(top), ceil(right), ceil(bottom))

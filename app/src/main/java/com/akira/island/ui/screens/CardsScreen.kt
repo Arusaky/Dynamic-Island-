@@ -17,10 +17,15 @@ import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
+import com.akira.island.ui.AppPicker
 import com.akira.island.ui.Group
+import com.akira.island.ui.GroupItem
 import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.IconAction
 import com.akira.island.ui.Page
@@ -32,6 +37,7 @@ import com.akira.island.ui.Tile
 @Composable
 fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
+    var pickMediaApps by rememberSaveable { mutableStateOf(false) }
     fun set(block: IslandSettings.() -> IslandSettings) = SettingsRepo.update(block)
 
     Page(tr("Динамические карточки", "Dynamic cards"), onBack,
@@ -41,6 +47,16 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             GroupToggle(Pos.First, Icons.Outlined.PlayCircle, tr("Управление проигрывателем", "Player controls"),
                 tr("Когда играет музыка и плеер свёрнут", "When music is playing and the player is in the background"),
                 s.cardMedia, color = Tile.Pink) { set { copy(cardMedia = it) } }
+            if (s.cardMedia) {
+                GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Только выбранные плееры", "Only selected media apps"),
+                    tr("Показывать музыку только из выбранных приложений", "Show playback only from selected apps"),
+                    s.mediaOnlySelectedApps, color = Tile.Pink) { set { copy(mediaOnlySelectedApps = it) } }
+                if (s.mediaOnlySelectedApps) {
+                    GroupItem(Pos.Middle, Icons.Outlined.PlayCircle, tr("Приложения для плеера", "Media apps"),
+                        "${s.mediaAllowedApps.size} · " + tr("Выбрать приложения", "Choose apps"),
+                        color = Tile.Pink, onClick = { pickMediaApps = true })
+                }
+            }
             GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Виниловая обложка", "Vinyl artwork"),
                 tr("Медленно вращать обложку во время воспроизведения", "Slowly rotate artwork while music is playing"),
                 s.vinylArt, color = Tile.Pink) { set { copy(vinylArt = it) } }
@@ -98,6 +114,11 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.cardProgress, color = Tile.Teal) { set { copy(cardProgress = it) } }
         }
 
+        GroupToggle(Pos.Single, Icons.Rounded.Downloading, tr("Скорость сети в пустой капсуле", "Network speed in idle capsule"),
+            tr("Показывать ↓ и ↑ вместо часов и батареи, пока нет активностей",
+                "Show download and upload rates instead of clock and battery while idle"),
+            s.idleNetworkRate, color = Tile.Teal) { set { copy(idleNetworkRate = it) } }
+
         if (s.cardProgress) {
             GroupToggle(Pos.Single, Icons.Rounded.Downloading, tr("Общая скорость сети", "Total network speed"),
                 tr("Примерные ↓ и ↑ во время загрузки; это не скорость отдельного файла", "Approximate download and upload totals during a transfer, not the speed of one file"),
@@ -121,4 +142,12 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 "The island recognizes one special song and puts on a little show to its beat. Which one? Try to guess"),
             s.easterEggs, color = Tile.Red) { set { copy(easterEggs = it) } }
     }
+    if (pickMediaApps) AppPicker(
+        tr("Приложения для плеера", "Media apps"), s.mediaAllowedApps,
+        onDismiss = { pickMediaApps = false },
+        onApply = { selected ->
+            set { copy(mediaAllowedApps = selected) }
+            pickMediaApps = false
+        },
+    )
 }

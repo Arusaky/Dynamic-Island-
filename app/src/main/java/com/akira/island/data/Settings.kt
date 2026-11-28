@@ -27,6 +27,7 @@ enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
     SPRING("Пружина", "Spring"),
     SMOOTH("Плавно", "Smooth"),
+    HYPEROS("Быстрое раскрытие (HyperOS)", "Quick expansion (HyperOS)"),
     INSTANT("Без анимации", "No animation"),
     ;
 
@@ -172,7 +173,7 @@ enum class MessageIconPosition(private val ru: String, private val en: String) {
  */
 @Serializable
 enum class AppLanguage(val code: String) {
-    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es");
+    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es"), TR("tr");
 
     val title: String
         get() = when (this) {
@@ -184,6 +185,7 @@ enum class AppLanguage(val code: String) {
             KK -> "Қазақ тілі"
             FR -> "Français"
             ES -> "Español"
+            TR -> "Türkçe"
         }
 }
 
@@ -460,6 +462,17 @@ data class IslandSettings(
     val actionColorEnabled: Boolean = false,
     val actionColor: Long = 0xFFC6C3F7,
 
+    val mediaOnlySelectedApps: Boolean = false,
+    val mediaAllowedApps: Set<String> = emptySet(),
+    val idleNetworkRate: Boolean = false,
+
+    // Tenths of a dp. Null preserves the whole-dp values saved by earlier versions.
+    val fineWidth: Int? = null,
+    val fineHeight: Int? = null,
+    val fineOffsetX: Int? = null,
+    val fineOffsetY: Int? = null,
+    val fineNotchOffsetY: Int? = null,
+
 ) {
     val notificationIconPosition: MessageIconPosition
         get() = messageIconPosition ?: if (messageIconRight) MessageIconPosition.RIGHT else MessageIconPosition.LEFT
@@ -480,7 +493,15 @@ data class IslandSettings(
     }
 
     /** Отступ острова сверху: у «Как вырез» остров начинается от самого края экрана */
-    val topOffset: Int get() = if (notch) notchOffsetY.coerceIn(-10, 30) else offsetY
+    val widthDp: Float get() = fineWidth?.coerceIn(500, 4000)?.div(10f) ?: width.toFloat()
+    val heightDp: Float get() = fineHeight?.coerceIn(180, 900)?.div(10f) ?: height.toFloat()
+    val offsetXDp: Float get() = fineOffsetX?.coerceIn(-2000, 2000)?.div(10f) ?: offsetX.toFloat()
+    val topOffsetDp: Float get() = if (notch) {
+        fineNotchOffsetY?.coerceIn(-100, 300)?.div(10f) ?: notchOffsetY.coerceIn(-10, 30).toFloat()
+    } else {
+        fineOffsetY?.coerceIn(-100, 1200)?.div(10f) ?: offsetY.toFloat()
+    }
+    val topOffset: Int get() = kotlin.math.round(topOffsetDp).toInt()
 
     /** Пляшет ли эквалайзер */
     val liveEqualizer: Boolean get() = fxEqualizer && !reduceEffects

@@ -43,6 +43,9 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 - 📶 **Hotspot**: persistent state, a settings shortcut and client counts when reliable system information is available.
 - ⬇️ **Transfer speed in expanded download cards**: app-provided details or optional approximate total network rates ↓/↑, preserving actual download percentages.
 - 🔓 **Face ID · face only**: optional verified face-unlock animation using separately configured Shizuku. PIN and fingerprint unlock are not presented as Face ID.
+  - To check compatibility, turn on the island and face recognition, start Shizuku 13 or newer using ADB, and grant access. Tap **Check**, turn off the screen, then unlock with your face.
+  - **Shizuku connection failed** means the app could not connect to the service. Restart Shizuku and retry. **System event stream is unavailable** means the service connected but could not read the required event stream.
+  - If the source is connected and you still see **Waiting** after a few face unlocks, compatibility with that firmware is unconfirmed. Some Samsung One UI builds do not expose the required signals. The animation preview shows how the effect looks.
 - ⏰ **Create alarms**, auto-hide the idle island, scroll to top in supported apps and keep cards open on outside touch.
 - 🔋 **Battery**: an icon filled according to the current charge and optional approximate charging-time estimates.
 - 🔔 **Notifications**: history, display styles, duration, silent messages, per-app rules and missing-notification diagnostics.

@@ -39,4 +39,22 @@ class SettingsCompatibilityTest {
         assertEquals(before, json.decodeFromString<IslandSettings>(json.encodeToString(before)))
         assertEquals(AppLanguage.ES, json.decodeFromString<IslandSettings>("""{"language":"ES"}""").language)
     }
+
+    @Test
+    fun precisionAndNewOptionsRoundTripWithOldPlacementDefaults() {
+        val legacy = json.decodeFromString<IslandSettings>("""{"width":101,"height":33,"offsetX":-7,"offsetY":19}""")
+        assertEquals(101f, legacy.widthDp, 0f)
+        assertEquals(-7f, legacy.offsetXDp, 0f)
+        assertEquals(19f, legacy.topOffsetDp, 0f)
+        val edited = legacy.copy(fineWidth = 1015, fineHeight = 331, fineOffsetX = -73, fineOffsetY = 194,
+            fineNotchOffsetY = -19, mediaOnlySelectedApps = true, mediaAllowedApps = setOf("com.example.player"),
+            idleNetworkRate = true, expandStyle = ExpandStyle.HYPEROS)
+        val restored = json.decodeFromString<IslandSettings>(json.encodeToString(edited))
+        assertEquals(edited, restored)
+        assertEquals(101.5f, restored.widthDp, 0f)
+        assertEquals(33.1f, restored.heightDp, 0f)
+        assertEquals(-7.3f, restored.offsetXDp, 0f)
+        assertEquals(19.4f, restored.topOffsetDp, 0f)
+        assertEquals(-1.9f, restored.copy(notch = true).topOffsetDp, 0f)
+    }
 }

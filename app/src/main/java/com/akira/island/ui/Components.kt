@@ -397,7 +397,6 @@ fun GroupStepSlider(
     title: String,
     value: Int,
     range: IntRange,
-    unit: String = "dp",
     action: Pair<String, () -> Unit>? = null,
     color: Color? = null,
     onChange: (Int) -> Unit,
@@ -423,7 +422,7 @@ fun GroupStepSlider(
                 Spacer(Modifier.width(4.dp))
             }
             Box(Modifier.clip(CircleShape).background(Ui.IconBg).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text("$value $unit", color = Ui.Text, fontSize = 14.sp)
+                Text(formatDp(value / 10f) + " dp", color = Ui.Text, fontSize = 14.sp)
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -505,3 +504,7 @@ fun <T> ChoiceDialog(
         confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Закрыть", "Close"), color = Ui.Primary) } },
     )
 }
+
+internal fun formatDp(value: Float): String = java.text.NumberFormat.getNumberInstance(com.akira.island.core.Lang.locale).apply {
+    maximumFractionDigits = 1
+}.format(value)

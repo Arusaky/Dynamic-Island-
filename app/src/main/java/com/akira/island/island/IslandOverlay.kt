@@ -11,7 +11,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.State
@@ -152,6 +151,7 @@ fun IslandOverlay(
     onBubbleBounds: (Rect) -> Unit = {},
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
+    onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
 ) {
     val saved by SettingsRepo.state.collectAsState()
     val powerSave by IslandBus.powerSave.collectAsState()
@@ -325,7 +325,7 @@ fun IslandOverlay(
     val secondary = if (!s.bubble || primary.transient || incoming || calibrating || s.collapseOnShade && shadeOpen) null
     else secondaryWithPendingAlarm(acts, primary)
     val showExpanded = expanded && !primary.transient && !incoming && !calibrating && !(s.collapseOnShade && shadeOpen)
-    val h = s.height.dp
+    val h = s.heightDp.dp
 
     // Пузырь уходит с анимацией, поэтому помним последнюю активность в нём
     val lastSecondary = remember { arrayOfNulls<Act>(1) }
@@ -371,6 +371,14 @@ fun IslandOverlay(
     val timedHidden = autoHideEligible && idleTimedOut
     // Explicitly hiding the empty capsule retains its previous non-interactive behavior.
     val hidden = timedHidden || s.hideIdle && primary is Act.Idle && secondary == null && !showExpanded && !calibrating && !(s.evLock && keyguard)
+    val idleRateVisible = s.idleNetworkRate && !hidden && !showExpanded && !keyguard && !calibrating &&
+        !(s.collapseOnShade && shadeOpen) && primary is Act.Idle
+    if (onIdleNetworkVisible != null) {
+        DisposableEffect(idleRateVisible) {
+            onIdleNetworkVisible(idleRateVisible)
+            onDispose { onIdleNetworkVisible(false) }
+        }
+    }
     val wakeBounds = remember { mutableStateOf(Rect.Zero) }
 
     // Спрятанный остров не ловит касания, даже пока уходит
@@ -434,10 +442,10 @@ internal fun CameraWakeTarget(s: IslandSettings, onBounds: (Rect) -> Unit, onWak
     val label = tr("Показать остров", "Show the island")
     Box(Modifier.layout { measurable, constraints ->
         val p = measurable.measure(constraints)
-        val room = ((constraints.maxWidth - s.width.dp.roundToPx() - 2 * ISLAND_PAD_DP.dp.roundToPx()) / 2).coerceAtLeast(0)
-        layout(p.width, p.height) { p.place(s.offsetX.dp.roundToPx().coerceIn(-room, room), 0) }
+        val room = ((constraints.maxWidth - s.widthDp.dp.roundToPx() - 2 * ISLAND_PAD_DP.dp.roundToPx()) / 2).coerceAtLeast(0)
+        layout(p.width, p.height) { p.place(s.offsetXDp.dp.roundToPx().coerceIn(-room, room), 0) }
     }.padding(ISLAND_PAD_DP.dp)) {
-        Box(Modifier.size(s.width.coerceIn(24, 48).dp, s.height.coerceIn(24, 48).dp)
+        Box(Modifier.size(s.widthDp.coerceIn(24f, 48f).dp, s.heightDp.coerceIn(24f, 48f).dp)
             .onGloballyPositioned { onBounds(it.boundsInWindow()) }
             .testTag("idle-island-wake")
             .semantics { contentDescription = label }
@@ -469,7 +477,7 @@ internal fun IslandRow(
                 val p = measurable.measure(constraints)
                 layout(p.width, p.height) {
                     val room = ((constraints.maxWidth - p.width) / 2).coerceAtLeast(0)
-                    p.place(s.offsetX.dp.roundToPx().coerceIn(-room, room), 0)
+                    p.place(s.offsetXDp.dp.roundToPx().coerceIn(-room, room), 0)
                 }
             }
             .wrapContentSize(Alignment.TopCenter, unbounded = true)
@@ -544,7 +552,7 @@ internal fun IslandBody(
     // Раскрытый остров iPhone — 371 pt при ширине экрана 393 pt, то есть по 11 с каждой стороны;
     // «Ширина раскрытого острова» в «Оформлении» делает его уже
     val expandedWidth = expandedWidth(conf.screenWidthDp.dp, s)
-    val h = s.height.dp
+    val h = s.heightDp.dp
 
     // Скругления — как в ролике: плеер и фонарик 46, навигатор 42, обновление 36, уведомление 32
     val cornerDefault = when {
@@ -584,12 +592,12 @@ internal fun IslandBody(
     val jellyX = remember { Animatable(1f) }
     val jellyY = remember { Animatable(1f) }
     var firstRun by remember { mutableStateOf(true) }
-    LaunchedEffect(expanded) {
+    LaunchedEffect(expanded, s.notch) {
         if (firstRun) {
             firstRun = false
             return@LaunchedEffect
         }
-        if (s.expandStyle != ExpandStyle.FRUIT || s.reduceEffects || s.elasticity == Elasticity.NONE) return@LaunchedEffect
+        if (s.notch || s.expandStyle != ExpandStyle.FRUIT || s.reduceEffects || s.elasticity == Elasticity.NONE) return@LaunchedEffect
         val amp = 0.07f * (1.25f - s.elasticity.damping)
         // Отскок затухает по «Упругости»: сильная — как раньше, слабая — почти без колебаний
         val rebound = spring<Float>(dampingRatio = (s.elasticity.damping * 0.62f).coerceAtLeast(0.3f), stiffness = 260f)
@@ -644,8 +652,8 @@ internal fun IslandBody(
             val y = c.localToWindow(Offset(0f, c.size.height.toFloat()))
             val scale = maxOf((x-origin).getDistance()/c.size.width, (y-origin).getDistance()/c.size.height)
             val geometry = BackdropGeometry(c.boundsInWindow(),
-                with(backdropDensity) { corner.value.toPx() }*scale,
-                with(backdropDensity) { (if (s.notch) s.notchTopRadius.dp else corner.value).toPx() }*scale,
+                with(backdropDensity) { corner.value.coerceAtLeast(0.dp).toPx() }*scale,
+                with(backdropDensity) { (if (s.notch) s.notchTopRadius.coerceAtLeast(0).dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
                 !calibrating && !egg && scale.isFinite(), large)
             if (reportedBackdrop[0] != geometry) {
                 reportedBackdrop[0] = geometry
@@ -663,8 +671,8 @@ internal fun IslandBody(
             .graphicsLayer {
                 // Пасхалка: остров подпрыгивает в такт песни; оплата прошла — на миг подрастает
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
-                scaleX = jellyX.value * (1f + 0.03f * pull.value) * bump
-                scaleY = jellyY.value * (1f + 0.08f * pull.value) * bump
+                scaleX = if (s.notch) 1f else jellyX.value * (1f + 0.03f * pull.value) * bump
+                scaleY = if (s.notch) 1f else jellyY.value * (1f + 0.08f * pull.value) * bump
                 translationX = shake.value.dp.toPx()
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
@@ -673,7 +681,7 @@ internal fun IslandBody(
                 reportBackdrop()
                 drawContent()
             } else Modifier)
-            .then(if (glowAlpha > 0f) Modifier.drawBehind { islandGlow(glowTint, glowAlpha, corner.value.toPx(), s.notch) } else Modifier)
+            .then(if (glowAlpha > 0f) Modifier.drawBehind { islandGlow(glowTint, glowAlpha, corner.value.coerceAtLeast(0.dp).toPx(), s.notch) } else Modifier)
             .then(
                 if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
                 else Modifier.islandSurface(s, large, shape, accent, tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value }),
@@ -682,7 +690,7 @@ internal fun IslandBody(
                 if (egg && !calibrating) {
                     Modifier.drawWithContent {
                         drawContent()
-                        eggRim(corner.value.toPx(), s.notch)
+                        eggRim(corner.value.coerceAtLeast(0.dp).toPx(), s.notch)
                     }
                 } else {
                     Modifier
@@ -771,7 +779,7 @@ internal fun IslandBody(
                             !isExpanded && !vertical && abs(dx) > side && act is Act.MediaA && settings.swipeTracks -> {
                                 haptic()
                                 // Как в ПК-версии: толкнуть влево — следующий трек
-                                if (dx < 0) Controls.next() else Controls.prev()
+                                if (dx < 0) Controls.next(act.m.pkg) else Controls.prev(act.m.pkg)
                             }
                         }
                     },
@@ -795,11 +803,21 @@ internal fun IslandBody(
             contentAlignment = Alignment.TopCenter,
             contentKey = { it.key },
             transitionSpec = {
-                val change = if (s.liquidExpand) EnterTransition.None togetherWith ExitTransition.None else classicChange(s)
+                val change = when {
+                    s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
+                    s.notch || s.expandStyle == ExpandStyle.HYPEROS -> fadeIn(tween(165)) togetherWith fadeOut(tween(110))
+                    s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
+                    else -> classicChange(s)
+                }
                 change.using(SizeTransform(clip = true) { _, _ -> islandSpec(s) })
             },
         ) { f ->
-            Box(if (s.liquidExpand) liquidFlow(f.key, frames, widths, s) else classicFlow(s)) {
+            val contentMotion = when {
+                s.notch || s.expandStyle == ExpandStyle.INSTANT || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
+                s.liquidExpand -> liquidFlow(f.key, frames, widths, s)
+                else -> classicFlow(s)
+            }
+            Box(contentMotion) {
                 if (f.expanded) {
                     ExpandedContent(f.act, s, lyrics, battery, expandedWidth)
                 } else {
@@ -926,13 +944,12 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
         is Act.NoticeA -> {
             // Пока вводят ответ, нажатие по карточке не должно открывать приложение
             if (IslandBus.reply.value != null) return
-            // Нажатие на уведомление приложения открывает его, как на iPhone
             if (act.n.message != null) {
-                if (s.tapAction == TapAction.DISMISS_NOTIFICATION) {
-                    perform(context, s.tapAction, act)
-                    return
+                when (s.tapAction) {
+                    TapAction.OPEN_APP, TapAction.DISMISS_NOTIFICATION -> perform(context, s.tapAction, act)
+                    TapAction.NOTHING -> Unit
+                    else -> IslandBus.messageDetail.value = true
                 }
-                IslandBus.messageDetail.value = true
                 return
             }
             act.n.openPkg?.let { Controls.openApp(context, it) }
@@ -962,10 +979,7 @@ private fun perform(context: Context, action: TapAction, act: Act) {
         if (IslandBus.locked.value) return
         val message = act.n.message
         when (action) {
-            TapAction.OPEN_APP -> {
-                if (!Controls.send(context, message.intent)) Controls.openApp(context, message.pkg)
-                IslandBus.notice.value = null
-            }
+            TapAction.OPEN_APP -> Controls.openNotice(context, act.n)
             TapAction.DISMISS_NOTIFICATION -> {
                 if (!com.akira.island.service.NotifListener.dismiss(message.key)) android.widget.Toast.makeText(context,
                     tr("Не удалось удалить уведомление", "Couldn't dismiss notification"), android.widget.Toast.LENGTH_SHORT).show()
@@ -1102,10 +1116,12 @@ fun islandShape(corner: Dp, notch: Boolean): RoundedCornerShape =
     if (notch) RoundedCornerShape(0.dp, 0.dp, corner, corner) else RoundedCornerShape(corner)
 
 /** Форма острова со скруглением из анимации: рамка и стекло читают его при рисовании и обновляются без пересборки. */
-private class AnimatedIslandShape(private val corner: State<Dp>, private val notch: Boolean, private val topRadius: Int) : Shape {
-    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
-        (if (notch) RoundedCornerShape(topRadius.dp, topRadius.dp, corner.value, corner.value) else RoundedCornerShape(corner.value))
-            .createOutline(size, layoutDirection, density)
+internal class AnimatedIslandShape(private val corner: State<Dp>, private val notch: Boolean, private val topRadius: Int) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val bottom = corner.value.coerceAtLeast(0.dp)
+        val top = if (notch) topRadius.coerceAtLeast(0).dp else bottom
+        return RoundedCornerShape(top, top, bottom, bottom).createOutline(size, layoutDirection, density)
+    }
 }
 
 /** Заливка острова: цвет из «Цвета капсулы» с непрозрачностью из «Оформления». */
@@ -1117,7 +1133,7 @@ fun islandFill(s: IslandSettings): Color = Color(s.color).let { it.copy(alpha = 
  */
 fun expandedWidth(screen: Dp, s: IslandSettings): Dp {
     val full = (screen - 22.dp).coerceAtMost(460.dp)
-    return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.width.dp + 60.dp).coerceAtMost(full))
+    return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.widthDp.dp + 60.dp).coerceAtMost(full))
 }
 
 

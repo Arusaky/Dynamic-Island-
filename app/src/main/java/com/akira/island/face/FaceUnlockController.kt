@@ -19,12 +19,15 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import rikka.shizuku.Shizuku
 
-enum class FaceAvailability { OFF, SERVICE_OFF, SHIZUKU_STOPPED, PERMISSION_NEEDED, BACKEND_UNSUPPORTED, PAUSED, CONNECTING, WAITING_FOR_EVENTS, EVENTS_SEEN, SOURCE_UNAVAILABLE }
+enum class FaceAvailability { OFF, SERVICE_OFF, SHIZUKU_STOPPED, PERMISSION_NEEDED, BACKEND_UNSUPPORTED, PAUSED, CONNECTING, WAITING_FOR_EVENTS, EVENTS_SEEN, CONNECTION_FAILED, SOURCE_UNAVAILABLE }
 
 object FaceUnlockState {
     val phase = MutableStateFlow(FacePhase.HIDDEN)
     val availability = MutableStateFlow(FaceAvailability.OFF)
     internal val revision = MutableStateFlow(0L)
+    private val reconnectCount = MutableStateFlow(0L)
+    internal val reconnectRequest = reconnectCount.asStateFlow()
+    fun reconnect() { reconnectCount.update { it + 1 }; refresh() }
     fun refresh() { revision.update { it + 1 } }
     fun access(): FaceAvailability = runCatching {
         when {
@@ -50,6 +53,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
     private var bindingTimeout: Job? = null
     private var generation = 0L
     private var started = false
+    private var lastReconnect = FaceUnlockState.reconnectRequest.value
     private val args = Shizuku.UserServiceArgs(ComponentName(context, FaceSourceService::class.java))
         .tag("island-face-events-v1").version(1).daemon(false).debuggable(false).processNameSuffix("face_events")
     private val binderReceived = Shizuku.OnBinderReceivedListener { FaceUnlockState.refresh() }
@@ -64,12 +68,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                     publish(); disconnect(); FaceUnlockState.refresh()
                 }
                 Intent.ACTION_SCREEN_ON -> { beginLock(); FaceUnlockState.refresh() }
-                Intent.ACTION_USER_PRESENT -> {
-                    beginLock()
-                    session.userPresent(SystemClock.elapsedRealtime(), power?.isInteractive == true &&
-                        keyguard?.isKeyguardLocked == false && keyguard.isDeviceLocked == false)
-                    publish()
-                }
+                Intent.ACTION_USER_PRESENT -> onDevicePresent()
             }
         }
     }
@@ -86,8 +85,12 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
         beginLock()
         scope.launch {
             combine(SettingsRepo.state.map { it.faceUnlockOnly && it.enabled }.distinctUntilChanged(),
-                IslandBus.screenOn, FaceUnlockState.revision) { enabled, _, _ -> enabled }
-                .collect { enabled ->
+                IslandBus.screenOn, FaceUnlockState.revision, FaceUnlockState.reconnectRequest) { enabled, _, _, retry -> enabled to retry }
+                .collect { (enabled, retry) ->
+                    if (retry != lastReconnect) {
+                        lastReconnect = retry
+                        disconnect()
+                    }
                     beginLock()
                     val status = when {
                         !enabled -> FaceAvailability.OFF
@@ -103,6 +106,14 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                     }
                 }
         }
+    }
+
+    /** Both the keyguard window transition and USER_PRESENT can confirm that the device opened. */
+    internal fun onDevicePresent() {
+        if (!started || !SettingsRepo.current.faceUnlockOnly || !SettingsRepo.current.enabled ||
+            power?.isInteractive != true || keyguard?.isKeyguardLocked != false || keyguard.isDeviceLocked) return
+        session.userPresent(SystemClock.elapsedRealtime(), unlocked = true)
+        publish()
     }
 
     private fun beginLock() {
@@ -127,15 +138,19 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
             override fun onSourceState(state: Int) {
                 scope.launch {
                     if (token != generation) return@launch
-                    if (state == 1) FaceUnlockState.availability.value = FaceAvailability.WAITING_FOR_EVENTS
-                    else failSource()
+                    if (state == 1) {
+                        bindingTimeout?.cancel()
+                        if (FaceUnlockState.availability.value != FaceAvailability.EVENTS_SEEN)
+                            FaceUnlockState.availability.value = FaceAvailability.WAITING_FOR_EVENTS
+                    } else {
+                        failSource(FaceAvailability.SOURCE_UNAVAILABLE)
+                    }
                 }
             }
         }
         val conn = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
                 if (token != generation) return
-                bindingTimeout?.cancel()
                 runCatching {
                     binder.linkToDeath({ scope.launch { if (token == generation) failSource() } }, 0)
                     // Package visibility can hide this optional source. The independently trusted
@@ -155,7 +170,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
         runCatching { Shizuku.bindUserService(args, conn) }.onFailure { failSource() }
         if (token == generation && connection != null) bindingTimeout = scope.launch {
             delay(10_000)
-            if (token == generation && source == null) failSource()
+            if (token == generation && FaceUnlockState.availability.value == FaceAvailability.CONNECTING) failSource()
         }
     }
 
@@ -168,9 +183,9 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
             session.tick(SystemClock.elapsedRealtime()); publish()
         }
     }
-    private fun failSource() {
+    private fun failSource(status: FaceAvailability = FaceAvailability.CONNECTION_FAILED) {
         disconnect(); wake.clear(); publish()
-        FaceUnlockState.availability.value = FaceAvailability.SOURCE_UNAVAILABLE
+        FaceUnlockState.availability.value = status
     }
     private fun disconnect() {
         ++generation

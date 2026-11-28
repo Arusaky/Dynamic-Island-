@@ -1,7 +1,5 @@
 package com.akira.island.ui.screens
 
-import android.content.Intent
-import android.content.pm.ResolveInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -23,16 +21,14 @@ import com.akira.island.service.WeatherCity
 import com.akira.island.service.WeatherRepo
 import com.akira.island.ui.*
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 @Composable
 fun ExtrasScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val s by ExtrasRepo.state.collectAsState()
     val scope = rememberCoroutineScope()
-    var apps by remember { mutableStateOf<List<ResolveInfo>?>(null) }
+    var pickApps by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var cities by remember { mutableStateOf<List<WeatherCity>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -76,14 +72,8 @@ fun ExtrasScreen(onBack: () -> Unit) {
         }
         SectionHeader(tr("Быстрый доступ", "Shortcuts"))
         Group {
-            GroupItem(Pos.First, Icons.Rounded.Apps, tr("Добавить приложение", "Add app"), tr("До шести приложений", "Up to six apps"), color = Tile.Purple, onClick = {
-                scope.launch {
-                    apps = withContext(Dispatchers.IO) {
-                        context.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
-                            .distinctBy { it.activityInfo.packageName }.sortedBy { it.loadLabel(context.packageManager).toString() }
-                    }
-                }
-            })
+            GroupItem(Pos.First, Icons.Rounded.Apps, tr("Выбрать приложения", "Choose apps"), tr("До шести приложений", "Up to six apps"),
+                color = Tile.Purple, onClick = { pickApps = true })
             s.apps.forEach { pkg ->
                 val visual = com.akira.island.island.rememberAppShortcut(pkg)
                 SelectedShortcutRow(visual.label, visual.icon, null) { ExtrasRepo.update { copy(apps = this.apps - pkg) } }
@@ -141,16 +131,13 @@ fun ExtrasScreen(onBack: () -> Unit) {
     }
     if (clockStyle) ChoiceDialog(tr("Стиль часов", "Clock style"), BriefClockStyle.entries.toList(), s.briefClockStyle,
         { it.title }, { style -> ExtrasRepo.update { copy(briefClockStyle = style) } }, { clockStyle = false })
-    apps?.let { available ->
-        AlertDialog(onDismissRequest = { apps = null }, title = { Text(tr("Выберите приложение", "Choose app")) }, text = {
-            Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
-                available.forEach { app ->
-                    Text(app.loadLabel(context.packageManager).toString(), modifier = Modifier.fillMaxWidth().clickable {
-                        ExtrasRepo.update { copy(apps = (this.apps + app.activityInfo.packageName).distinct().takeLast(6)) }
-                        apps = null
-                    }.padding(12.dp))
-                }
-            }
-        }, confirmButton = { TextButton(onClick = { apps = null }) { Text(tr("Закрыть", "Close")) } })
-    }
+    if (pickApps) AppPicker(
+        tr("Выберите до шести приложений", "Choose up to six apps"), s.apps.toSet(),
+        onDismiss = { pickApps = false },
+        onApply = { selected ->
+            ExtrasRepo.update { copy(apps = selected.toList()) }
+            pickApps = false
+        },
+        limit = 6,
+    )
 }

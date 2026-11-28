@@ -482,7 +482,7 @@ fun EggBanner(n: Notice, s: IslandSettings) {
     }
     Column(Modifier.width(messageWidth(s)).padding(bottom = 14.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = 18.dp),
+            Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -495,7 +495,7 @@ fun EggBanner(n: Notice, s: IslandSettings) {
                 Text(n.state.orEmpty(), color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height((messageTop(s) - s.height.dp).coerceAtLeast(4.dp)))
+        Spacer(Modifier.height((messageTop(s) - s.heightDp.dp).coerceAtLeast(4.dp)))
         Row(
             Modifier
                 .padding(horizontal = 16.dp)

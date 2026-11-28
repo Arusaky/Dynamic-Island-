@@ -51,8 +51,13 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
         access == FaceAvailability.BACKEND_UNSUPPORTED -> tr("Нужен Shizuku 13+ в режиме ADB, без root", "Requires Shizuku 13+ with the ADB backend")
         runtime == FaceAvailability.PAUSED -> tr("Приостановлено: экран выключен", "Paused while the screen is off")
         runtime == FaceAvailability.EVENTS_SEEN -> tr("События лица обнаружены. Проверьте вход лицом, PIN и отпечатком", "Face events detected. Test face, PIN and fingerprint unlock")
-        runtime == FaceAvailability.SOURCE_UNAVAILABLE -> tr("Источник событий недоступен на этой прошивке или отключён", "Event source unavailable on this firmware or disconnected")
-        else -> tr("Ожидаем системные события лица; совместимость ещё не подтверждена", "Waiting for face events; compatibility is not yet confirmed")
+        runtime == FaceAvailability.CONNECTION_FAILED -> tr("Сбой подключения к Shizuku. Перезапустите Shizuku и нажмите «Проверить».",
+            "Shizuku connection failed. Restart Shizuku and tap Check.")
+        runtime == FaceAvailability.SOURCE_UNAVAILABLE -> tr("Shizuku подключён, но поток системных событий недоступен.",
+            "Shizuku is connected, but the system event stream is unavailable.")
+        runtime == FaceAvailability.WAITING_FOR_EVENTS -> tr("Источник подключён. Погасите экран и разблокируйте телефон лицом, чтобы проверить совместимость.",
+            "Source connected. Turn off the screen and unlock with your face to check compatibility.")
+        else -> tr("Подключаем источник событий…", "Connecting to the event source…")
     }
     SectionHeader(tr("Распознавание лица", "Face recognition"))
     GroupToggle(Pos.Single,Icons.Rounded.Face,tr("Face ID · только лицо", "Face ID · face only"),
@@ -66,7 +71,7 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
                 requestFailed=false
                 if (access == FaceAvailability.PERMISSION_NEEDED) {
                     runCatching { Shizuku.requestPermission(7461) }.onFailure { requestFailed=true }
-                } else FaceUnlockState.refresh()
+                } else FaceUnlockState.reconnect()
             }) { Text(if(access == FaceAvailability.PERMISSION_NEEDED) tr("Дать доступ", "Allow access") else tr("Проверить", "Check")) }
             TextButton(onClick={ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://shizuku.rikka.app/guide/setup/"))) } }) {
                 Text(tr("Как подключить", "Setup guide"))

@@ -61,6 +61,7 @@ class MediaMonitor(private val context: Context) {
     private var artJob: Job? = null
     private var lyricsJob: Job? = null
     private var hideJob: Job? = null
+    private var missingMetadataJob: Job? = null
     private var hiddenKey: String? = null
     private var lyricsKey: String? = null
     private var pendingHideKey: String? = null
@@ -94,6 +95,10 @@ class MediaMonitor(private val context: Context) {
                 val m = IslandBus.media.value
                 if (m != null && (enabled && IslandBus.lyrics.value?.key != m.key || !enabled)) loadLyrics(m)
             }
+        }
+        scope.launch {
+            SettingsRepo.state.map { it.mediaOnlySelectedApps to it.mediaAllowedApps }
+                .distinctUntilChanged().collect { refresh() }
         }
         // Some recorders expose a MediaSession while capturing. Their confirmed recording belongs
         // to Chrono, not to a second music card. Reconsider playback as soon as capture ends.
@@ -177,14 +182,24 @@ class MediaMonitor(private val context: Context) {
         return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
     }
 
-    private fun refresh() {
+    private fun refresh(metadataGraceExpired: Boolean = false) {
         val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
-        val controllers = bound.map { it.first }.filterNot { it.packageName in recordingPackages }
+        val settings = SettingsRepo.current
+        val controllers = bound.map { it.first }.filter {
+            it.packageName !in recordingPackages &&
+                (!settings.mediaOnlySelectedApps || it.packageName in settings.mediaAllowedApps)
+        }
         val previous = current?.let { cur -> controllers.firstOrNull { it.sessionToken == cur.sessionToken } }
         val chosen = previous?.takeIf(::isPlaying)
             ?: controllers.firstOrNull { isPlaying(it) }
             ?: previous
             ?: controllers.firstOrNull { it.metadata != null }
+        val sameSession = chosen != null && current?.sessionToken == chosen.sessionToken
+        if (!sameSession) {
+            missingMetadataJob?.cancel()
+            hideJob?.cancel()
+            hiddenKey = null
+        }
         current = chosen
         Controls.mediaController = chosen
 
@@ -192,10 +207,18 @@ class MediaMonitor(private val context: Context) {
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
         if (chosen == null || meta == null || title.isNullOrBlank()) {
+            if (sameSession && !metadataGraceExpired && IslandBus.media.value != null) {
+                if (missingMetadataJob?.isActive != true) missingMetadataJob = scope.launch {
+                    delay(450L)
+                    refresh(metadataGraceExpired = true)
+                }
+                return
+            }
             publish(null)
             return
         }
 
+        missingMetadataJob?.cancel()
         val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
             ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)

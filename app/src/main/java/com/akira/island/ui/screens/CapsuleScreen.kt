@@ -93,7 +93,7 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
         SectionHeader(tr("Положение и размер", "Position and size"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.OpenWith, tr("Положение и размер", "Position and size"),
-                trf("Капсула {0}×{1} dp — подогнать под камеру", "Capsule {0}×{1} dp — fit it to the camera", s.width, s.height),
+                trf("Капсула {0}×{1} dp — подогнать под камеру", "Capsule {0}×{1} dp — fit it to the camera", com.akira.island.ui.formatDp(s.widthDp), com.akira.island.ui.formatDp(s.heightDp)),
                 color = Tile.Indigo, onClick = { open(Screen.SIZE) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.SwapHoriz, tr("Размер и форма", "Size and shape"),
                 trf(

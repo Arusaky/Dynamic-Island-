@@ -140,7 +140,7 @@ val Digits: TextStyle
     get() = TextStyle(fontFamily = IslandType.family, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold.island)
 
 /** Высота капсулы, когда в ней что-то есть: чуть толще пустой, чтобы не выглядеть тонкой полоской. */
-fun activeHeight(s: IslandSettings): Dp = (s.height + s.activeExtra).dp
+fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
 /** Свободное место над камерой посередине — содержимое туда не заходит. */
 fun compactGap(s: IslandSettings): Dp = s.cameraGap.dp.coerceAtLeast(8.dp)
@@ -149,13 +149,20 @@ fun compactGap(s: IslandSettings): Dp = s.cameraGap.dp.coerceAtLeast(8.dp)
 fun sideMax(s: IslandSettings): Dp = activeHeight(s) * 2.6f
 
 /** Высота события: заметно выше свёрнутого острова, как у раскрытых уведомлений iPhone (62 при высоте 37). */
-fun noticeHeight(s: IslandSettings): Dp = (s.height.dp * 1.68f).coerceAtLeast(56.dp)
+fun noticeHeight(s: IslandSettings): Dp = (s.heightDp.dp * 1.68f).coerceAtLeast(56.dp)
 
 /** Высота входящего звонка: аватар, имя и две большие кнопки в одну строку (84 при высоте 37). */
-fun callHeight(s: IslandSettings): Dp = (s.height.dp * 2.27f).coerceAtLeast(76.dp)
+fun callHeight(s: IslandSettings): Dp = (s.heightDp.dp * 2.27f).coerceAtLeast(76.dp)
+
+@Composable
+private fun IdleNetworkText(arrow: String, bytesPerSecond: Double?, color: Color) {
+    val rate = bytesPerSecond?.let { transferRateText(it) } ?: "—"
+    Text("$arrow $rate", color = color, fontSize = 10.sp, style = Digits, maxLines = 1,
+        softWrap = false, overflow = TextOverflow.Ellipsis)
+}
 
 /** Ниже этой линии камера уже не мешает тексту — сюда ставится содержимое раскрытых карточек. */
-fun cameraInset(s: IslandSettings): Dp = s.height.dp * 0.5f + 11.5.dp
+fun cameraInset(s: IslandSettings): Dp = s.heightDp.dp * 0.5f + 11.5.dp
 
 @Composable
 fun CompactContent(act: Act, s: IslandSettings, wideWidth: Dp) {
@@ -174,10 +181,16 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
             val keyguard by IslandBus.keyguard.collectAsState()
             val realBattery by IslandBus.battery.collectAsState()
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
-            if (s.idleClockBattery) {
+            if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
+                val rate by com.akira.island.service.NetworkRates.state.collectAsState()
+                CompactRow(s.heightDp.dp, gap, side,
+                    left = { IdleNetworkText("↓", rate?.incoming, Tints.Blue) },
+                    right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
+                )
+            } else if (s.idleClockBattery) {
                 val now = rememberWallNow(1000)
                 val context = LocalContext.current
-                CompactRow(s.height.dp, gap, side,
+                CompactRow(s.heightDp.dp, gap, side,
                     left = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (s.evLock && keyguard) {
@@ -197,9 +210,9 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
                         }
                     },
                 )
-            } else Box(Modifier.size(s.width.dp, s.height.dp), contentAlignment = Alignment.CenterStart) {
+            } else Box(Modifier.size(s.widthDp.dp, s.heightDp.dp), contentAlignment = Alignment.CenterStart) {
                 AnimatedVisibility(s.evLock && keyguard, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
-                    Icon(Ios.lock, null, tint = Color.White, modifier = Modifier.padding(start = s.height.dp * 0.38f).size(s.height.dp * 0.46f))
+                    Icon(Ios.lock, null, tint = Color.White, modifier = Modifier.padding(start = s.heightDp.dp * 0.38f).size(s.heightDp.dp * 0.46f))
                 }
             }
         }
@@ -627,10 +640,15 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
     ) {
         // Шапка на уровне камеры: слева приложение, справа время — как боковые части острова iPhone
         Row(
-            Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = 18.dp),
+            Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 18.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.weight(1f).then(if (locked || preview) Modifier else Modifier.clickable(
+                    onClickLabel = tr("Открыть приложение", "Open the app"),
+                ) { Controls.openNotice(context, n) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (m.appIcon != null && s.messageIconMode != MessageIconMode.NONE) {
                     Image(m.appIcon, null, Modifier.size(15.dp).clip(RoundedCornerShape(4.dp)))
                     Spacer(Modifier.width(6.dp))
@@ -651,7 +669,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 }
             }
         }
-        Spacer(Modifier.height((messageTop(s) - s.height.dp).coerceAtLeast(4.dp)))
+        Spacer(Modifier.height((messageTop(s) - s.heightDp.dp).coerceAtLeast(4.dp)))
         // Ниже шапки — крупнее или мельче по «Размеру содержимого»; шапка у камеры остаётся как есть
         Scaled(s.contentScale) {
             Column {
@@ -767,7 +785,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
     val dim = Color.White.copy(alpha = 0.6f)
     Column(Modifier.width(messageWidth(s)).padding(bottom = 10.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = 14.dp),
+            Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
@@ -841,7 +859,7 @@ private fun AppStack(items: List<InboxItem>, size: Dp, ring: Color) {
 @Composable
 fun messageWidth(s: IslandSettings): Dp {
     val full = (LocalConfiguration.current.screenWidthDp.dp - 32.dp).coerceAtMost(460.dp)
-    return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.width.dp + 60.dp).coerceAtMost(full))
+    return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.widthDp.dp + 60.dp).coerceAtMost(full))
 }
 
 /**
@@ -851,7 +869,7 @@ fun messageWidth(s: IslandSettings): Dp {
 @Composable
 fun messageTop(s: IslandSettings): Dp {
     val status = statusBarHeight()
-    return maxOf(s.height.dp + 6.dp, status + 24.dp - s.topOffset.dp)
+    return maxOf(s.heightDp.dp + 6.dp, status + 24.dp - s.topOffsetDp.dp)
 }
 
 /** Высота строки состояния — из ресурсов системы: окну острова отступы строки состояния не приходят. */
