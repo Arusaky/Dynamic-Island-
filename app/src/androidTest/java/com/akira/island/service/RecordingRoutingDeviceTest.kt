@@ -7,15 +7,94 @@ import android.media.session.MediaSession
 import android.os.Process
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.widget.RemoteViews
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.akira.island.core.IslandBus
+import com.akira.island.core.RecordingKind
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class RecordingRoutingDeviceTest {
+    @Test fun pixelCurrentRecordingUsesTheOnePauseAction() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val pkg = "com.google.android.apps.recorder"
+        val session = MediaSession(context, "pixel-current-recording-test")
+        val pause = PendingIntent.getBroadcast(context, 171, Intent("current-recorder-pause").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notification = Notification.Builder(context, "pixel-current-recording-test")
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now).setWhen(0)
+            .setContentTitle("Currently recording").setContentText("00:07")
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
+            .addAction(Notification.Action.Builder(null, "Pause", pause).build()).build()
+        val sbn = StatusBarNotification(pkg, pkg, 171, null, Process.myUid(), 0, 0, notification,
+            Process.myUserHandle(), System.currentTimeMillis())
+        fun assertCapture() {
+            NotificationParser.onPosted(context, sbn, initial = true)
+            val capture = IslandBus.chrono.value.getValue(sbn.key)
+            assertEquals(RecordingKind.VOICE, capture.recordingKind)
+            assertEquals(pause, capture.pause)
+            assertNull(capture.stop)
+            assertTrue(capture.elapsed(System.currentTimeMillis()) in 7_000L..8_000L)
+        }
+        try {
+            instrumentation.runOnMainSync {
+                assertCapture()
+                NotificationParser.onRemoved(sbn.key)
+                notification.extras.putCharSequence(Notification.EXTRA_TITLE, "00:07")
+                notification.extras.putCharSequence(Notification.EXTRA_TITLE_BIG, "Currently recording")
+                notification.extras.remove(Notification.EXTRA_TEXT)
+                assertCapture()
+            }
+        } finally {
+            instrumentation.runOnMainSync { NotificationParser.onRemoved(sbn.key); session.release() }
+        }
+    }
+
+    @Test fun recorderStatusAndTimeCanComeFromItsCustomNotificationLayout() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val pkg = "com.vendor.voicerecorder"
+        val open = PendingIntent.getBroadcast(context, 172, Intent("custom-recorder-open").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        fun layout(text: String) = RemoteViews(context.packageName, android.R.layout.simple_list_item_1).apply {
+            setTextViewText(android.R.id.text1, text)
+        }
+        fun notification(status: String, time: String, standardTitle: String? = null, standardTime: String? = null): StatusBarNotification {
+            val n = Notification.Builder(context, "custom-recorder-test")
+                .setSmallIcon(android.R.drawable.ic_btn_speak_now).setWhen(0).setContentIntent(open)
+                .setContentTitle(standardTitle).setContentText(standardTime)
+                .setCustomContentView(layout(time)).setCustomBigContentView(layout(status))
+                .setStyle(Notification.DecoratedCustomViewStyle()).build()
+            return StatusBarNotification(pkg, pkg, 172, null, Process.myUid(), 0, 0, n,
+                Process.myUserHandle(), System.currentTimeMillis())
+        }
+        val running = notification("Currently recording", "Elapsed: 00:07")
+        try {
+            instrumentation.runOnMainSync {
+                NotificationParser.onPosted(context, running, initial = true)
+                val first = IslandBus.chrono.value.getValue(running.key)
+                assertEquals(RecordingKind.VOICE, first.recordingKind)
+                assertTrue(first.elapsed(System.currentTimeMillis()) in 7_000L..8_000L)
+                assertEquals(open, first.open)
+                assertNull(first.pause)
+                assertNull(first.stop)
+
+                val paused = notification("Recording paused", "Elapsed: 00:09", "Currently recording", "00:07")
+                NotificationParser.onPosted(context, paused, initial = true)
+                assertEquals(9_000L, IslandBus.chrono.value.getValue(running.key).pausedMs)
+
+                NotificationParser.onPosted(context, notification("Запись сохранена", "", "Currently recording", "00:09"), initial = true)
+                assertFalse(IslandBus.chrono.value.containsKey(running.key))
+            }
+        } finally {
+            instrumentation.runOnMainSync { NotificationParser.onRemoved(running.key) }
+        }
+    }
+
     @Test fun pixelRecorderWithMediaTokenKeepsRealPauseResumeSaveAndOpenIntents() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

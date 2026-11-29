@@ -11,6 +11,10 @@ import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
@@ -140,6 +144,9 @@ class NotifListener : NotificationListenerService() {
 
 object NotificationParser {
     private val icons = HashMap<String, ImageBitmap?>()
+    private val elapsedLabel = Regex("""^(?:elapsed(?: time)?|duration|recording time|время записи|длительность|тривалість|dauer|durée|duración|duração)\s*[:·]\s*""",
+        RegexOption.IGNORE_CASE)
+    private data class RecorderLayout(val status: String?, val elapsedMs: Long?)
 
     /** Returns false when this notification is excluded from all island activity routing. */
     fun onPosted(context: Context, sbn: StatusBarNotification, initial: Boolean = false): Boolean {
@@ -172,20 +179,35 @@ object NotificationParser {
             Notification.EXTRA_INFO_TEXT, Notification.EXTRA_SUMMARY_TEXT)
             .mapNotNull { ex.getCharSequence(it)?.toString() } +
             ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty().map(CharSequence::toString)
-        val recordingElapsed = recordingTexts.firstNotNullOfOrNull { ClockScreenParser.find(it) }
-            ?: ClockScreenParser.parse(title.trim())
+        val expandedTitle = ex.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString().orEmpty()
+        val recordingTitle = if (isRecordingLayoutStatus(title)) title else expandedTitle.takeIf(::isExplicitRecordingStatus) ?: title
+        var recordingElapsed = recordingTexts.firstNotNullOfOrNull { ClockScreenParser.find(it) }
+            ?: ClockScreenParser.parse(title.trim()) ?: ClockScreenParser.parse(expandedTitle.trim())
+            ?: ClockScreenParser.find(recordingTitle.takeIf(::isRecordingLayoutStatus))
         val recordingActions = n.actions.orEmpty().filter { it.actionIntent != null }
         val recordingPause = recordingActions.firstOrNull { isPauseRecordingAction(it.title?.toString().orEmpty()) }?.actionIntent
         val recordingResume = recordingActions.firstOrNull { isResumeRecordingAction(it.title?.toString().orEmpty()) }?.actionIntent
         val recordingStop = recordingActions.firstOrNull { isFinishRecordingAction(sbn.packageName, it.title?.toString().orEmpty()) }?.actionIntent
-        val recording = classifyRecording(sbn.packageName, title,
-            recordingTexts.joinToString(" "), ongoing, recordingStop != null,
+        val namedRecordingAction = recordingActions.any { isSpecificRecordingAction(it.title?.toString().orEmpty()) }
+        val saveAction = recordingActions.any { isSaveRecordingAction(sbn.packageName, it.title?.toString().orEmpty()) }
+        fun matchRecording(texts: List<String>) = classifyRecording(sbn.packageName, recordingTitle,
+            texts.joinToString("\n"), ongoing, recordingStop != null,
             hasChronometer = ticking, hasElapsedTime = recordingElapsed != null,
             hasPauseAction = recordingPause != null, hasResumeAction = recordingResume != null,
             foregroundService = n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0, hasProgress = hasProgress,
-            mediaNotification = isMedia,
-            hasRecordingAction = recordingActions.any { isSpecificRecordingAction(it.title?.toString().orEmpty()) },
-            hasSaveAction = recordingActions.any { isSaveRecordingAction(sbn.packageName, it.title?.toString().orEmpty()) })
+            mediaNotification = isMedia, hasRecordingAction = namedRecordingAction, hasSaveAction = saveAction)
+        var recording = matchRecording(recordingTexts)
+        val needsRecorderLayout = !recording.recording || !ticking && recordingElapsed == null ||
+            recordingPause == null && recordingResume == null
+        if (call == null && needsRecorderLayout && (isVoiceRecorderPackage(sbn.packageName) || namedRecordingAction) &&
+            !recording.finished && !recording.ignoreNotification) {
+            // Some recorder layouts keep the live status and the timer outside the standard extras.
+            val layout = readRecorderLayout(context, n)
+            if (layout != null && (recording.recording || layout.status != null || namedRecordingAction)) {
+                recordingElapsed = layout.elapsedMs ?: recordingElapsed
+                recording = matchRecording(recordingTexts + listOfNotNull(layout.status))
+            }
+        }
         if (call == null && recording.ignoreNotification) {
             onRemoved(sbn.key)
             return false
@@ -296,6 +318,38 @@ object NotificationParser {
             if (!PayMonitor.onNotification(context, sbn)) Messages.maybeShow(service, sbn, appLabel(context, sbn.packageName))
         }
         return true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun readRecorderLayout(context: Context, notification: Notification): RecorderLayout? {
+        val layouts = sequenceOf(notification.bigContentView, notification.contentView, notification.headsUpContentView)
+            .filterNotNull().distinct()
+        var status: String? = null
+        var elapsed: Long? = null
+        for (layout in layouts) {
+            val texts = runCatching {
+                val pending = ArrayDeque<View>()
+                pending.add(layout.apply(context, FrameLayout(context)))
+                buildList {
+                    repeat(64) {
+                        val view = pending.removeFirstOrNull() ?: return@buildList
+                        if (view.visibility != View.VISIBLE) return@repeat
+                        (view as? TextView)?.text?.toString()?.trim()
+                            ?.takeIf { it.isNotEmpty() && it.length <= 160 }?.let(::add)
+                        if (view is ViewGroup) {
+                            for (i in 0 until minOf(view.childCount, 64 - pending.size)) pending.add(view.getChildAt(i))
+                        }
+                    }
+                }
+            }.getOrDefault(emptyList())
+            status = status ?: texts.firstOrNull(::isRecordingLayoutStatus)
+            elapsed = elapsed ?: texts.firstNotNullOfOrNull { text ->
+                ClockScreenParser.parse(elapsedLabel.replaceFirst(text, ""))
+                    ?: ClockScreenParser.find(text.takeIf(::isRecordingLayoutStatus))
+            }
+            if (status != null && elapsed != null) break
+        }
+        return if (status != null || elapsed != null) RecorderLayout(status, elapsed) else null
     }
 
     private fun parseCall(context: Context, sbn: StatusBarNotification, title: String): CallInfo? {

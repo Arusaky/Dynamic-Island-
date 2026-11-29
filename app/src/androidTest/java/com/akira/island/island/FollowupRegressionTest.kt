@@ -123,16 +123,21 @@ class FollowupRegressionTest {
             System.currentTimeMillis() - 12_000, false, System.currentTimeMillis(), pausedMs = 12_000,
             recordingKind = RecordingKind.VOICE)
         val foreground = IslandBus.foregroundPackage.value
+        val shadeOpen = IslandBus.shadeOpen.value
         try {
             compose.runOnUiThread {
-                SettingsRepo.update { copy(cardTimer = false, cardRecording = true, hideWhenSourceOpen = true) }
+                SettingsRepo.update { copy(cardTimer = false, cardRecording = true, hideWhenSourceOpen = true, collapseOnShade = false) }
                 IslandBus.foregroundPackage.value = c.pkg
+                IslandBus.shadeOpen.value = true
                 IslandBus.chrono.value = mapOf(c.key to c)
             }
             render { IslandOverlay() }
             compose.onNodeWithText("0:12").assertIsDisplayed()
         } finally {
-            compose.runOnUiThread { IslandBus.foregroundPackage.value = foreground }
+            compose.runOnUiThread {
+                IslandBus.foregroundPackage.value = foreground
+                IslandBus.shadeOpen.value = shadeOpen
+            }
         }
     }
 

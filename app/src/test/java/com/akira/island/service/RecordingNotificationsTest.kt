@@ -17,6 +17,51 @@ class RecordingNotificationsTest {
         assertEquals(RecordingKind.VOICE, classifyRecording("com.google.android.apps.recorder", "Запись", "",
             false, false, hasPauseAction = true, mediaNotification = true).kind)
     }
+    @Test fun pixelCurrentlyRecordingNeedsNoSaveButtonOrPersistentFlag() {
+        val pkg = "com.google.android.apps.recorder"
+        assertEquals(RecordingKind.VOICE, classifyRecording(pkg, "Currently recording", "00:07",
+            false, false, hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).kind)
+        assertEquals(RecordingKind.VOICE, classifyRecording(pkg, "Currently recording", "",
+            false, false).kind)
+        assertTrue(classifyRecording(pkg, "Listening exercise", "Currently recording\n00:07",
+            false, false, hasElapsedTime = true, mediaNotification = true).recording)
+        assertTrue(classifyRecording(pkg, "Currently recording • 00:07", "", false, false).recording)
+    }
+    @Test fun captureWorksForUnlistedRecorderPackagesAndExplicitAudioNotifications() {
+        val oem = classifyRecording("com.vendor.voicerecorder", "Sprachrekorder", "00:07",
+            false, false, hasElapsedTime = true, hasPauseAction = true)
+        assertEquals(RecordingKind.VOICE, oem.kind)
+        val thirdParty = classifyRecording("org.example.memo", "Memo", "Audio recording\n00:07",
+            false, false, hasElapsedTime = true, hasPauseAction = true, hasRecordingAction = true, mediaNotification = true)
+        assertEquals(RecordingKind.VOICE, thirdParty.kind)
+        val generic = classifyRecording("org.example.memo", "Currently recording", "00:07",
+            false, false, hasElapsedTime = true, hasPauseAction = true)
+        assertEquals(RecordingKind.GENERIC, generic.kind)
+        assertFalse(classifyRecording("org.example.memo", "Audio recording", "",
+            false, false).recording)
+        assertTrue(classifyRecording("org.example.music", "Audio recording", "00:07",
+            true, false, hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
+        assertFalse(isFinishRecordingAction("com.vendor.voicerecorder", "Save"))
+    }
+    @Test fun mediaDescriptionDoesNotTurnSavedAudioIntoCapture() {
+        for (pkg in listOf("org.example.music", "com.google.android.apps.recorder")) {
+            val saved = classifyRecording(pkg, "Interview", "Audio recording\n00:07", true, true,
+                hasElapsedTime = true, hasPauseAction = true, mediaNotification = true)
+            assertTrue(saved.playback)
+            assertFalse(saved.recording)
+        }
+        assertTrue(classifyRecording("com.vendor.voicerecorder", "Recording", "00:07", true, false,
+            hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
+    }
+    @Test fun cameraAndScreenEvidenceOverridesAnUnlistedRecorderPackageName() {
+        val pkg = "com.vendor.camera.voicerecorder"
+        assertTrue(isRecordingLayoutStatus("Screen recording"))
+        assertTrue(isRecordingLayoutStatus("Recording video"))
+        assertTrue(isRecordingLayoutStatus("Запись сохранена"))
+        assertTrue(classifyRecording(pkg, "Recording video", "00:07", true, true).ignoreNotification)
+        assertEquals(RecordingKind.SCREEN, classifyRecording(pkg, "Screen recording", "00:07", true, true).kind)
+        assertEquals(RecordingKind.SCREEN, classifyRecording("com.vendor.voicerecorder", "Screen recording", "00:07", true, true).kind)
+    }
     @Test fun savedRecorderPlaybackAndMusicAreNeverLiveCapture() {
         assertTrue(classifyRecording("com.google.android.apps.recorder", "Interview", "00:12",
             true, true, hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
