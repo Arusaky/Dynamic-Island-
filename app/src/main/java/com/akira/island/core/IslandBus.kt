@@ -1,5 +1,6 @@
 package com.akira.island.core
 
+import android.os.SystemClock
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,7 @@ object IslandBus {
     /** Человек читает или отвечает — уведомление не убирается по таймеру */
     val noticeHold = MutableStateFlow(false)
     val battery = MutableStateFlow(BatteryInfo())
+    internal val chargingPulse = MutableStateFlow<ChargingPulse?>(null)
     /** Режим звука (AudioManager.RINGER_MODE_*) и «Не беспокоить» — для кнопок раскрытого острова */
     val ringer = MutableStateFlow(2)
     val dnd = MutableStateFlow(false)
@@ -130,6 +132,16 @@ object IslandBus {
                 // Короткая пауза между плашками, чтобы они не слипались, — но без заметного ожидания
                 delay(110)
             }
+        }
+    }
+
+    internal fun showChargingPulse(battery: BatteryInfo) {
+        val duration = SettingsRepo.current.noticeDurationMs.coerceIn(1_500, 10_000)
+        val pulse = ChargingPulse(battery.copy(charging = true), SystemClock.elapsedRealtime(), duration)
+        chargingPulse.value = pulse
+        scope.launch {
+            delay(duration.toLong())
+            chargingPulse.compareAndSet(pulse, null)
         }
     }
 

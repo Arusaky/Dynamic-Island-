@@ -28,9 +28,6 @@ import com.akira.island.core.tr
 import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.IslandSettings
 import com.akira.island.service.WeatherInfo
-import java.text.DateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun IdleExtras(s: IslandSettings) {
@@ -101,20 +98,6 @@ internal fun WeatherGlyph(weather: WeatherInfo, modifier: Modifier, announce: Bo
         else -> Color.LightGray
     }
     Icon(icon, if (announce) weather.summary() else null, tint = tint, modifier = modifier)
-}
-
-@Composable
-fun WeatherDetails(weather: WeatherInfo) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(weather.city, color = Color.White, fontSize = 18.sp)
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            WeatherGlyph(weather, Modifier.size(30.dp), announce = false)
-            Text(String.format(Locale.ROOT, "%.0f°C", weather.temperature), color = Color.White, fontSize = 36.sp, style = Digits)
-        }
-        Text(weather.summary(), color = Color.White, fontSize = 16.sp)
-        Text(tr("Обновлено", "Updated") + " " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.updatedAt)), color = Color.Gray, fontSize = 12.sp)
-        Text("Open-Meteo · CC BY 4.0", color = Color.Gray, fontSize = 12.sp)
-    }
 }
 
 @Composable

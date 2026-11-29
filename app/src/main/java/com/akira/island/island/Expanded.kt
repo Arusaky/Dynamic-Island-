@@ -99,6 +99,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -162,7 +163,6 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
         Scaled(s.contentScale) {
             when (act) {
                 is Act.HotspotA -> HotspotDetails(act.status)
-                is Act.WeatherA -> WeatherDetails(act.weather)
                 is Act.MediaA -> MediaExpanded(act.m, s, lyrics, battery)
                 is Act.TimerA -> TimerExpanded(act.t, s)
                 is Act.StopwatchA -> StopwatchExpanded(act.w)
@@ -893,7 +893,9 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val date = SimpleDateFormat(pattern, Lang.locale).format(Date(now))
         .replaceFirstChar { it.titlecase(Lang.locale) }
     val alarm by IslandBus.nextAlarm.collectAsState()
-    Column {
+    val weatherInMenu = !extras.briefEnabled && extras.weatherEnabled && extras.weatherCity.isNotBlank() && !locked
+    val scroll = rememberScrollState()
+    Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0).testTag("expanded-idle-menu")) {
         if (extras.briefEnabled) {
             BriefPanel(s, extras, battery, now, time, date, alarm)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -938,25 +940,27 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
             if (measurements.isNotEmpty()) Text(measurements.joinToString(" · "), color = Dim, fontSize = 12.sp,
                 modifier = Modifier.padding(top = 8.dp))
         }
+        if (weatherInMenu) PanelWeather(s, extras, now)
         IdleExtras(s)
         val actions = if (extras.briefEnabled && locked) emptyList() else s.quickActions
         val alarmCreator = s.showAlarmCreator && !locked
         if (actions.isEmpty() && !alarmCreator) return@Column
-        Spacer(Modifier.height(16.dp))
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Spacer(Modifier.height(if (weatherInMenu) 8.dp else 16.dp))
+        val spacing = if (weatherInMenu) 6.dp else 10.dp
+        Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             if (alarmCreator) PillButton(Ios.alarm, tr("Новый будильник", "New alarm"),
-                bg = Tints.Orange.copy(alpha = 0.2f), fg = Tints.Orange, modifier = Modifier.fillMaxWidth()) {
+                bg = Tints.Orange.copy(alpha = 0.2f), fg = Tints.Orange, modifier = Modifier.fillMaxWidth(), compact = weatherInMenu) {
                 val intent = android.content.Intent(context, com.akira.island.ui.SystemAlarmActivity::class.java)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 if (runCatching { context.startActivity(intent) }.isSuccess) Controls.collapse()
                 else android.widget.Toast.makeText(context, tr("Не удалось открыть редактор будильника", "Could not open the alarm editor"), android.widget.Toast.LENGTH_SHORT).show()
             }
             // Таймер от 1 до 99 минут
-            if (QuickAction.TIMER in actions) IdleTimerPicker(s)
+            if (QuickAction.TIMER in actions) IdleTimerPicker(s, compact = weatherInMenu)
             // Остальные кнопки — по две в ряд, в порядке из настроек
             actions.filter { it != QuickAction.TIMER }.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    row.forEach { QuickButton(it, context, Modifier.weight(1f)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+                    row.forEach { QuickButton(it, context, Modifier.weight(1f), compact = weatherInMenu) }
                 }
             }
         }
@@ -965,24 +969,25 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
 
 /** Narrow cards put the start button below the stepper instead of squeezing its text away. */
 @Composable
-internal fun IdleTimerPicker(s: IslandSettings) {
+internal fun IdleTimerPicker(s: IslandSettings, compact: Boolean = false) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val stacked = maxWidth < 280.dp
+        val stacked = maxWidth < (if (compact) 246.dp else 280.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val buttonSize = if (compact) 34.dp else 38.dp
         val stepper: @Composable (Modifier) -> Unit = { modifier ->
-            Row(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(6.dp),
+            Row(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(if (compact) 4.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Ios.remove, size = 38.dp, iconScale = 0.44f) {
+                RoundButton(Ios.remove, size = buttonSize, iconScale = 0.44f) {
                     SettingsRepo.update { copy(timerMinutes = (timerMinutes - 1).coerceAtLeast(1)) }
                 }
                 Text(trf("{0} мин", "{0} min", s.timerMinutes), color = Color.White, fontSize = 16.sp, style = Digits,
                     maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                RoundButton(Ios.add, size = 38.dp, iconScale = 0.44f) {
+                RoundButton(Ios.add, size = buttonSize, iconScale = 0.44f) {
                     SettingsRepo.update { copy(timerMinutes = (timerMinutes + 1).coerceAtMost(99)) }
                 }
             }
         }
         val start: @Composable (Modifier) -> Unit = { modifier ->
-            PillButton(Ios.play, tr("Таймер", "Timer"), modifier = modifier, bg = Tints.Orange, fg = Color.Black) {
+            PillButton(Ios.play, tr("Таймер", "Timer"), modifier = modifier, bg = Tints.Orange, fg = Color.Black, compact = compact) {
                 Controls.startTimer(s.timerMinutes)
                 Controls.expand("timer")
             }
@@ -998,7 +1003,7 @@ internal fun IdleTimerPicker(s: IslandSettings) {
 }
 
 @Composable
-private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier) {
+private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, compact: Boolean) {
     val ringer by IslandBus.ringer.collectAsState()
     val dnd by IslandBus.dnd.collectAsState()
     val icon = when (a) {
@@ -1025,7 +1030,7 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier) {
         else -> a.short
     }
     val on = a == QuickAction.DND && dnd
-    PillButton(icon, label, modifier, bg = if (on) Tints.Purple else Color.White.copy(alpha = 0.14f)) {
+    PillButton(icon, label, modifier, bg = if (on) Tints.Purple else Color.White.copy(alpha = 0.14f), compact = compact) {
         when (a) {
             QuickAction.STOPWATCH -> {
                 Controls.startStopwatch()

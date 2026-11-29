@@ -101,21 +101,17 @@ class FollowupRegressionTest {
         assertEquals(Color.White, textColor("Test track"))
     }
 
-    @Test fun weatherAppearsAsItsOwnCardAndInBrief() {
+    @Test fun weatherStaysOnItsBriefPageWhenBriefIsEnabled() {
         val reading = WeatherInfo("Moscow", 12.0, 0, System.currentTimeMillis())
         compose.runOnUiThread {
-            ExtrasRepo.update { ExtraSettings(weatherEnabled = true, weatherCity = reading.city, latitude = 55.75, longitude = 37.62) }
+            ExtrasRepo.update { ExtraSettings(briefEnabled = true, weatherEnabled = true, weatherCity = reading.city, latitude = 55.75, longitude = 37.62) }
             WeatherRepo.state.value = reading
         }
         render { IslandOverlay() }
-        compose.onNodeWithText("12°").assertIsDisplayed().performTouchInput { click() }
-        compose.onNodeWithText("Moscow").assertIsDisplayed()
-        screenshot("weather-card")
-        compose.runOnUiThread {
-            ExtrasRepo.update { copy(briefEnabled = true) }
-            Controls.expand("idle")
-        }
+        compose.onNodeWithText("12°").assertDoesNotExist()
+        compose.runOnUiThread { Controls.expand(Act.Idle.id) }
         compose.onNodeWithTag("brief-panel").assertIsDisplayed()
+        compose.onNodeWithTag("panel-weather").assertDoesNotExist()
         compose.onNodeWithTag("brief-next").performClick()
         compose.onNodeWithTag("brief-next").performClick()
         compose.onNodeWithTag("brief-weather-city").assertTextEquals("Moscow")

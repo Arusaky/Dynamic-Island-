@@ -1,5 +1,6 @@
 ## 🆕 Novidades
 
+- ☀️ O clima aparece no menu da ilha com brilho do sol. Os atalhos ocupam menos espaço.
 - 🎨 O gradiente do player acompanha as cores da capa e a luz segue o toque.
 - 🎵 O player distingue reprodução, pausa e carregamento.
 - ▶️ Ícones de faixa e saída de áudio mais claros. A barra de posição fica oculta quando a duração é desconhecida.
@@ -14,6 +15,8 @@
 
 ## 🐞 Correções
 
+- 🔋 Ao conectar à energia, a cápsula compacta mostra uma onda breve. A onda não recomeça ao abrir o menu.
+- ✨ A expansão e a troca de atividades e modos de som ficaram mais suaves. A bolha secundária se recolhe sob o cartão.
 - 🔔 O gesto Abrir aplicativo funciona com as notificações. Também é possível tocar no nome do app no cartão.
 - ◻️ Cartões com raio de 0 dp não causam mais travamentos.
 - 👆 A área de toque acompanha o tamanho da ilha. A borda superior fica livre para o painel de notificações.

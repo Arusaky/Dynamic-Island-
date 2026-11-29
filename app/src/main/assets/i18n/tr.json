@@ -988,5 +988,8 @@
   "Play": "Oynat",
   "Like": "Beğen",
   "Unlike": "Beğeniyi kaldır",
-  "Dislike": "Beğenme"
+  "Dislike": "Beğenme",
+  "Compact charging capsule at 75%": "%75 şarjı gösteren kompakt kapsül",
+  "A brief compact indicator when power is connected": "Güç bağlandığında kısa süre görünen kompakt gösterge",
+  "Weather in the island menu": "Ada menüsünde hava durumu"
 }

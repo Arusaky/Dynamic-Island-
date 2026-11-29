@@ -884,5 +884,8 @@
   "Play": "Ойнату",
   "Like": "Ұнайды",
   "Unlike": "Ұнайды белгісін алып тастау",
-  "Dislike": "Ұнамайды"
+  "Dislike": "Ұнамайды",
+"Compact charging capsule at 75%": "75% қуатты көрсететін шағын капсула",
+"A brief compact indicator when power is connected": "Қуат көзі қосылғанда шағын индикатор қысқа уақытқа көрсетіледі",
+"Weather in the island menu": "Арал мәзіріндегі ауа райы"
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.zIndex
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
@@ -43,6 +42,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,10 +52,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -68,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +88,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -99,6 +99,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.akira.island.core.BatteryInfo
@@ -140,8 +141,33 @@ val CalibrationRed = Color(0xFFFF6B6B)
 /** Запас вокруг острова в окне: под тень, «желе» и пузырь. */
 const val ISLAND_PAD_DP = 12
 
-private data class Frame(val act: Act, val expanded: Boolean) {
-    val key: String get() = "${act.id}|$expanded"
+private data class Frame(
+    val activityId: String,
+    val expanded: Boolean,
+    val packageName: String?,
+    val presentation: String?,
+)
+
+private fun Act.motionFrame(expanded: Boolean): Frame {
+    val presentation = when (this) {
+        is Act.NoticeA -> n.style.name
+        is Act.LiveA -> l.kind.name
+        is Act.ChronoA -> c.recordingKind?.name ?: if (c.countDown) "countdown" else "stopwatch"
+        is Act.CallA -> if (c.incoming) "incoming" else "active"
+        is Act.TimerA -> if (t.ringing) "ringing" else null
+        else -> null
+    }
+    return Frame(id, expanded, pkg, presentation)
+}
+
+@Composable
+private fun sceneActivity(frame: Frame, target: Frame, activity: Act): Act {
+    val last = remember(frame) { arrayOf(activity) }
+    if (frame == target) {
+        SideEffect { last[0] = activity }
+        return activity
+    }
+    return last[0]
 }
 
 @Composable
@@ -175,8 +201,6 @@ fun IslandOverlay(
     val egg by IslandBus.egg.collectAsState()
     val payReady by IslandBus.payReady.collectAsState()
     val inbox by IslandBus.inbox.collectAsState()
-    val weather by com.akira.island.service.WeatherRepo.state.collectAsState()
-    val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
     val hotspot by com.akira.island.service.HotspotMonitor.state.collectAsState()
     val shadeOpen by IslandBus.shadeOpen.collectAsState()
     // Будильник появляется в острове за 12 часов и уходит, когда прозвенел: просыпаемся ровно в эти два момента,
@@ -253,6 +277,14 @@ fun IslandOverlay(
     }
     // Смахнутый входящий не показываем, пока звонит (сбрасывает служба, когда звонить перестали)
     val callHidden by IslandBus.callHidden.collectAsState()
+    val pulse by IslandBus.chargingPulse.collectAsState()
+    val charging = chargingActivity(
+        battery, sticky = s.cardCharging && !s.chargingBrief, expanded = expanded,
+        pulse = pulse?.takeIf { screenOn && it.isCurrent(SystemClock.elapsedRealtime()) },
+    )
+    LaunchedEffect(expanded) {
+        if (expanded) IslandBus.chargingPulse.value = null
+    }
     val acts = buildList {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
@@ -285,9 +317,8 @@ fun IslandOverlay(
         if (s.cardProgress) groupedProgress(progress.values.toList())?.let { persistent += Act.ProgressA(it) }
         if (s.evHotspot && hotspot.enabled == true) persistent += Act.HotspotA(hotspot)
         // «Только при подключении» — зарядка не занимает остров всё время, пока телефон заряжается
-        if (s.cardCharging && battery.charging && !s.chargingBrief) persistent += Act.ChargingA(battery)
+        if (charging != null && !charging.brief) persistent += charging
         if (s.historyMinutes != 0 && inbox.isNotEmpty()) persistent += Act.InboxA(inbox)
-        if (extras.weatherEnabled && !extras.briefEnabled) weather?.let { persistent += Act.WeatherA(it) }
         // Ожидающий будильник остаётся доступен в пузырьке, не занимая основную капсулу.
         val alarm = nextAlarm
         if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..ALARM_LEAD_MS) persistent += Act.AlarmA(alarm)
@@ -317,12 +348,15 @@ fun IslandOverlay(
     val primary = when {
         calibrating || s.collapseOnShade && shadeOpen -> Act.Idle
         previewing -> Act.LiveA(WidthDemo)
-        else -> primaryWithPendingAlarm(acts, expanded, focus)
+        else -> primaryWithPendingAlarm(acts, expanded, focus).let { main ->
+            if (main is Act.Idle && charging?.brief == true) charging else main
+        }
     }
     val incoming = (primary as? Act.CallA)?.c?.incoming == true
     // Вторая активность — кружком рядом, если его не выключили в «Поведении»
     val secondary = if (!s.bubble || primary.transient || incoming || calibrating || s.collapseOnShade && shadeOpen) null
     else secondaryWithPendingAlarm(acts, primary)
+        ?: charging?.takeIf { it.brief && primary !is Act.ChargingA }
     val showExpanded = expanded && !primary.transient && !incoming && !calibrating && !(s.collapseOnShade && shadeOpen)
     val h = s.heightDp.dp
 
@@ -415,7 +449,9 @@ fun IslandOverlay(
             exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.3f, transformOrigin = top) + fadeOut(tween(160)),
         ) {
             CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient }) {
-                IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, lastSecondary[0], calibrating, onBody, onBubble, onBackdropShape, onBackdropSampler)
+                val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
+                IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
+                    onBody, onBubble, onBackdropShape, onBackdropSampler)
             }
         }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
@@ -468,60 +504,76 @@ internal fun IslandRow(
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
 ) {
-    Row(
-        Modifier
-            // Сдвиг вбок — для камеры не по центру. Широкие плашки и раскрытый остров при этом не уезжают
-            // за край экрана: сдвиг не больше, чем позволяет их ширина, — аватар и текст остаются видны
-            .layout { measurable, constraints ->
-                val p = measurable.measure(constraints)
-                layout(p.width, p.height) {
-                    val room = ((constraints.maxWidth - p.width) / 2).coerceAtLeast(0)
-                    p.place(s.offsetXDp.dp.roundToPx().coerceIn(-room, room), 0)
-                }
-            }
-            .wrapContentSize(Alignment.TopCenter, unbounded = true)
-            .padding(ISLAND_PAD_DP.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        // Пустое место с другой стороны уравновешивает пузырь, чтобы остров стоял над камерой
-        val left = s.bubbleSide == BubbleSide.LEFT
-        if (left) BubbleSlot(slot, bubbleVisible, bubbleAct, s, onBubbleBounds, left = true) else Spacer(Modifier.animatedWidth(slot))
-        IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds, onBackdropShape, onBackdropSampler)
-        if (left) Spacer(Modifier.animatedWidth(slot)) else BubbleSlot(slot, bubbleVisible, bubbleAct, s, onBubbleBounds, left = false)
+    val compactWidth = remember { mutableIntStateOf(0) }
+    val preview = LocalIslandPreview.current
+    val left = s.bubbleSide == BubbleSide.LEFT
+    val reportCompactWidth: (Int) -> Unit = remember { { compactWidth.intValue = it } }
+    Layout(
+        modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
+        content = {
+            BubbleSlot(bubbleVisible, bubbleAct, s, onBubbleBounds, left)
+            IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
+                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth)
+        },
+    ) { children, constraints ->
+        val pad = ISLAND_PAD_DP.dp.roundToPx()
+        val maxBodyWidth = if (preview || !constraints.hasBoundedWidth) Constraints.Infinity
+            else (constraints.maxWidth - 2 * pad).coerceAtLeast(0)
+        val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
+        val body = children[1].measure(loose)
+        val bubble = children[0].measure(loose)
+        val width = if (constraints.hasBoundedWidth && !preview) constraints.maxWidth
+            else (body.width + 2 * (bubble.width + pad)).coerceIn(constraints.minWidth, constraints.maxWidth)
+        layout(width, maxOf(body.height, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            // Anchor the bubble to the compact capsule so the expanding card covers it in place.
+            val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
+                slot.value.roundToPx(), pad, s.offsetXDp.dp.roundToPx(), left)
+            bubble.place(placement.bubbleX, 0)
+            body.place(placement.bodyX, 0)
+        }
     }
 }
 
-/** Ширина из анимации — читается при измерении, а не при сборке, поэтому кадр анимации не пересобирает остров. */
-private fun Modifier.animatedWidth(width: State<Dp>) = layout { measurable, constraints ->
-    val w = width.value.roundToPx().coerceAtLeast(0)
-    val p = measurable.measure(constraints.copy(minWidth = w, maxWidth = w))
-    layout(w, p.height) { p.place(0, 0) }
+internal data class IslandPlacement(val bodyX: Int, val bubbleX: Int)
+
+internal fun islandPlacement(
+    width: Int,
+    body: Int,
+    compact: Int,
+    bubble: Int,
+    slot: Int,
+    pad: Int,
+    offset: Int,
+    left: Boolean,
+): IslandPlacement {
+    val anchor = if (compact > 0) minOf(body, compact) else body
+    val extent = slot.coerceAtLeast(0)
+    val half = maxOf((body + 1) / 2, (anchor + 1) / 2 + extent)
+    val room = (width / 2 - half - pad).coerceAtLeast(0)
+    val center = width / 2 + offset.coerceIn(-room, room)
+    val bubbleX = if (left) center - anchor / 2 - extent else center + anchor / 2 + extent - bubble
+    return IslandPlacement(center - body / 2, bubbleX)
 }
 
-/**
- * Пузырь второй активности. Он лежит под островом и отделяется от него каплей: пока место под него растёт,
- * пузырь выходит из-под края острова и вырастает, при уходе — прячется обратно.
- * Отдельная функция: внутри Row подставился бы RowScope.AnimatedVisibility.
- */
 @Composable
-private fun BubbleSlot(slot: State<Dp>, visible: Boolean, act: Act?, s: IslandSettings, onBounds: (Rect) -> Unit, left: Boolean) {
+private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, onBounds: (Rect) -> Unit, left: Boolean) {
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
-    Box(
-        Modifier
-            .zIndex(-1f)
-            .layout { measurable, constraints ->
-                val w = slot.value.roundToPx().coerceAtLeast(0)
-                val p = measurable.measure(constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity))
-                // Справа пузырь прижат к дальнему краю места под него, слева — к ближнему краю экрана; пока место
-                // растёт, он выходит из-под острова
-                layout(w, p.height) { p.place(if (left) 0 else w - p.width, 0) }
-            },
-    ) {
+    Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
+        val enter = fadeIn(tween(135, easing = FastOutSlowInEasing))
+        val exit = fadeOut(tween(120))
         AnimatedVisibility(
             visible && act != null,
-            enter = if (s.reduceEffects) fadeIn() else scaleIn(islandSpec(s), initialScale = 0.4f, transformOrigin = drop) + fadeIn(tween(90)),
-            exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.4f, transformOrigin = drop) + fadeOut(tween(120, delayMillis = 60)),
+            enter = when {
+                s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None
+                s.reduceEffects -> enter
+                else -> scaleIn(islandSpec(s), initialScale = 0.62f, transformOrigin = drop) + enter
+            },
+            exit = when {
+                s.expandStyle == ExpandStyle.INSTANT -> ExitTransition.None
+                s.reduceEffects -> exit
+                else -> scaleOut(islandSpec(s), targetScale = 0.72f, transformOrigin = drop) + exit
+            },
         ) {
             if (act != null) Box(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
@@ -541,6 +593,7 @@ internal fun IslandBody(
     onBounds: (Rect) -> Unit,
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
+    onCompactWidth: ((Int) -> Unit)? = null,
 ) {
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
@@ -597,22 +650,23 @@ internal fun IslandBody(
     val jellyX = remember { Animatable(1f) }
     val jellyY = remember { Animatable(1f) }
     var firstRun by remember { mutableStateOf(true) }
-    LaunchedEffect(expanded, s.notch) {
-        if (firstRun) {
+    val elastic = !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
+    LaunchedEffect(expanded, elastic) {
+        if (firstRun || !elastic) {
             firstRun = false
+            jellyX.snapTo(1f)
+            jellyY.snapTo(1f)
             return@LaunchedEffect
         }
-        if (s.notch || s.expandStyle != ExpandStyle.FRUIT || s.reduceEffects || s.elasticity == Elasticity.NONE) return@LaunchedEffect
-        val amp = 0.07f * (1.25f - s.elasticity.damping)
-        // Отскок затухает по «Упругости»: сильная — как раньше, слабая — почти без колебаний
-        val rebound = spring<Float>(dampingRatio = (s.elasticity.damping * 0.62f).coerceAtLeast(0.3f), stiffness = 260f)
+        val amp = 0.045f * (1.25f - s.elasticity.damping)
+        val rebound = spring<Float>(dampingRatio = (s.elasticity.damping + 0.12f).coerceAtMost(1f), stiffness = 340f)
         val dir = if (expanded) 1f else -1f
         launch {
-            jellyX.animateTo(1f - amp * dir, tween(110))
+            jellyX.animateTo(1f - amp * dir, tween(82))
             jellyX.animateTo(1f, rebound)
         }
         launch {
-            jellyY.animateTo(1f + amp * dir, tween(110))
+            jellyY.animateTo(1f + amp * dir, tween(82))
             jellyY.animateTo(1f, rebound)
         }
     }
@@ -634,9 +688,12 @@ internal fun IslandBody(
     // Короткая пилюля (режим звука) вздрагивает вбок, как остров на iPhone при переключении «Звонок/Бесшумно»
     val shake = remember { Animatable(0f) }
     val pillId = (primary as? Act.NoticeA)?.n?.takeIf { it.style == NoticeStyle.PILL }?.id
-    LaunchedEffect(pillId) {
-        if (pillId == null || s.reduceEffects || !s.fxShake) return@LaunchedEffect
-        for (x in floatArrayOf(-8f, 7f, -5f, 3.5f, -2f, 0f)) shake.animateTo(x, tween(60))
+    val shakeEnabled = s.fxShake && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
+    LaunchedEffect(pillId, shakeEnabled) {
+        if (pillId != null && shakeEnabled) {
+            shake.animateTo(-4.5f, tween(65, easing = FastOutSlowInEasing))
+            shake.animateTo(0f, spring(dampingRatio = 0.7f, stiffness = 440f))
+        } else shake.snapTo(0f)
     }
 
     val current by rememberUpdatedState(primary)
@@ -754,7 +811,7 @@ internal fun IslandBody(
                             !isExpanded && vertical && dy > threshold && settings.swipeExpand && !act.transient &&
                                 (act !is Act.Idle || settings.idleExpand) -> {
                                 haptic()
-                                Controls.expand(act.id)
+                                Controls.expand(act.expansionTarget)
                             }
                             isExpanded && vertical && dy < -threshold -> {
                                 haptic()
@@ -803,57 +860,63 @@ internal fun IslandBody(
                 )
             }),
     ) {
-        // Смена содержимого: с «Жидким раскрытием» новое вырастает из прежнего вместе с формой острова,
-        // без него — прежнее перетекание. Форма в обоих случаях меняется пружиной из «Раскрытия острова»
-        val widths = remember { HashMap<String, Int>() }
-        val frames = updateTransition(Frame(primary, expanded), label = "island")
+        // Keep live updates such as track position in the same scene.
+        val widths = remember { HashMap<Frame, Int>() }
+        val scene = primary.motionFrame(expanded)
+        val frames = updateTransition(scene, label = "island")
         frames.AnimatedContent(
             contentAlignment = Alignment.TopCenter,
-            contentKey = { it.key },
             transitionSpec = {
                 val change = when {
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
+                    initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
                     s.notch || s.expandStyle == ExpandStyle.HYPEROS -> fadeIn(tween(165)) togetherWith fadeOut(tween(110))
                     s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
                 }
                 change.using(SizeTransform(clip = true) { _, _ -> islandSpec(s) })
             },
-        ) { f ->
+        ) { frame ->
+            val act = sceneActivity(frame, scene, primary).withoutChargingWave(expanded)
+            val reportWidth = if (frame == scene && !frame.expanded && onCompactWidth != null)
+                Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
+                frames.currentState.expanded && frames.targetState.expanded -> Modifier
                 s.notch || s.expandStyle == ExpandStyle.INSTANT || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
-                s.liquidExpand -> liquidFlow(f.key, frames, widths, s)
+                s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
-            Box(contentMotion) {
-                if (f.expanded) {
-                    ExpandedContent(f.act, s, lyrics, battery, expandedWidth)
-                } else {
-                    CompactContent(f.act, s, expandedWidth)
-                }
+            Box(reportWidth.then(contentMotion)) {
+                if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth)
+                else CompactContent(act, s, expandedWidth)
             }
         }
     }
 }
 
-/**
- * Прежнее перетекание, как в ролике: старое тает за 1/6 с, уменьшаясь, новое проявляется чуть позже
- * из 90% размера. Скорость — от «Длительности» (по умолчанию как в ролике).
- */
+private fun switchExpandedActivity(s: IslandSettings): ContentTransform {
+    val duration = (210 * motionScale(s)).toInt()
+    val enter = fadeIn(tween(duration, easing = FastOutSlowInEasing))
+    val exit = fadeOut(tween(duration * 3 / 4))
+    if (s.reduceEffects || s.notch) return enter togetherWith exit
+    return (enter + slideInHorizontally(tween(duration)) { it / 10 }) togetherWith
+        (exit + slideOutHorizontally(tween(duration)) { -it / 10 })
+}
+
 private fun classicChange(s: IslandSettings): ContentTransform {
     val m = motionScale(s)
     val origin = TransformOrigin(0.5f, 0.3f)
-    val inSpec = tween<Float>((300 * m).toInt(), delayMillis = (100 * m).toInt(), easing = ExpoOut)
-    val outSpec = tween<Float>((167 * m).toInt(), easing = LinearEasing)
+    val inSpec = tween<Float>((225 * m).toInt(), easing = ExpoOut)
+    val outSpec = tween<Float>((150 * m).toInt(), easing = LinearEasing)
     val enter = if (s.reduceEffects) {
         fadeIn(tween(150))
     } else {
-        fadeIn(inSpec) + scaleIn(inSpec, initialScale = 0.9f, transformOrigin = origin)
+        fadeIn(inSpec) + scaleIn(inSpec, initialScale = 0.95f, transformOrigin = origin)
     }
     val exit = if (s.reduceEffects) {
         fadeOut(tween(90))
     } else {
-        fadeOut(outSpec) + scaleOut(outSpec, targetScale = 0.95f, transformOrigin = origin)
+        fadeOut(outSpec) + scaleOut(outSpec, targetScale = 0.97f, transformOrigin = origin)
     }
     return enter togetherWith exit
 }
@@ -865,8 +928,8 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
     val blurCache = remember { BlurEffectCache() }
     val blur = transition.animateFloat(
         transitionSpec = {
-            if (targetState == EnterExitState.Visible) tween((300 * m).toInt(), delayMillis = (100 * m).toInt(), easing = ExpoOut)
-            else tween((167 * m).toInt())
+            if (targetState == EnterExitState.Visible) tween((225 * m).toInt(), easing = ExpoOut)
+            else tween((150 * m).toInt())
         },
         label = "blur",
     ) { state ->
@@ -886,13 +949,13 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
  * поэтому содержимое не обгоняет форму и не отстаёт. [widths] — ширина каждого содержимого, запомненная при измерении.
  */
 @Composable
-private fun AnimatedVisibilityScope.liquidFlow(key: String, frames: Transition<Frame>, widths: HashMap<String, Int>, s: IslandSettings): Modifier {
+private fun AnimatedVisibilityScope.liquidFlow(key: Frame, frames: Transition<Frame>, widths: HashMap<Frame, Int>, s: IslandSettings): Modifier {
     val blurCache = remember { BlurEffectCache() }
     // «Другое» содержимое: для нового — прежнее, для уходящего — новое. Если на полпути направление
     // сменилось (раскрыли и тут же свернули), «другое» остаётся прежним — масштаб идёт дальше без скачка
-    val target = frames.targetState.key
-    val other = if (key == target) frames.currentState.key else target
-    val from = remember { arrayOfNulls<String>(1) }
+    val target = frames.targetState
+    val other = if (key == target) frames.currentState else target
+    val from = remember { arrayOfNulls<Frame>(1) }
     if (other != key) from[0] = other
     // 0 — содержимого ещё (или уже) нет, 1 — оно на месте; читается только при рисовании
     val presence = transition.animateFloat({ islandSpec(s) }, label = "presence") { if (it == EnterExitState.Visible) 1f else 0f }
@@ -900,17 +963,17 @@ private fun AnimatedVisibilityScope.liquidFlow(key: String, frames: Transition<F
     val fade = transition.animateFloat({ fadeSpec(s) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
     DisposableEffect(key) { onDispose { widths.remove(key) } }
     val zoom = !s.reduceEffects
-    val blurDp = if (s.reduceEffects || !s.fxBlur) 0f else 14f
+    val blurDp = if (s.reduceEffects || !s.fxBlur) 0f else 8f
     return Modifier.layout { measurable, constraints ->
         val content = measurable.measure(constraints)
         widths[key] = content.width
         layout(content.width, content.height) {
             content.placeWithLayer(0, 0) {
-                val p = presence.value
+                val p = presence.value.coerceIn(0f, 1f)
                 alpha = fade.value.coerceIn(0f, 1f)
                 val ow = from[0]?.let { widths[it] }
                 if (zoom && ow != null && content.width > 0) {
-                    val k = (ow.toFloat() / content.width).coerceIn(0.25f, 3f)
+                    val k = (ow.toFloat() / content.width).coerceIn(0.82f, 1.14f)
                     scaleX = k + (1f - k) * p
                     scaleY = scaleX
                     transformOrigin = TransformOrigin(0.5f, 0f)
@@ -938,6 +1001,11 @@ private fun GraphicsLayerScope.blurLayer(dp: Float, cache: BlurEffectCache) {
     // Graphics layers retain their properties: explicitly clear a previous effect on the final frame.
     renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dp > 0.3f) cache.effect(dp.dp.toPx()) else null
 }
+
+private fun Act.withoutChargingWave(opening: Boolean): Act =
+    if (opening && this is Act.ChargingA && waveStartedAt != null) copy(waveStartedAt = null) else this
+
+private val Act.expansionTarget: String get() = if (this is Act.ChargingA) Act.Idle.id else id
 
 private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettings) {
     if (expanded) {
@@ -967,7 +1035,7 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
             IslandBus.notice.value = null
         }
         // Пустой остров раскрывается, если это не выключили в «Поведении»
-        is Act.Idle -> if (s.idleExpand) Controls.expand(act.id)
+        is Act.Idle -> if (s.idleExpand) Controls.expand(act.expansionTarget)
         // Оплата: нажатие открывает приложение оплаты (окно Google открывать нечего)
         is Act.PayA -> if (act.pkg != PayMonitor.GMS) Controls.openApp(context, act.pkg)
         is Act.TimerA -> if (act.t.ringing) Controls.cancelTimer() else perform(context, s.tapAction, act)
@@ -1001,10 +1069,10 @@ private fun perform(context: Context, action: TapAction, act: Act) {
     if (act.transient) return
     val hasMedia = IslandBus.media.value != null
     when (action) {
-        TapAction.EXPAND -> Controls.expand(act.id)
-        TapAction.OPEN_APP -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.id)
-        TapAction.PLAY_PAUSE -> if (hasMedia) Controls.playPause() else Controls.expand(act.id)
-        TapAction.NEXT_TRACK -> if (hasMedia) Controls.next() else Controls.expand(act.id)
+        TapAction.EXPAND -> Controls.expand(act.expansionTarget)
+        TapAction.OPEN_APP -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.expansionTarget)
+        TapAction.PLAY_PAUSE -> if (hasMedia) Controls.playPause() else Controls.expand(act.expansionTarget)
+        TapAction.NEXT_TRACK -> if (hasMedia) Controls.next() else Controls.expand(act.expansionTarget)
         TapAction.SCREENSHOT -> Controls.screenshot()
         TapAction.SCROLL_TOP -> Unit // Handled above, including the idle island and transient cards.
         TapAction.NOTHING -> Unit
@@ -1036,13 +1104,15 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
     val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
+    val wave = (act as? Act.ChargingA)?.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
     Box(
         Modifier
             .size(h)
             .islandSurface(s, false, CircleShape, act.surfaceAccent(), tilt = { previewTilt ?: tilt.value })
+            .then(wave)
             .clickable {
                 haptic()
-                Controls.expand(act.id)
+                Controls.expand(act.expansionTarget)
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -1082,8 +1152,7 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
             }
             is Act.CallA -> Icon(Ios.call, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
             is Act.LiveA -> LiveGlyph(act.l, inner, liveTint(act.l.kind))
-            is Act.ChargingA -> Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
-            is Act.WeatherA -> WeatherGlyph(act.weather, Modifier.size(inner))
+            is Act.ChargingA -> Icon(Ios.flash, tr("Зарядка", "Charging"), tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
             is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
                 tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
             is Act.InboxA -> AppIcon(act.items.last().appIcon, inner, Ios.chatbubble, Tints.Blue)

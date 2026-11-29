@@ -18,7 +18,7 @@ import com.akira.island.data.MessageStyle
 import androidx.compose.runtime.rememberUpdatedState
 
 internal val LocalIslandPreview = staticCompositionLocalOf { false }
-enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER }
+enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER, CHARGING }
 
 /** The actual island renderer and animations, with isolated sample data and disabled phone actions. */
 @Composable
@@ -32,10 +32,12 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
     val message = remember { AppMessage("preview", "", "Messages", tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?"), null, null, null) }
     val icon = Ios.chatbubble
     val notice = remember(message, icon) { Notice(tr("Анна", "Anna"), icon = icon, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message) }
+    val chargingStartedAt = remember(scene) { SystemClock.elapsedRealtime() }
     val act = when {
         event != null -> Act.NoticeA(event)
         scene == PreviewScene.MESSAGE -> Act.NoticeA(notice)
         scene == PreviewScene.TIMER -> Act.TimerA(timer)
+        scene == PreviewScene.CHARGING -> Act.ChargingA(BatteryInfo(75, charging = true), chargingStartedAt)
         scene == PreviewScene.IDLE -> Act.Idle
         else -> Act.MediaA(media)
     }
@@ -68,7 +70,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 if (pair) {
                     IslandRow(slot, settings, if (settings.preferMusic) Act.MediaA(media) else Act.TimerA(timer), false, null,
                         BatteryInfo(72), settings.bubble, if (settings.preferMusic) Act.TimerA(timer) else Act.MediaA(media), false, {}, {})
-                } else IslandBody(act, card && event == null && scene != PreviewScene.MESSAGE, settings, null, BatteryInfo(72, false), false, {})
+                } else IslandBody(act, card && event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING, settings, null, BatteryInfo(72, false), false, {})
             }
         }
     }

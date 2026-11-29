@@ -20,7 +20,6 @@ sealed class Act(val id: String, val transient: Boolean = false) {
 
     data object Idle : Act("idle")
     data class HotspotA(val status: com.akira.island.service.HotspotStatus) : Act("hotspot")
-    data class WeatherA(val weather: com.akira.island.service.WeatherInfo) : Act("weather")
     data class NoticeA(val n: Notice) : Act("notice", transient = true)
     data class TimerA(val t: TimerState) : Act("timer")
     data class StopwatchA(val w: StopwatchState) : Act("stopwatch")
@@ -40,7 +39,11 @@ sealed class Act(val id: String, val transient: Boolean = false) {
     data class LiveA(val l: LiveInfo) : Act("live") {
         override val pkg: String get() = l.pkg
     }
-    data class ChargingA(val b: BatteryInfo) : Act("charging")
+    data class ChargingA(
+        val b: BatteryInfo,
+        val waveStartedAt: Long? = null,
+        val brief: Boolean = false,
+    ) : Act("charging")
     /** Оплата телефоном: ждём терминал. Не раскрывается и не уходит в пузырь */
     data class PayA(val p: PayReady) : Act("pay", transient = true) {
         override val pkg: String get() = p.pkg

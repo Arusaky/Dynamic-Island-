@@ -212,9 +212,16 @@ data class BatteryInfo(
     val remainingApproximate: Boolean = false,
 )
 
+internal const val CHARGING_WAVE_MS = 1_050
+
+/** One compact cue on the cable event's elapsed-time clock. */
+internal data class ChargingPulse(val battery: BatteryInfo, val startedAt: Long, val durationMs: Int) {
+    fun isCurrent(now: Long): Boolean = now - startedAt in 0 until durationMs.toLong()
+}
+
 /** Как событие выглядит в острове. */
 enum class NoticeStyle {
-    /** Широкая плашка почти во всю ширину: зарядка, наушники, Wi-Fi */
+    /** Широкая плашка: наушники, Wi-Fi, отключение питания */
     WIDE,
     /** Пилюля высотой со свёрнутый остров, вздрагивает при появлении: режим звука, замок */
     PILL,

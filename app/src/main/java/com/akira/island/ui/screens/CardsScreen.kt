@@ -100,10 +100,9 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 tr("Когда устройство заряжается", "When the device is charging"),
                 s.cardCharging, color = Tile.Green) { set { copy(cardCharging = it) } }
             if (s.cardCharging) {
-                // Зарядка часами занимает остров — можно оставить только плашку при подключении
                 GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, tr("Только при подключении", "Only when plugged in"),
-                    tr("Плашка «Зарядка» на пару секунд, без капсулы с процентами всё время зарядки",
-                        "A Charging banner for a couple of seconds, without the percentage capsule the whole time"),
+                    tr("Короткий индикатор в капсуле при подключении питания",
+                        "A brief compact indicator when power is connected"),
                     s.chargingBrief, color = Tile.Green) { set { copy(chargingBrief = it) } }
             }
             GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, tr("Только процент заряда", "Battery percentage only"),

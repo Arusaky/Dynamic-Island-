@@ -409,7 +409,7 @@ data class IslandSettings(
     val lockScreen: LockScreenMode = LockScreenMode.SHOW,
     /** Остров в альбомной ориентации; заменяет «Скрывать в альбомной ориентации» */
     val landscape: LandscapeMode = LandscapeMode.HIDE,
-    /** Зарядка — только плашка при подключении, без капсулы с процентами всё время зарядки */
+    /** Зарядка — короткий индикатор в капсуле при подключении питания */
     val chargingBrief: Boolean = false,
 
     // Optional presentation controls. Defaults preserve the existing 1.7 layout.

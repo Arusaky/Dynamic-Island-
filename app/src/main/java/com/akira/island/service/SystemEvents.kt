@@ -70,6 +70,11 @@ class SystemEvents(private val context: Context) {
     private var debugState: Pair<Boolean?, Boolean?>? = null
     private var connectionJob: kotlinx.coroutines.Job? = null
     private val s get() = SettingsRepo.current
+    private val chargeCue = Runnable {
+        if (active && s.evChargeStart && IslandBus.screenOn.value && !IslandBus.expanded.value) {
+            IslandBus.showChargingPulse(IslandBus.battery.value)
+        }
+    }
 
     private var lowWarned = false
     private var usbConnected: Boolean? = null
@@ -246,6 +251,8 @@ class SystemEvents(private val context: Context) {
 
     fun stop() {
         active = false
+        main.removeCallbacks(chargeCue)
+        IslandBus.chargingPulse.value = null
         HotspotMonitor.broadcastStopped()
         SystemEventObservation.state.value = SystemEventObservation.state.value.copy(observing = false)
         connectionJob?.cancel(); connectionJob = null
@@ -280,15 +287,16 @@ class SystemEvents(private val context: Context) {
             Intent.ACTION_POWER_CONNECTED -> {
                 lastPowerChange = SystemClock.elapsedRealtime()
                 refreshBattery()
-                val level = IslandBus.battery.value.level
-                notice(
-                    s.evChargeStart,
-                    Notice(tr("Зарядка", "Charging"), if (level >= 0) "$level%" else null, ic(R.drawable.ios_flash), Tints.Green,
-                        battery = level.takeIf { it >= 0 }),
-                )
+                if (active && s.evChargeStart && !warmingUp && !initialSticky &&
+                    IslandBus.screenOn.value && !IslandBus.expanded.value) {
+                    main.removeCallbacks(chargeCue)
+                    main.postDelayed(chargeCue, s.noticeDelayMs.coerceIn(0, 3_000).toLong())
+                }
             }
 
             Intent.ACTION_POWER_DISCONNECTED -> {
+                main.removeCallbacks(chargeCue)
+                IslandBus.chargingPulse.value = null
                 lastPowerChange = SystemClock.elapsedRealtime()
                 refreshBattery()
                 val level = IslandBus.battery.value.level
@@ -303,6 +311,8 @@ class SystemEvents(private val context: Context) {
 
             Intent.ACTION_SCREEN_OFF -> {
                 IslandBus.screenOn.value = false
+                main.removeCallbacks(chargeCue)
+                IslandBus.chargingPulse.value = null
                 main.removeCallbacks(batterySample)
                 // Блокировка может включиться чуть позже экрана — заранее прячем тексты, если она вообще есть
                 if (keyguard?.isDeviceSecure == true) IslandBus.locked.value = true

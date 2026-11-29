@@ -1,5 +1,6 @@
 ## 🆕 Eklenenler
 
+- ☀️ Hava durumu, güneş parıltısıyla ada menüsünde gösterilir. Hızlı işlemler daha az yer kaplar.
 - 🎨 Oynatıcı kapağın renklerini kullanır ve ışık dokunuşu takip eder.
 - 🎵 Oynatma, duraklatma ve arabelleğe alma durumları ayrı gösterilir.
 - ▶️ Parça ve ses çıkışı düğmelerinin simgeleri yenilendi. Süre bilinmiyorsa konum çubuğu gizlenir.
@@ -14,6 +15,8 @@
 
 ## 🐞 Düzeltmeler
 
+- 🔋 Güç bağlandığında kompakt kapsülde kısa bir dalga görünür. Menü açıldığında dalga yeniden başlamaz.
+- ✨ Açılma, etkinlik geçişleri ve ses modu değişiklikleri daha akıcı. İkinci baloncuk kartın altına çekilir.
 - 🔔 Uygulamayı aç hareketi bildirimlerde çalışır. Karttaki uygulama adına da dokunabilirsiniz.
 - ◻️ Köşe yarıçapı 0 dp olan kartlar artık çökmeye neden olmaz.
 - 👆 Dokunma alanı boyut değişikliğinden sonra adayla hizalanır. Ekranın üst kenarından bildirim panelini açabilirsiniz.

@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -222,11 +223,6 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
                 fontSize = 17.sp, style = Digits) },
         )
 
-        is Act.WeatherA -> CompactRow(h, gap, side,
-            left = { WeatherGlyph(act.weather, Modifier.size(icon)) },
-            right = { Text("${act.weather.temperature.toInt()}°", color = Color.White, fontSize = 17.sp, style = Digits) },
-        )
-
         is Act.MediaA -> MediaCompact(act.m, s)
 
         is Act.TimerA -> {
@@ -315,20 +311,25 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
             },
         )
 
-        is Act.ChargingA -> CompactRow(h, gap, side * 1.6f,
-            left = { Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(icon)) },
-            right = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (act.b.level in 0..100) {
-                        TimeText("${act.b.level}%", Tints.Green, 15)
-                        if (!s.batteryPercentOnly) {
-                            Spacer(Modifier.width(5.dp))
-                            BatteryGlyph(act.b.level, Tints.Green, Modifier.size(h * 0.6f, h * 0.3f))
+        is Act.ChargingA -> {
+            val wave = act.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
+            Box(wave.testTag("compact-charging")) {
+                CompactRow(h, gap, side * 1.6f,
+                    left = { Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(icon)) },
+                    right = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (act.b.level in 0..100) {
+                                TimeText("${act.b.level}%", Tints.Green, 15)
+                                if (!s.batteryPercentOnly) {
+                                    Spacer(Modifier.width(5.dp))
+                                    BatteryGlyph(act.b.level, Tints.Green, Modifier.size(h * 0.6f, h * 0.3f))
+                                }
+                            } else TimeText(tr("Зарядка", "Charging"), Tints.Green, 13)
                         }
-                    } else TimeText(tr("Зарядка", "Charging"), Tints.Green, 13)
-                }
-            },
-        )
+                    },
+                )
+            }
+        }
 
         is Act.LiveA -> LiveCompact(act.l, s)
 

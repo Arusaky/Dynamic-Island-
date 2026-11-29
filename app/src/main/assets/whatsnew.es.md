@@ -1,5 +1,6 @@
 ## 🆕 Novedades
 
+- ☀️ El tiempo aparece en el menú de la isla con un brillo solar. Las acciones rápidas ocupan menos espacio.
 - 🎨 El degradado del reproductor toma los colores de la portada y sigue el toque.
 - 🎵 El reproductor distingue la reproducción, la pausa y la carga.
 - ▶️ Nuevos iconos para pistas y salida de audio. La barra de búsqueda se oculta cuando se desconoce la duración.
@@ -14,6 +15,8 @@
 
 ## 🐞 Correcciones
 
+- 🔋 Al conectar la alimentación aparece una cápsula compacta con una onda breve. La onda no vuelve a empezar al abrir el menú.
+- ✨ La expansión, el cambio de actividad y el modo de sonido son más fluidos. La burbuja secundaria se esconde bajo la tarjeta.
 - 🔔 El gesto Abrir la aplicación funciona con las notificaciones. También puedes pulsar el nombre de la aplicación en la tarjeta.
 - ◻️ Las tarjetas con un radio de 0 dp se muestran sin provocar un cierre.
 - 👆 El área táctil se ajusta al tamaño de la isla y deja libre el borde superior para el panel de notificaciones.

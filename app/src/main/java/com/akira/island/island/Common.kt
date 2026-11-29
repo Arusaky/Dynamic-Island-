@@ -410,6 +410,7 @@ fun PillButton(
     modifier: Modifier = Modifier,
     bg: Color = Color.White.copy(alpha = 0.14f),
     fg: Color = Color.White,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
     val haptic = rememberHaptic()
@@ -418,11 +419,11 @@ fun PillButton(
             .clip(CircleShape)
             .background(controlTint(bg))
             .clickable { haptic(); onClick() }
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, null, tint = controlTint(fg), modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(6.dp))
+        Icon(icon, null, tint = controlTint(fg), modifier = Modifier.size(if (compact) 18.dp else 20.dp))
+        Spacer(Modifier.width(if (compact) 5.dp else 6.dp))
         // Длинная подпись («Не беспокоить», «Без звука») чуть уменьшается, а не обрезается
         FitText(text, controlTint(fg), 14.sp, 11.sp, FontWeight.Medium.island, Modifier.weight(1f, fill = false), customizable = false)
     }

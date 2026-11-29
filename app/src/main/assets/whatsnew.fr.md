@@ -1,5 +1,6 @@
 ## 🆕 Nouveautés
 
+- ☀️ La météo s’affiche dans le menu de l’île avec un halo de soleil. Les actions rapides prennent moins de place.
 - 🎨 Le dégradé reprend les couleurs de la pochette et la lumière suit le doigt.
 - 🎵 Le lecteur distingue la lecture, la pause et la mise en mémoire tampon.
 - ▶️ Icônes de piste et de sortie audio plus claires. La barre de lecture est masquée quand la durée est inconnue.
@@ -14,6 +15,8 @@
 
 ## 🐞 Corrections
 
+- 🔋 Le branchement affiche une capsule compacte avec une courte vague. La vague ne redémarre pas à l’ouverture du menu.
+- ✨ L’ouverture, le changement d’activité et le mode sonore sont plus fluides. La bulle secondaire se glisse sous la carte.
 - 🔔 Le geste Ouvrir l’application fonctionne avec les notifications. Le nom de l’application sur la carte est aussi cliquable.
 - ◻️ Un rayon de 0 dp pour les coins ne fait plus planter l’application.
 - 👆 La zone tactile suit la taille de l’îlot. Le bord supérieur reste libre pour le volet de notifications.

@@ -55,11 +55,12 @@ fun EventsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     val readings by SystemEventObservation.state.collectAsState()
     val hotspot by com.akira.island.service.HotspotMonitor.state.collectAsState()
-    var example by remember { mutableStateOf(ConnectionEvent.VPN.notice(true)) }
+    var example by remember { mutableStateOf<Notice?>(ConnectionEvent.VPN.notice(true)) }
     fun set(block: IslandSettings.() -> IslandSettings) {
         val before = SettingsRepo.current
         SettingsRepo.update(block)
-        example = eventExample(before, SettingsRepo.current) ?: example
+        val after = SettingsRepo.current
+        example = if (before.evChargeStart != after.evChargeStart) null else eventExample(before, after) ?: example
     }
 
     Page(tr("События", "Events"), onBack, preview = { EventExamplePreview(example) }) {
@@ -184,20 +185,25 @@ private fun EventReading(kind: ConnectionEvent, value: Boolean?, observing: Bool
 }
 
 @Composable
-private fun EventExamplePreview(example: Notice) {
+private fun EventExamplePreview(example: Notice?) {
     val s by SettingsRepo.state.collectAsState()
     var replay by remember { mutableIntStateOf(0) }
     var shown by remember { mutableStateOf(false) }
     var waiting by remember { mutableStateOf(false) }
-    LaunchedEffect(example.id, s.noticeDurationMs, s.noticeDelayMs, replay) {
-        shown = false; waiting = s.noticeDelayMs > 0
-        kotlinx.coroutines.delay(s.noticeDelayMs.toLong())
+    LaunchedEffect(example?.id, s.noticeDurationMs, s.noticeDelayMs, replay) {
+        shown = false
+        val delayMs = s.noticeDelayMs
+        waiting = delayMs > 0
+        kotlinx.coroutines.delay(delayMs.toLong())
         waiting = false; shown = true
         kotlinx.coroutines.delay(s.noticeDurationMs.toLong())
         shown = false
     }
     Column {
-        SettingsPreview(event = example, eventShown = shown)
+        androidx.compose.runtime.key(example?.id, replay) {
+            SettingsPreview(scene = if (example == null) com.akira.island.island.PreviewScene.CHARGING else com.akira.island.island.PreviewScene.MUSIC,
+                event = example, eventShown = shown)
+        }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(if (waiting) tr("Ожидание перед показом…", "Waiting before showing…") else tr("Это пример, состояние телефона не меняется", "Preview only; phone state is unchanged"),
                 color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -211,7 +217,6 @@ private fun eventExample(old: IslandSettings, s: IslandSettings): Notice? {
     if (old.evHotspot != s.evHotspot) return ConnectionEvent.HOTSPOT.notice(s.evHotspot)
     if (old.evDebugging != s.evDebugging) return ConnectionEvent.USB_DEBUG.notice(s.evDebugging)
     val change = listOf(
-        Triple(old.evChargeStart != s.evChargeStart, tr("Зарядка", "Charging"), Icons.Rounded.Bolt),
         Triple(old.evChargeStop != s.evChargeStop, tr("Зарядка остановлена", "Charging stopped"), Icons.Rounded.PowerOff),
         Triple(old.evLowBattery != s.evLowBattery, tr("Низкий заряд", "Low battery"), Icons.Rounded.BatteryAlert),
         Triple(old.evWifiOn != s.evWifiOn, "Wi-Fi", Icons.Rounded.Wifi),

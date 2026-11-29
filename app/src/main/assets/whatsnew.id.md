@@ -1,5 +1,6 @@
 ## 🆕 Fitur baru
 
+- ☀️ Cuaca dengan sorotan matahari di menu pulau. Tombol tindakan cepat memakai lebih sedikit ruang.
 - 🎨 Gradien pemutar mengambil warna sampul dan cahayanya mengikuti sentuhan.
 - 🎵 Pemutar membedakan status putar, jeda, dan memuat.
 - ▶️ Ikon trek dan output audio lebih jelas. Bilah posisi disembunyikan jika durasi tidak diketahui.
@@ -14,6 +15,8 @@
 
 ## 🐞 Perbaikan
 
+- 🔋 Saat daya tersambung, kapsul ringkas menampilkan gelombang singkat. Gelombang tidak berulang saat menu dibuka.
+- ✨ Membuka pulau, berganti aktivitas, dan mengganti mode suara menjadi lebih halus. Gelembung kedua masuk ke bawah kartu.
 - 🔔 Gestur Buka aplikasi berfungsi pada notifikasi. Nama aplikasi di kartu juga bisa diketuk.
 - ◻️ Kartu dengan radius sudut 0 dp tidak lagi membuat aplikasi berhenti.
 - 👆 Area sentuh mengikuti ukuran pulau. Tepi atas tetap tersedia untuk panel notifikasi.

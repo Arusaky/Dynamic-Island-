@@ -1,5 +1,6 @@
 ## 🆕 Added
 
+- ☀️ Weather with a sun glow in the regular island menu. Quick actions take up less space.
 - 🎨 The player gradient follows the artwork colors and moves its light with your touch.
 - 🎵 The player shows distinct playing, paused, and buffering states.
 - ▶️ Track buttons and audio output have clearer icons. Streams without a known duration omit the seek bar.
@@ -14,6 +15,8 @@
 
 ## 🐞 Fixed
 
+- 🔋 Connecting power shows a compact capsule with a short wave. The wave does not replay when the menu opens.
+- ✨ Smoother expansion and activity switching. The secondary bubble recedes under the card, and sound mode changes are gentler.
 - 🔔 The Open the app gesture works for notifications. You can also tap the app name on the card.
 - ◻️ Cards with a 0 dp corner radius no longer crash.
 - 👆 The touch area follows the island after resizing. The screen edge remains available for the notification shade.

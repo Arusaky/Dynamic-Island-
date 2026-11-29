@@ -884,5 +884,8 @@
   "Play": "Lire",
   "Like": "J’aime",
   "Unlike": "Retirer J’aime",
-  "Dislike": "Je n’aime pas"
+  "Dislike": "Je n’aime pas",
+  "Compact charging capsule at 75%": "Capsule de recharge compacte à 75 %",
+  "A brief compact indicator when power is connected": "Un indicateur compact s’affiche brièvement au branchement",
+  "Weather in the island menu": "Météo dans le menu de l’île"
 }

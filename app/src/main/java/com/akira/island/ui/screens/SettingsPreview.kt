@@ -78,6 +78,7 @@ fun SettingsPreview(
                         PreviewScene.MUSIC -> tr("Музыка", "Music")
                         PreviewScene.MESSAGE -> tr("Сообщение", "Message")
                         PreviewScene.TIMER -> tr("Таймер", "Timer")
+                        PreviewScene.CHARGING -> tr("Зарядка", "Charging")
                     }, color = if (scene == candidate) Ui.Primary else Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
                 }
             }

@@ -884,5 +884,8 @@
   "Play": "Reproducir",
   "Like": "Me gusta",
   "Unlike": "Quitar Me gusta",
-  "Dislike": "No me gusta"
+  "Dislike": "No me gusta",
+  "Compact charging capsule at 75%": "Cápsula de carga compacta al 75 %",
+  "A brief compact indicator when power is connected": "Un indicador compacto breve al conectar la alimentación",
+  "Weather in the island menu": "Tiempo en el menú de la isla"
 }
