@@ -15,6 +15,8 @@
 
 ## 🐞 Düzeltmeler
 
+- 🎵 Kapaklar arka planda işlenir. Hızlı parça değişimlerinde doğru kapak gösterilir.
+- ⚡ Sistem penceresi sorguları azaltıldı. Ekran kapalıyken süre sonu kontrolleri duraklatılır.
 - 🔋 Güç bağlandığında kompakt kapsülde kısa bir dalga görünür. Menü açıldığında dalga yeniden başlamaz.
 - ✨ Açılma, etkinlik geçişleri ve ses modu değişiklikleri daha akıcı. İkinci baloncuk kartın altına çekilir.
 - 🔔 Uygulamayı aç hareketi bildirimlerde çalışır. Karttaki uygulama adına da dokunabilirsiniz.

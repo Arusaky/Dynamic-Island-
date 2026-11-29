@@ -15,6 +15,8 @@
 
 ## 🐞 Perbaikan
 
+- 🎵 Sampul diproses di latar belakang agar pemutar menampilkan sampul yang tepat saat trek berganti cepat.
+- ⚡ Permintaan jendela sistem berkurang. Pemeriksaan kedaluwarsa dijeda saat layar mati.
 - 🔋 Saat daya tersambung, kapsul ringkas menampilkan gelombang singkat. Gelombang tidak berulang saat menu dibuka.
 - ✨ Membuka pulau, berganti aktivitas, dan mengganti mode suara menjadi lebih halus. Gelembung kedua masuk ke bawah kartu.
 - 🔔 Gestur Buka aplikasi berfungsi pada notifikasi. Nama aplikasi di kartu juga bisa diketuk.

@@ -208,6 +208,7 @@ fun IslandOverlay(
     val screenOn by IslandBus.screenOn.collectAsState()
     var alarmNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(nextAlarm, screenOn) {
+        if (!screenOn) return@LaunchedEffect
         val at = nextAlarm?.triggerAt ?: return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
@@ -225,6 +226,7 @@ fun IslandOverlay(
     // Просыпаемся ровно к этому моменту; пока экран погашен, ожидание стоит — со включением пересчитываем
     var chronoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(chrono, screenOn) {
+        if (!screenOn) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             chronoNow = now
@@ -233,11 +235,16 @@ fun IslandOverlay(
             delay(next - now + 50)
         }
     }
-    val chronoActive = chrono.values.filterNot { it.finished(chronoNow) }
+    val chronoActive = remember(chrono, chronoNow) { chrono.values.filterNot { it.finished(chronoNow) } }
 
     // «История уведомлений»: уведомление уходит из острова ровно к своему сроку; пока экран погашен, ожидание
     // стоит — со включением экрана пересчитываем. Выключили историю — список очищается
     LaunchedEffect(inbox, screenOn, s.historyMinutes) {
+        if (s.historyMinutes == 0) {
+            Inbox.clear()
+            return@LaunchedEffect
+        }
+        if (!screenOn) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             Inbox.prune(now)
@@ -247,19 +254,24 @@ fun IslandOverlay(
     }
 
     // Пробная «живая активность» исчезает по времени, даже если таймер удаления не сработал (сон телефона)
-    val hasExpiring = live.values.any { it.expiresAt > 0 }
+    val expirations = remember(live) { live.values.map { it.expiresAt }.filter { it > 0 }.distinct().sorted() }
     var wallNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(hasExpiring) {
-        while (hasExpiring) {
-            wallNow = System.currentTimeMillis()
-            delay(1000)
+    LaunchedEffect(expirations, screenOn) {
+        if (!screenOn || expirations.isEmpty()) return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis()
+            wallNow = now
+            val next = expirations.firstOrNull { it > now } ?: break
+            delay(next - now)
         }
     }
     // Навигатор, у которого в уведомлении пусто, дополняется тем, что видно на его экране
     val screenNav by NavScreen.data.collectAsState()
-    val liveActive = live.values.filter { it.expiresAt == 0L || wallNow < it.expiresAt }
-        .map { NavScreen.merge(it, screenNav[it.pkg]) }
-        .let { list -> list + screenNav.values.filter { sn -> sn.distance != null && list.none { it.pkg == sn.pkg } }.map(NavScreen::synthetic) }
+    val liveActive = remember(live, wallNow, screenNav) {
+        val merged = live.values.filter { it.expiresAt == 0L || wallNow < it.expiresAt }
+            .map { NavScreen.merge(it, screenNav[it.pkg]) }
+        merged + screenNav.values.filter { sn -> sn.distance != null && merged.none { it.pkg == sn.pkg } }.map(NavScreen::synthetic)
+    }
 
     val call = if (!s.cardCall) null else {
         val tel = calls[CallMonitor.KEY]

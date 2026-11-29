@@ -15,6 +15,8 @@
 
 ## 🐞 Corrections
 
+- 🎵 Le lecteur traite les pochettes en arrière-plan et affiche la bonne pochette lors des changements rapides de piste.
+- ⚡ Moins de requêtes de fenêtres et suspension des vérifications d’expiration lorsque l’écran est éteint.
 - 🔋 Le branchement affiche une capsule compacte avec une courte vague. La vague ne redémarre pas à l’ouverture du menu.
 - ✨ L’ouverture, le changement d’activité et le mode sonore sont plus fluides. La bulle secondaire se glisse sous la carte.
 - 🔔 Le geste Ouvrir l’application fonctionne avec les notifications. Le nom de l’application sur la carte est aussi cliquable.

@@ -15,6 +15,8 @@
 
 ## 🐞 Fixed
 
+- 🎵 The player processes covers in the background and keeps the current cover during rapid track changes.
+- ⚡ Fewer system window queries and no card or history expiry checks while the display is off.
 - 🔋 Connecting power shows a compact capsule with a short wave. The wave does not replay when the menu opens.
 - ✨ Smoother expansion and activity switching. The secondary bubble recedes under the card, and sound mode changes are gentler.
 - 🔔 The Open the app gesture works for notifications. You can also tap the app name on the card.

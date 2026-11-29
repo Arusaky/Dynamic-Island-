@@ -38,6 +38,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
@@ -58,9 +59,8 @@ class MediaMonitor(private val context: Context) {
     private val notificationSessions = LinkedHashMap<String, MediaController>()
     private var lyricsRequest: String? = null
     private var lyricsRetriedRequest: String? = null
-    /** Отпечаток последней обложки (см. [artPrint]); null — обложки нет */
-    private var lastArt: Long? = null
-    private var artJob: Job? = null
+    private val artworkRequests = Channel<ArtworkRequest>(Channel.CONFLATED)
+    private var requestedArtwork: ArtworkRequest? = null
     private var lyricsJob: Job? = null
     private var hideJob: Job? = null
     private var missingMetadataJob: Job? = null
@@ -75,6 +75,7 @@ class MediaMonitor(private val context: Context) {
     fun start() {
         if (started) return
         started = true
+        scope.launch { loadArtwork() }
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
             bind(manager?.getActiveSessions(component).orEmpty())
@@ -115,6 +116,8 @@ class MediaMonitor(private val context: Context) {
         notificationSessions.clear()
         runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unbindAll()
+        requestedArtwork = null
+        artworkRequests.cancel()
         scope.cancel()
         Controls.mediaController = null
         IslandBus.media.value = null
@@ -201,6 +204,7 @@ class MediaMonitor(private val context: Context) {
             missingMetadataJob?.cancel()
             hideJob?.cancel()
             hiddenKey = null
+            requestedArtwork = null
         }
         current = chosen
         Controls.mediaController = chosen
@@ -226,7 +230,8 @@ class MediaMonitor(private val context: Context) {
             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
             ?: ""
         val state = chosen.playbackState
-        val playing = isPlaying(chosen)
+        val loading = isPlaybackLoading(state?.state)
+        val playing = state?.state == PlaybackState.STATE_PLAYING
         val album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM)
         val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0)
         val mediaId = meta.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
@@ -240,7 +245,12 @@ class MediaMonitor(private val context: Context) {
                 ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         }.getOrNull()
         // Keep the current artwork visible until the next available cover has been decoded.
-        val previousArtwork = prev?.takeIf { sameTrack || sameSession && art != null }
+        val previousArtwork = prev?.takeIf { sameSession && (sameTrack || art != null) }
+        val position = state?.position ?: 0L
+        val now = SystemClock.elapsedRealtime()
+        val positionedAt = state?.lastPositionUpdateTime?.takeIf { it in 1..now }
+            ?: prev?.takeIf { sameTrack && !playing && !it.playing && it.positionMs == position }?.positionTime
+            ?: now
 
         val (like, dislike) = rates(state)
         val info = MediaInfo(
@@ -252,19 +262,19 @@ class MediaMonitor(private val context: Context) {
             art = previousArtwork?.art,
             accent = previousArtwork?.accent ?: Tints.Lavender,
             durationMs = duration,
-            positionMs = state?.position ?: 0,
-            positionTime = state?.lastPositionUpdateTime?.takeIf { it in 1..SystemClock.elapsedRealtime() } ?: SystemClock.elapsedRealtime(),
+            positionMs = position,
+            positionTime = positionedAt,
             speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
-            playing = state?.state == PlaybackState.STATE_PLAYING,
+            playing = playing,
             canSeek = (state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L,
             like = like,
             dislike = dislike,
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
-            loading = isPlaybackLoading(state?.state),
+            loading = loading,
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
-        if (playing) {
+        if (playing || loading) {
             hideJob?.cancel()
             hiddenKey = null
         } else {
@@ -289,11 +299,7 @@ class MediaMonitor(private val context: Context) {
         }
 
         publish(info)
-        // Плеер при каждой паузе и перемотке отдаёт обложку новым объектом, хотя картинка та же, — её не пересчитываем.
-        // Сравниваем не по размеру, а по самой картинке: обложки треков обычно одного размера, а при смене трека
-        // плеер часто сперва присылает новое название со старой обложкой и только следом — новую обложку
-        val print = art?.let(::artPrint)
-        if (!sameTrack || print != lastArt) loadArt(key, art, print)
+        requestArtwork(key, art)
         // Текст ищем один раз на трек, а не после каждого скрытия карточки на паузе
         if (key != lyricsKey) loadLyrics(info)
     }
@@ -318,8 +324,7 @@ class MediaMonitor(private val context: Context) {
     private fun publish(info: MediaInfo?) {
         IslandBus.media.value = info
         if (info == null) {
-            lastArt = null
-            artJob?.cancel()
+            requestedArtwork = null
             hideJob?.cancel()
             lyricsJob?.cancel()
             lyricsKey = null
@@ -329,23 +334,44 @@ class MediaMonitor(private val context: Context) {
         }
     }
 
+    private data class ArtworkRequest(val key: String, val bitmap: Bitmap, val generation: Int)
+
     private data class MediaArtwork(
+        val key: String,
+        val fingerprint: Long,
         val image: ImageBitmap,
         val accent: Color,
         val secondaryAccent: Color?,
     )
 
-    private fun loadArt(key: String, art: Bitmap?, print: Long?) {
-        lastArt = print
-        artJob?.cancel()
-        if (art == null) return
-        artJob = scope.launch {
+    private fun requestArtwork(key: String, bitmap: Bitmap?) {
+        if (bitmap == null || bitmap.isRecycled) {
+            requestedArtwork = null
+            return
+        }
+        val generation = bitmap.generationId
+        val previous = requestedArtwork
+        if (previous?.key == key && previous.bitmap === bitmap && previous.generation == generation) return
+        val request = ArtworkRequest(key, bitmap, generation)
+        requestedArtwork = request
+        artworkRequests.trySend(request)
+    }
+
+    /** One decoder with a single pending input keeps bursts of playback updates off the main thread. */
+    private suspend fun loadArtwork() {
+        var cached: MediaArtwork? = null
+        for (request in artworkRequests) {
+            if (requestedArtwork !== request) continue
+            val previous = cached
             val result = try {
                 withContext(Dispatchers.Default) {
+                    val art = request.bitmap
                     if (art.isRecycled) return@withContext null
                     // Hardware/recycled artwork and unusual aspect ratios must not crash the service.
                     val readable = if (art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) else art
                     if (readable == null || readable.isRecycled) return@withContext null
+                    val fingerprint = artPrint(readable)
+                    if (previous?.key == request.key && previous.fingerprint == fingerprint) return@withContext previous
                     val small = if (readable.width > 300 || readable.height > 300) {
                         val scale = 300f / maxOf(readable.width, readable.height)
                         readable.scale((readable.width * scale).toInt().coerceAtLeast(1), (readable.height * scale).toInt().coerceAtLeast(1))
@@ -356,15 +382,16 @@ class MediaMonitor(private val context: Context) {
                         .filterNotNull()
                         .firstOrNull { it.rgb != rgb && it.hsl[1] >= 0.22f && it.hsl[2] >= 0.14f }
                         ?.let { Color(it.rgb) }
-                    MediaArtwork(small.asImageBitmap(), Color(rgb), secondary)
+                    MediaArtwork(request.key, fingerprint, small.asImageBitmap(), Color(rgb), secondary)
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
                 null
             }
+            if (result != null) cached = result
             val m = IslandBus.media.value
-            if (m?.key == key) IslandBus.media.value = m.copy(
+            if (requestedArtwork === request && m?.key == request.key) IslandBus.media.value = m.copy(
                 art = result?.image,
                 accent = result?.accent ?: Tints.Lavender,
                 artworkSecondaryAccent = result?.secondaryAccent,
@@ -430,12 +457,11 @@ class MediaMonitor(private val context: Context) {
 }
 
 /**
- * Отпечаток картинки: размер и 25 точек сеткой 5×5. Дёшево (не весь битмап) и отличает разные обложки одного размера.
- * Аппаратный битмап неизменяем: его generationId отличает новую картинку без чтения GPU-пикселей.
+ * Размер и 25 точек сеткой 5×5 позволяют распознать повторно присланную обложку.
+ * Вызывается для доступной CPU копии в потоке декодера.
  */
 private fun artPrint(b: Bitmap): Long = runCatching {
     var h = b.width * 31L + b.height
-    if (b.config == Bitmap.Config.HARDWARE) return@runCatching (h * 31 + b.generationId) * 31 + System.identityHashCode(b)
     for (i in 1..5) for (j in 1..5) h = h * 31 + b.getPixel(b.width * i / 6, b.height * j / 6)
     h
 }.getOrDefault(System.nanoTime())

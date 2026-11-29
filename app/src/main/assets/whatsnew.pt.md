@@ -15,6 +15,8 @@
 
 ## 🐞 Correções
 
+- 🎵 As capas são processadas em segundo plano e o player mantém a capa correta ao trocar de faixa rapidamente.
+- ⚡ Menos consultas de janelas do sistema. As verificações de validade pausam com a tela desligada.
 - 🔋 Ao conectar à energia, a cápsula compacta mostra uma onda breve. A onda não recomeça ao abrir o menu.
 - ✨ A expansão e a troca de atividades e modos de som ficaram mais suaves. A bolha secundária se recolhe sob o cartão.
 - 🔔 O gesto Abrir aplicativo funciona com as notificações. Também é possível tocar no nome do app no cartão.

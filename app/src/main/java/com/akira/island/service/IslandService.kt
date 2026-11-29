@@ -27,6 +27,7 @@ import android.view.Surface
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
@@ -286,6 +287,7 @@ class IslandService : AccessibilityService() {
                 applyCurrentSettings()
                 if (!it) {
                     scrollToTop?.cancel()
+                    IslandBus.shadeOpen.value = false
                     keyguardShown = true
                     PayMonitor.clearReady()
                 }
@@ -326,8 +328,11 @@ class IslandService : AccessibilityService() {
 
         // «По расписанию»: проверяем ровно на границах часов и со включением экрана (пока телефон спит, ожидание стоит)
         scope.launch {
-            combine(SettingsRepo.state.map { Triple(it.scheduleOn, it.scheduleFrom, it.scheduleTo) }.distinctUntilChanged(), IslandBus.screenOn) { sch, _ -> sch }
-                .collectLatest { (on) ->
+            val schedule = SettingsRepo.state.map { Triple(it.scheduleOn, it.scheduleFrom, it.scheduleTo) }.distinctUntilChanged()
+            combine(schedule, IslandBus.screenOn) { hours, screenOn -> hours to screenOn }
+                .collectLatest { (hours, screenOn) ->
+                    if (!screenOn) return@collectLatest
+                    val (on) = hours
                     while (true) {
                         val now = Calendar.getInstance()
                         IslandBus.offSchedule.value = !SettingsRepo.current.inSchedule(now.get(Calendar.HOUR_OF_DAY))
@@ -442,9 +447,10 @@ class IslandService : AccessibilityService() {
     }
 
     /** Видна ли клавиатура. Если список окон недоступен, считаем, что видна, — так ввод не оборвётся. */
-    private fun keyboardShown(): Boolean = runCatching {
-        val list = windows
-        list.isEmpty() || list.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+    private fun keyboardShown(): Boolean = withWindowSnapshot { keyboardShown(it) }
+
+    private fun keyboardShown(openWindows: List<AccessibilityWindowInfo>): Boolean = runCatching {
+        openWindows.isEmpty() || openWindows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
     }.getOrDefault(true)
 
     private fun applyCurrentSettings() {
@@ -502,9 +508,11 @@ class IslandService : AccessibilityService() {
 
     private fun applySettings(s: IslandSettings, landscape: Boolean, keyguard: Boolean, rotation: Int) {
         IslandType.apply(this, s)
-        // Panel IDs are needed only for the opt-in shade behavior, not for reading messages.
+        // Read SystemUI panel identifiers only for features that react to the notification shade.
+        val checkShade = s.collapseOnShade || s.faceUnlockOnly
+        if (!checkShade) IslandBus.shadeOpen.value = false
         serviceInfo?.let { info ->
-            val wanted = if (s.collapseOnShade) info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            val wanted = if (checkShade) info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
                 else info.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS.inv()
             if (wanted != info.flags) {
                 info.flags = wanted
@@ -740,58 +748,83 @@ class IslandService : AccessibilityService() {
      * Best effort from the accessible SystemUI tree. Never mistake the lock screen, keyboard or a
      * generic full-screen system window for the shade; OEMs without exposed panel IDs stay unchanged.
      */
-    private fun updateShadeState() {
+    private fun updateShadeState(openWindows: List<AccessibilityWindowInfo>, collapseOnShade: Boolean) {
         if (keyguard?.isKeyguardLocked == true) {
             IslandBus.shadeOpen.value = false
             return
         }
-        val open = runCatching {
-            windows.any { window ->
-                if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isActive) return@any false
-                val root = window.root ?: return@any false
-                if (root.packageName?.toString() != "com.android.systemui") return@any false
-                val nodes = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
-                nodes.add(root)
-                var checked = 0
-                var found = false
-                while (nodes.isNotEmpty() && checked++ < 128) {
-                    val node = nodes.removeFirst()
-                    if (node.isVisibleToUser && ShadeDetection.isPanel(node.viewIdResourceName.orEmpty(), node.className?.toString().orEmpty())) {
-                        found = true
-                        break
-                    }
-                    for (i in 0 until node.childCount) node.getChild(i)?.let(nodes::add)
-                }
-                found
-            }
-        }.getOrDefault(false)
+        val open = runCatching { openWindows.any(::isShadeWindow) }.getOrDefault(false)
         if (open != IslandBus.shadeOpen.value) {
             IslandBus.shadeOpen.value = open
-            if (open && SettingsRepo.current.collapseOnShade) {
+            if (open && collapseOnShade) {
                 IslandBus.reply.value = null
                 Controls.collapse()
             }
         }
     }
 
+    @Suppress("DEPRECATION") // Node recycling is still useful on Android 12 and earlier.
+    private fun isShadeWindow(window: AccessibilityWindowInfo): Boolean {
+        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isActive) return false
+        val root = window.root ?: return false
+        val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+        pending.add(root)
+        var remaining = 128
+        try {
+            if (root.packageName?.toString() != "com.android.systemui") return false
+            while (pending.isNotEmpty()) {
+                val node = pending.removeFirst()
+                remaining--
+                try {
+                    if (node.isVisibleToUser && ShadeDetection.isPanel(node.viewIdResourceName.orEmpty(), node.className?.toString().orEmpty())) {
+                        return true
+                    }
+                    val childLimit = minOf(node.childCount, remaining - pending.size)
+                    for (i in 0 until childLimit) node.getChild(i)?.let(pending::add)
+                } finally {
+                    node.recycle()
+                }
+            }
+            return false
+        } finally {
+            pending.forEach { it.recycle() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private inline fun <T> withWindowSnapshot(action: (List<AccessibilityWindowInfo>) -> T): T {
+        val list = runCatching { windows.orEmpty() }.getOrDefault(emptyList())
+        try {
+            return action(list)
+        } finally {
+            list.forEach { it.recycle() }
+        }
+    }
+
     /** Пока открыт ввод ответа: клавиатуру спрятали («Назад») — ввод закрывается, как в шторке. */
     private fun onWindowsChanged(event: AccessibilityEvent) {
+        if (!IslandBus.screenOn.value) return
         checkUnlock()
-        updateShadeState()
+        val settings = SettingsRepo.current
+        val checkShade = settings.collapseOnShade || settings.faceUnlockOnly
         val foregroundChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
             AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED
-        if (IslandBus.screenOn.value && !IslandBus.keyguard.value &&
-            (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)) {
-            foregroundWindow()?.let { (pkg, cls) ->
-                if (pkg != IslandBus.foregroundPackage.value) updateForeground(pkg, cls)
+        val checkForeground = !IslandBus.keyguard.value && (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)
+        if (!checkShade && !checkForeground && IslandBus.reply.value == null) return
+        withWindowSnapshot { openWindows ->
+            if (checkShade) updateShadeState(openWindows, settings.collapseOnShade)
+            if (checkForeground) {
+                foregroundWindow(openWindows)?.let { (pkg, cls) ->
+                    if (pkg != IslandBus.foregroundPackage.value) updateForeground(pkg, cls)
+                }
             }
-        }
-        if (IslandBus.reply.value == null) return
-        if (keyboardShown()) {
-            keyboardSeen = true
-        } else if (keyboardSeen && SystemClock.elapsedRealtime() - replySince > 1000) {
-            // Первую секунду не смотрим: клавиатура другого приложения может спрятаться перед нашей
-            IslandBus.reply.value = null
+            if (IslandBus.reply.value == null) return
+            if (keyboardShown(openWindows)) {
+                keyboardSeen = true
+            } else if (keyboardSeen && SystemClock.elapsedRealtime() - replySince > 1000) {
+                // Первую секунду не смотрим: клавиатура другого приложения может спрятаться перед нашей
+                IslandBus.reply.value = null
+            }
         }
     }
 
@@ -815,24 +848,28 @@ class IslandService : AccessibilityService() {
     }
 
     private fun onWindowState(event: AccessibilityEvent) {
-        updateShadeState()
-        val pkg = event.packageName?.toString() ?: return
-        // Шторка, клавиатура и сам остров не меняют «открытое приложение»
-        val cls = event.className?.toString().orEmpty()
-        if (pkg == "com.android.systemui" || isKeyboard(pkg, cls)) return
-        // Окно оплаты из сервисов Google (поднесли телефон к терминалу) — не «открытое приложение»
-        if (pkg == PayMonitor.GMS && PayScreenParser.isGooglePaymentCandidate(cls)) {
-            payReader?.onTapAndPay()
-            setScreenEvents(true)
-            return
+        if (!IslandBus.screenOn.value) return
+        val settings = SettingsRepo.current
+        withWindowSnapshot { openWindows ->
+            if (settings.collapseOnShade || settings.faceUnlockOnly) updateShadeState(openWindows, settings.collapseOnShade)
+            val pkg = event.packageName?.toString() ?: return
+            // Шторка, клавиатура и сам остров не меняют «открытое приложение»
+            val cls = event.className?.toString().orEmpty()
+            if (pkg == "com.android.systemui" || isKeyboard(pkg, cls)) return
+            // Окно оплаты из сервисов Google (поднесли телефон к терминалу) — не «открытое приложение»
+            if (pkg == PayMonitor.GMS && PayScreenParser.isGooglePaymentCandidate(cls)) {
+                payReader?.onTapAndPay()
+                setScreenEvents(true)
+                return
+            }
+            if (pkg == packageName && !cls.endsWith("Activity")) return
+            val focused = foregroundWindow(openWindows)
+            if (focused == null || pkg == focused.first) updateForeground(pkg, cls)
         }
-        if (pkg == packageName && !cls.endsWith("Activity")) return
-        val focused = foregroundWindow()
-        if (focused == null || pkg == focused.first) updateForeground(pkg, cls)
     }
 
-    private fun foregroundWindow(): Pair<String, String>? = runCatching {
-        windows.asSequence()
+    private fun foregroundWindow(openWindows: List<AccessibilityWindowInfo>): Pair<String, String>? = runCatching {
+        openWindows.asSequence()
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && (it.isActive || it.isFocused) }
             .sortedByDescending { it.isActive }
             .mapNotNull { window ->

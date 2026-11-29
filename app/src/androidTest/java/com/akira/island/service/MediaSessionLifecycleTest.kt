@@ -1,12 +1,15 @@
 package com.akira.island.service
 
 import android.app.Notification
+import android.graphics.Bitmap
+import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Process
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.akira.island.core.Controls
@@ -73,7 +76,7 @@ class MediaSessionLifecycleTest {
         }
     }
 
-    @Test fun progressNotificationsReuseTheSessionAndDoNotLoseCallbacks() {
+    @Test fun progressNotificationsPreserveCallbacksAndTheLatestArtwork() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         SettingsRepo.init(context)
@@ -85,12 +88,20 @@ class MediaSessionLifecycleTest {
             while (!condition() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(50)
             assertTrue(message, condition())
         }
-        fun metadata(title: String) = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, 60_000).build()
+        fun metadata(title: String, color: Int? = null) = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 60_000)
+            .apply {
+                if (color != null) {
+                    val cover = Bitmap.createBitmap(420, 360, Bitmap.Config.ARGB_8888)
+                    cover.eraseColor(color)
+                    putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover)
+                }
+            }.build()
         try {
             instrumentation.runOnMainSync {
-                SettingsRepo.update { copy(lyricsEnabled = false) }
-                session.setMetadata(metadata("Track A"))
+                SettingsRepo.update { copy(lyricsEnabled = false, mediaOnlySelectedApps = false) }
+                session.setMetadata(metadata("Track A", Color.RED))
                 session.setPlaybackState(PlaybackState.Builder().setActions(PlaybackState.ACTION_PAUSE)
                     .setState(PlaybackState.STATE_PLAYING, 1_000, 1f).build())
                 session.isActive = true
@@ -105,9 +116,23 @@ class MediaSessionLifecycleTest {
                 repeat(6) { monitor.onNotificationPosted(sbn) }
                 assertSame("Repeated progress notifications should retain the existing controller", controller, Controls.mediaController)
             }
-            await("Initial playback must be visible") { IslandBus.media.value?.title == "Track A" }
-            instrumentation.runOnMainSync { session.setMetadata(metadata("Track B")) }
-            await("Metadata callbacks must survive progress updates") { IslandBus.media.value?.title == "Track B" }
+            await("Initial playback must show the decoded cover") {
+                val media = IslandBus.media.value
+                media?.title == "Track A" && media.art?.asAndroidBitmap()?.getPixel(0, 0) == Color.RED
+            }
+            instrumentation.runOnMainSync {
+                session.setMetadata(metadata("Track A", Color.BLUE))
+                session.setMetadata(metadata("Track B", Color.GREEN))
+            }
+            await("A late artwork decode must not replace the new track's cover") {
+                val media = IslandBus.media.value
+                media?.title == "Track B" && media.art?.asAndroidBitmap()?.getPixel(0, 0) == Color.GREEN
+            }
+            instrumentation.runOnMainSync { session.setMetadata(metadata("Track C")) }
+            await("A track without artwork must not inherit the previous track's cover") {
+                val media = IslandBus.media.value
+                media?.title == "Track C" && media.art == null
+            }
             instrumentation.runOnMainSync { session.release() }
             await("A destroyed session must be removed") { IslandBus.media.value == null && Controls.mediaController == null }
         } finally {

@@ -15,6 +15,8 @@
 
 ## 🐞 Correcciones
 
+- 🎵 El reproductor procesa las portadas en segundo plano y conserva la portada correcta al cambiar de pista rápidamente.
+- ⚡ Menos consultas de ventanas y comprobaciones de caducidad en pausa cuando la pantalla está apagada.
 - 🔋 Al conectar la alimentación aparece una cápsula compacta con una onda breve. La onda no vuelve a empezar al abrir el menú.
 - ✨ La expansión, el cambio de actividad y el modo de sonido son más fluidos. La burbuja secundaria se esconde bajo la tarjeta.
 - 🔔 El gesto Abrir la aplicación funciona con las notificaciones. También puedes pulsar el nombre de la aplicación en la tarjeta.
