@@ -1,12 +1,19 @@
-### 🎛️ Lebih banyak pengaturan
-- **Notifikasi**: Kartu atau Pil, berapa lama ditampilkan, **riwayat notifikasi**, notifikasi senyap dan aturan untuk tiap aplikasi — Fitur → Notifikasi.
-- **Tampilan**: keburaman, lebar pulau terbuka, ukuran teks, **font sendiri** dan ketebalannya, jeda sebelum muncul.
-- **Perilaku**: pulau **di kamera** saat game dan video, sembunyikan di layar kunci, lingkaran di kiri atau kanan.
-- Tombol **Mode suara** dan **Jangan Ganggu** di pulau yang terbuka.
+## 🆕 Fitur baru
 
-### 🌍 Bahasa
-- Bahasa Indonesia, Portugis dan Kazakh.
+- 🇹🇷 Bahasa Turki untuk antarmuka.
+- 🔍 Pencarian dan pemilihan beberapa aplikasi untuk notifikasi dan pintasan.
+- 🎵 Filter aplikasi untuk pemutar musik.
+- 📶 Kecepatan unduh dan unggah di kapsul saat tidak ada aktivitas.
+- 📏 Ukuran dan posisi dapat disetel dalam langkah 0,1 dp.
+- ✨ Animasi buka yang cepat dan mulus, terinspirasi HyperOS.
+- 🔓 Diagnostik Shizuku dan peristiwa Face ID.
 
-### 🐞 Perbaikan
-- Pulau tidak lagi berkedip saat dibuka, pesan beruntun semuanya muncul, pembayaran dikenali lebih andal.
-- Perekam suara dan perekam layar, Jam Xiaomi dan vivo, panggilan Discord.
+## 🐞 Perbaikan
+
+- 🔔 Gestur Buka aplikasi berfungsi pada notifikasi. Nama aplikasi di kartu juga bisa diketuk.
+- ◻️ Kartu dengan radius sudut 0 dp tidak lagi membuat aplikasi berhenti.
+- 👆 Area sentuh mengikuti ukuran pulau. Tepi atas tetap tersedia untuk panel notifikasi.
+- 🌊 Takik mengembang dari tepi atas untuk mengurangi kedipan.
+- 🎧 Tombol musik mengontrol pemutar aktif. Ekualiser tetap terlihat dengan sampul gelap.
+- 🙈 Sembunyi otomatis mengikuti jendela aplikasi yang aktif.
+- 💳 Banner NFC Google memerlukan konfirmasi dari layar pembayaran.

@@ -1,12 +1,19 @@
-### 🎛️ Mais configurações
-- **Notificações**: Cartão ou Pílula, por quanto tempo mostrar, **histórico de notificações**, notificações silenciosas e regras para cada app — Recursos → Notificações.
-- **Aparência**: opacidade, largura da ilha expandida, tamanho do texto, **sua própria fonte** e a espessura, atraso antes de aparecer.
-- **Comportamento**: a ilha **na câmera** em jogos e vídeos, ocultar na tela de bloqueio, o círculo à esquerda ou à direita.
-- Botões **Modo de som** e **Não perturbe** na ilha expandida.
+## 🆕 Novidades
 
-### 🌍 Idiomas
-- Indonésio, português e cazaque.
+- 🇹🇷 Interface em turco.
+- 🔍 Busca e seleção múltipla de apps para notificações e atalhos.
+- 🎵 Filtro de apps para o player.
+- 📶 Velocidades de download e upload na cápsula ociosa.
+- 📏 Ajuste de tamanho e posição em passos de 0,1 dp.
+- ✨ Expansão rápida e suave inspirada no HyperOS.
+- 🔓 Diagnóstico do Shizuku e de eventos do Face ID.
 
-### 🐞 Correções
-- A ilha não pisca mais ao expandir, mensagens seguidas aparecem todas, pagamentos são reconhecidos com mais confiança.
-- Gravadores de voz e de tela, Relógio da Xiaomi e da vivo, chamadas do Discord.
+## 🐞 Correções
+
+- 🔔 O gesto Abrir aplicativo funciona com as notificações. Também é possível tocar no nome do app no cartão.
+- ◻️ Cartões com raio de 0 dp não causam mais travamentos.
+- 👆 A área de toque acompanha o tamanho da ilha. A borda superior fica livre para o painel de notificações.
+- 🌊 O recorte se expande a partir da borda superior para reduzir a cintilação.
+- 🎧 Os controles atuam no player ativo. O equalizador continua visível com capas escuras.
+- 🙈 A ocultação automática acompanha a janela ativa.
+- 💳 O aviso NFC do Google exige confirmação na tela de pagamento.

@@ -1,12 +1,19 @@
-### 🎛️ Plus de réglages
-- **Notifications** : carte ou pilule, durée d’affichage, historique, notifications silencieuses et règles par application — Fonctions → Notifications.
-- **Apparence** : opacité, largeur de l’îlot développé, taille du texte, police personnalisée et épaisseur, délai avant affichage.
-- **Comportement** : îlot près de la caméra dans les jeux et vidéos, masquage sur l’écran verrouillé, bulle à gauche ou à droite.
-- Boutons **Mode sonore** et **Ne pas déranger** dans l’îlot développé.
+## 🆕 Nouveautés
 
-### 🌍 Langues
-- Français, espagnol, indonésien, portugais et kazakh.
+- 🇹🇷 Interface en turc.
+- 🔍 Recherche et sélection de plusieurs applications pour les notifications et les raccourcis.
+- 🎵 Filtre des applications du lecteur.
+- 📶 Débits descendant et montant sur la capsule au repos.
+- 📏 Réglage de la taille et de la position par pas de 0,1 dp.
+- ✨ Ouverture rapide et fluide inspirée de HyperOS.
+- 🔓 Diagnostics de Shizuku et des événements Face ID.
 
-### 🐞 Corrections
-- Fenêtre de dessin stable pendant les transitions, affichage des messages consécutifs et reconnaissance des paiements améliorée.
-- Prise en charge des dictaphones, de l’enregistrement d’écran, des minuteurs Xiaomi et vivo et des appels Discord.
+## 🐞 Corrections
+
+- 🔔 Le geste Ouvrir l’application fonctionne avec les notifications. Le nom de l’application sur la carte est aussi cliquable.
+- ◻️ Un rayon de 0 dp pour les coins ne fait plus planter l’application.
+- 👆 La zone tactile suit la taille de l’îlot. Le bord supérieur reste libre pour le volet de notifications.
+- 🌊 L’encoche s’agrandit depuis le bord supérieur pour réduire le scintillement.
+- 🎧 Les commandes agissent sur le lecteur actif. L’égaliseur reste visible avec les pochettes sombres.
+- 🙈 Le masquage automatique suit la fenêtre active.
+- 💳 La bannière NFC de Google apparaît après confirmation de l’écran de paiement.

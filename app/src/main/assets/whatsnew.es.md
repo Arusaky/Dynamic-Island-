@@ -1,12 +1,19 @@
-### 🎛️ Más ajustes
-- **Notificaciones**: tarjeta o píldora, duración, historial, notificaciones silenciosas y reglas por aplicación — Funciones → Notificaciones.
-- **Apariencia**: opacidad, anchura de la isla expandida, tamaño del texto, fuente personalizada y grosor, retraso de aparición.
-- **Comportamiento**: isla junto a la cámara en juegos y vídeos, ocultar en la pantalla de bloqueo, burbuja a la izquierda o a la derecha.
-- Botones **Modo de sonido** y **No molestar** en la isla expandida.
+## 🆕 Novedades
 
-### 🌍 Idiomas
-- Francés, español, indonesio, portugués y kazajo.
+- 🇹🇷 Interfaz en turco.
+- 🔍 Búsqueda y selección múltiple para notificaciones y accesos directos.
+- 🎵 Filtro de aplicaciones para el reproductor.
+- 📶 Velocidades de descarga y subida en la cápsula inactiva.
+- 📏 Tamaño y posición ajustables en pasos de 0,1 dp.
+- ✨ Expansión rápida y fluida inspirada en HyperOS.
+- 🔓 Diagnóstico de Shizuku y de los eventos de Face ID.
 
-### 🐞 Correcciones
-- Ventana de dibujo estable durante las transiciones, mensajes consecutivos y mejor detección de pagos.
-- Compatibilidad con grabadoras de voz y pantalla, temporizadores Xiaomi y vivo y llamadas de Discord.
+## 🐞 Correcciones
+
+- 🔔 El gesto Abrir la aplicación funciona con las notificaciones. También puedes pulsar el nombre de la aplicación en la tarjeta.
+- ◻️ Las tarjetas con un radio de 0 dp se muestran sin provocar un cierre.
+- 👆 El área táctil se ajusta al tamaño de la isla y deja libre el borde superior para el panel de notificaciones.
+- 🌊 La muesca se expande desde el borde superior para reducir el parpadeo.
+- 🎧 Los controles actúan sobre el reproductor activo y el ecualizador conserva el contraste con carátulas oscuras.
+- 🙈 La ocultación automática tiene en cuenta la ventana activa.
+- 💳 El aviso NFC de Google requiere la confirmación de la pantalla de pago.

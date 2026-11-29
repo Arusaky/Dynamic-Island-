@@ -1,12 +1,19 @@
-### 🎛️ More settings
-- **Notifications**: Card or Pill, how long to show, **notification history**, silent notifications and rules for each app — Features → Notifications.
-- **Appearance**: opacity, expanded island width, text size, **your own font** and weight, a delay before showing.
-- **Behavior**: the island **at the camera** in games and videos, hide on the lock screen, the circle on the left or right.
-- **Sound mode** and **Do Not Disturb** buttons in the expanded island.
+## 🆕 Added
 
-### 🌍 Languages
-- Indonesian, Portuguese and Kazakh.
+- 🇹🇷 Turkish interface language.
+- 🔍 Search and multi-select for notification apps and shortcuts.
+- 🎵 Choose which apps can appear in the island player.
+- 📶 Download and upload rates in the idle capsule.
+- 📏 Adjust size and position in 0.1 dp steps.
+- ✨ Quick, smooth HyperOS-inspired expansion.
+- 🔓 Diagnostics for Shizuku and Face ID events.
 
-### 🐞 Fixes
-- The island no longer flickers when expanding, consecutive messages all show, payments are recognized more reliably.
-- Voice recorders and screen recording, Xiaomi and vivo Clock, Discord calls.
+## 🐞 Fixed
+
+- 🔔 The Open the app gesture works for notifications. You can also tap the app name on the card.
+- ◻️ Cards with a 0 dp corner radius no longer crash.
+- 👆 The touch area follows the island after resizing. The screen edge remains available for the notification shade.
+- 🌊 The notch expands from the top edge to reduce flicker.
+- 🎧 Playback controls target the active player. Dark artwork colors remain visible in the equalizer.
+- 🙈 Auto-hide follows the active app window.
+- 💳 The Google NFC banner requires confirmation from the payment screen.
