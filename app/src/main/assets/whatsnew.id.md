@@ -1,5 +1,9 @@
 ## 🆕 Fitur baru
 
+- 🎨 Gradien pemutar mengambil warna sampul dan cahayanya mengikuti sentuhan.
+- 🎵 Pemutar membedakan status putar, jeda, dan memuat.
+- ▶️ Ikon trek dan output audio lebih jelas. Bilah posisi disembunyikan jika durasi tidak diketahui.
+- ⏱ Ikon timer, rekaman, transfer, pengisian daya, dan cuaca mengikuti kondisinya.
 - 🇹🇷 Bahasa Turki untuk antarmuka.
 - 🔍 Pencarian dan pemilihan beberapa aplikasi untuk notifikasi dan pintasan.
 - 🎵 Filter aplikasi untuk pemutar musik.

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -24,7 +25,8 @@ enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER }
 fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, event: Notice? = null, notificationStyle: Boolean = false, twoActivities: Boolean = false,
     light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null) {
     val sampleMedia = remember { MediaInfo("preview", "", "Night Drive", "Alex · Demo", null, null, Tints.Lavender,
-        180_000, 72_000, SystemClock.elapsedRealtime(), 1f, true, true) }
+        180_000, 72_000, SystemClock.elapsedRealtime(), 1f, true, true,
+        artworkSecondaryAccent = Color(0xFFF18A9B)) }
     val media = sampleMedia.copy(playing = !s.reduceEffects)
     val timer = remember { TimerState(300_000, SystemClock.elapsedRealtime() + 192_000, pausedLeft = 192_000) }
     val message = remember { AppMessage("preview", "", "Messages", tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?"), null, null, null) }

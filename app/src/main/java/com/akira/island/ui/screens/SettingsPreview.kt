@@ -82,8 +82,10 @@ fun SettingsPreview(
                 }
             }
         }
-        if (s.liquidGlass) Text(
-            if (s.reduceEffects) tr("Статичное стекло: включено «Уменьшить эффекты»", "Static glass: Reduce effects is on")
+        val playerLight = card && scene == PreviewScene.MUSIC && event == null && eventShown && s.playerGradient
+        if (playerLight || s.liquidGlass) Text(
+            if (playerLight) tr("Коснитесь плеера или проведите по нему, чтобы сдвинуть свет", "Tap or drag on the player to move the light")
+            else if (s.reduceEffects) tr("Статичное стекло: включено «Уменьшить эффекты»", "Static glass: Reduce effects is on")
             else tr("Проведите по стеклу — блики следуют за пальцем", "Drag across the glass to move the reflections"),
             color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, lineHeight = 14.sp,
         )

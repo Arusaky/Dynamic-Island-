@@ -1,5 +1,9 @@
 ## 🆕 Eklenenler
 
+- 🎨 Oynatıcı kapağın renklerini kullanır ve ışık dokunuşu takip eder.
+- 🎵 Oynatma, duraklatma ve arabelleğe alma durumları ayrı gösterilir.
+- ▶️ Parça ve ses çıkışı düğmelerinin simgeleri yenilendi. Süre bilinmiyorsa konum çubuğu gizlenir.
+- ⏱ Zamanlayıcı, kayıt, aktarım, şarj ve hava durumu simgeleri güncel durumu gösterir.
 - 🇹🇷 Türkçe dil desteği.
 - 🔍 Bildirimler ve kısayollar için uygulama arama ve çoklu seçim.
 - 🎵 Adadaki oynatıcıda görünecek uygulamaları seçme.

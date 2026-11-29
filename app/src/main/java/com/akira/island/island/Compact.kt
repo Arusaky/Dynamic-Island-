@@ -29,7 +29,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.runtime.DisposableEffect
@@ -224,21 +223,21 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
         )
 
         is Act.WeatherA -> CompactRow(h, gap, side,
-            left = { Icon(Icons.Rounded.WbSunny, null, tint = Tints.Yellow, modifier = Modifier.size(icon)) },
+            left = { WeatherGlyph(act.weather, Modifier.size(icon)) },
             right = { Text("${act.weather.temperature.toInt()}°", color = Color.White, fontSize = 17.sp, style = Digits) },
         )
 
         is Act.MediaA -> MediaCompact(act.m, s)
 
         is Act.TimerA -> {
-            val now = rememberNow(250)
+            val now = rememberNow(250, active = !act.t.paused && !act.t.ringing)
             if (act.t.ringing) {
                 val wobble = rememberInfiniteTransition(label = "bell")
                 val angle = if (s.reduceEffects || !s.fxShake) null
                 else wobble.animateFloat(-18f, 18f, infiniteRepeatable(tween(120), RepeatMode.Reverse), label = "a")
                 CompactRow(h, gap, side * 1.4f,
                     left = {
-                        Icon(Ios.bell, null, tint = Tints.Orange, modifier = Modifier.size(icon).graphicsLayer {
+                        Icon(act.t.statusIcon, tr("Время вышло", "Time's up"), tint = Tints.Orange, modifier = Modifier.size(icon).graphicsLayer {
                             rotationZ = angle?.value ?: 0f
                             transformOrigin = TransformOrigin(0.5f, 0.1f)
                         })
@@ -249,7 +248,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
                 val left = act.t.left(now)
                 val color = if (left <= 10_000 && !act.t.paused) Tints.Red else Tints.Orange
                 CompactRow(h, gap, side * 1.4f,
-                    left = { Icon(if (act.t.paused) Ios.pause else Ios.timer, null, tint = color, modifier = Modifier.size(icon)) },
+                    left = { Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"), tint = color, modifier = Modifier.size(icon)) },
                     right = { TimeText(formatDuration(left + 999), color, 18, FontWeight.Bold.island) },
                 )
             }
@@ -258,7 +257,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
         is Act.StopwatchA -> {
             val now = rememberNow(250, active = act.w.running)
             CompactRow(h, gap, side * 1.4f,
-                left = { Icon(Ios.stopwatch, null, tint = Tints.Orange, modifier = Modifier.size(icon)) },
+                left = { Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"), tint = Tints.Orange, modifier = Modifier.size(icon)) },
                 right = { TimeText(formatDuration(act.w.elapsed(now)), Tints.Orange, 18, FontWeight.Bold.island) },
             )
         }
@@ -271,10 +270,10 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
             CompactRow(h, gap, side * 1.4f,
                 left = {
                     when {
+                        act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(icon))
                         act.c.recordingKind == RecordingKind.VOICE -> Equalizer(tint, act.c.pausedMs == null, s.liveEqualizer,
                             Modifier.size(h * 0.62f, h * 0.42f).semantics { contentDescription = RecordingKind.VOICE.title }, bars = 5)
                         recording -> Icon(act.c.recordingKind!!.icon, act.c.recordingKind.title, tint = tint, modifier = Modifier.size(icon))
-                        act.c.pausedMs != null -> Icon(Ios.pause, null, tint = tint, modifier = Modifier.size(icon))
                         else -> AppIcon(act.c.icon, h * 0.56f, Ios.timer, tint)
                     }
                 },
@@ -304,10 +303,10 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
         )
 
         is Act.ProgressA -> CompactRow(h, gap, side,
-            left = { AppIcon(act.p.icon, h * 0.56f, Ios.download, Tints.Blue) },
+            left = { AppIcon(act.p.icon, h * 0.56f, act.p.transferIcon, Tints.Blue) },
             right = {
                 if (act.p.indeterminate) {
-                    Icon(Ios.download, null, tint = Tints.Blue, modifier = Modifier.size(icon))
+                    ProgressRing(null, Tints.Blue, Modifier.size(h * 0.52f), stroke = 2.5.dp, animate = !s.reduceEffects)
                 } else {
                     // Кольцо доезжает до нового процента, а не прыгает
                     val fraction by animateFloatAsState(act.p.fraction, tween(450, easing = FastOutSlowInEasing), label = "progress")
@@ -320,9 +319,13 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
             left = { Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(icon)) },
             right = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TimeText("${act.b.level}%", Tints.Green, 15)
-                    Spacer(Modifier.width(5.dp))
-                    if (!s.batteryPercentOnly) BatteryGlyph(act.b.level, Tints.Green, Modifier.size(h * 0.6f, h * 0.3f))
+                    if (act.b.level in 0..100) {
+                        TimeText("${act.b.level}%", Tints.Green, 15)
+                        if (!s.batteryPercentOnly) {
+                            Spacer(Modifier.width(5.dp))
+                            BatteryGlyph(act.b.level, Tints.Green, Modifier.size(h * 0.6f, h * 0.3f))
+                        }
+                    } else TimeText(tr("Зарядка", "Charging"), Tints.Green, 13)
                 }
             },
         )
@@ -380,7 +383,7 @@ fun CompactRow(
 ) {
     // Капсула с активностью шире спокойной на «Ширину с активностью»; длинный текст раздвинет её сам
     val st = SettingsRepo.state.collectAsState().value
-    val baseWidth = st.width.dp + st.activeWidth.dp
+    val baseWidth = st.widthDp.dp + st.activeWidth.dp
     val density = LocalDensity.current
     SubcomposeLayout { _ ->
         val hPx = h.roundToPx()
@@ -417,15 +420,11 @@ fun CompactRow(
 private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
     val h = activeHeight(s)
     val art = h * 0.58f
-    val egg by IslandBus.egg.collectAsState()
     // Новый трек: обложка сменяется плавно, цвет эквалайзера перетекает в цвет новой обложки
     val accent by animateColorAsState(m.accent, tween(400), label = "accent")
     CompactRow(h, compactGap(s), sideMax(s),
         left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
-        right = {
-            // Пасхалка: вместо эквалайзера бьётся душа
-            if (egg) SoulHeart(Modifier.size(h * 0.5f)) else Equalizer(accent, m.playing, s.liveEqualizer, Modifier.size(h * 0.6f, h * 0.42f))
-        },
+        right = { PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent) },
     )
 }
 

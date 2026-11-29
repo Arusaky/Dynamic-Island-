@@ -60,7 +60,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.DisposableEffect
@@ -278,7 +277,7 @@ fun IslandOverlay(
             .maxByOrNull { it.postTime }?.let { persistent += Act.ChronoA(it) }
         val m = media
         if (s.cardMedia && m != null && !(s.hideWhenPlayerOpen && foreground == m.pkg)) {
-            val at = if (s.preferMusic && m.playing) persistent.indexOfFirst {
+            val at = if (s.preferMusic && (m.playing || m.loading)) persistent.indexOfFirst {
                 it !is Act.PayA && it !is Act.CallA && !(it is Act.TimerA && it.t.ringing)
             }.let { if (it < 0) persistent.size else it } else persistent.size
             persistent.add(at, Act.MediaA(m))
@@ -579,6 +578,12 @@ internal fun IslandBody(
     val corner = animateDpAsState(cornerTarget, islandSpec(s), label = "corner")
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
+    val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { expanded && s.playerGradient && !calibrating }
+    val playerLightActive = gradientMedia != null
+    val playerTouch = remember(playerLightActive) { mutableStateOf(PlayerLightTouch()) }
+    val playerBackdrop = playerGradient(gradientMedia, s.liquidGlass, animated = !s.reduceEffects)
+    val playerHighlight = if (gradientMedia != null)
+        Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
     // Свечение цвета обложки, пока играет музыка («Эффекты»): с треком цвет плавно меняется, с паузой гаснет
     val playingArt = (primary as? Act.MediaA)?.m?.takeIf { it.playing }?.accent
@@ -684,7 +689,9 @@ internal fun IslandBody(
             .then(if (glowAlpha > 0f) Modifier.drawBehind { islandGlow(glowTint, glowAlpha, corner.value.coerceAtLeast(0.dp).toPx(), s.notch) } else Modifier)
             .then(
                 if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
-                else Modifier.islandSurface(s, large, shape, accent, tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value }),
+                else Modifier.islandSurface(s, large, shape, accent,
+                    tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value },
+                    artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight),
             )
             .then(
                 if (egg && !calibrating) {
@@ -696,6 +703,7 @@ internal fun IslandBody(
                     Modifier
                 },
             )
+            .then(if (playerLightActive) Modifier.trackPlayerLight(playerTouch) else Modifier)
             .then(if (preview) Modifier else Modifier
             // Любое касание — раскрытый остров не свернётся сам из-под пальца
             .pointerInput(Unit) {
@@ -933,6 +941,8 @@ private fun GraphicsLayerScope.blurLayer(dp: Float, cache: BlurEffectCache) {
 
 private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettings) {
     if (expanded) {
+        if (act is Act.MediaA && s.playerGradient) return
+
         Controls.collapse()
         return
     }
@@ -1025,7 +1035,7 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
     val haptic = rememberHaptic()
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
-    val now = rememberNow(500, active = act is Act.TimerA)
+    val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
     Box(
         Modifier
             .size(h)
@@ -1038,7 +1048,10 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
     ) {
         val inner: Dp = h * 0.62f
         when (act) {
-            is Act.MediaA -> Art(act.m.art, h * 0.72f, h / 2)
+            is Act.MediaA -> {
+                if (act.m.loading) PlayerIndicator(act.m, s, Modifier.size(inner))
+                else Art(act.m.art, h * 0.72f, h / 2)
+            }
             is Act.TimerA -> {
                 ProgressRing(
                     progress = if (act.t.totalMs > 0) act.t.left(now).toFloat() / act.t.totalMs else 0f,
@@ -1046,21 +1059,31 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
                     modifier = Modifier.size(inner),
                     stroke = 2.5.dp,
                 )
-                Icon(Ios.timer, null, tint = Tints.Orange, modifier = Modifier.size(inner * 0.5f))
+                Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"),
+                    tint = Tints.Orange, modifier = Modifier.size(inner * 0.55f))
             }
-            is Act.StopwatchA -> Icon(Ios.stopwatch, null, tint = Tints.Orange, modifier = Modifier.size(inner * 0.8f))
+            is Act.StopwatchA -> Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"),
+                tint = Tints.Orange, modifier = Modifier.size(inner * 0.8f))
             is Act.AlarmA -> Icon(Ios.alarm, tr("Будильник", "Alarm"), tint = AlarmTint, modifier = Modifier.size(inner * 0.8f))
             is Act.TorchA -> Icon(Ios.flashlight, null, tint = Tints.Yellow, modifier = Modifier.size(inner * 0.75f))
-            is Act.ChronoA -> AppIcon(act.c.icon, inner, act.c.recordingKind?.icon ?: Ios.timer,
-                if (act.c.recording) Tints.Red else Tints.Orange)
+            is Act.ChronoA -> {
+                val kind = act.c.recordingKind
+                val tint = if (kind != null) Tints.Red else Tints.Orange
+                when {
+                    act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(inner))
+                    kind != null -> Icon(kind.icon, kind.title, tint = tint, modifier = Modifier.size(inner))
+                    else -> AppIcon(act.c.icon, inner, Ios.timer, tint)
+                }
+            }
             is Act.ProgressA -> {
-                ProgressRing(act.p.fraction, Tints.Blue, Modifier.size(inner), stroke = 2.5.dp)
-                Icon(Ios.download, null, tint = Tints.Blue, modifier = Modifier.size(inner * 0.5f))
+                ProgressRing(act.p.fraction.takeUnless { act.p.indeterminate }, Tints.Blue,
+                    Modifier.size(inner), stroke = 2.5.dp, animate = !s.reduceEffects)
+                Icon(act.p.transferIcon, null, tint = Tints.Blue, modifier = Modifier.size(inner * 0.5f))
             }
             is Act.CallA -> Icon(Ios.call, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
             is Act.LiveA -> LiveGlyph(act.l, inner, liveTint(act.l.kind))
             is Act.ChargingA -> Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
-            is Act.WeatherA -> Icon(Icons.Rounded.WbSunny, null, tint = Tints.Yellow, modifier = Modifier.size(inner))
+            is Act.WeatherA -> WeatherGlyph(act.weather, Modifier.size(inner))
             is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
                 tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
             is Act.InboxA -> AppIcon(act.items.last().appIcon, inner, Ios.chatbubble, Tints.Blue)

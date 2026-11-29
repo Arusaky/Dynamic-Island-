@@ -1,5 +1,9 @@
 ## 🆕 Added
 
+- 🎨 The player gradient follows the artwork colors and moves its light with your touch.
+- 🎵 The player shows distinct playing, paused, and buffering states.
+- ▶️ Track buttons and audio output have clearer icons. Streams without a known duration omit the seek bar.
+- ⏱ Timer, recording, transfer, charging, and weather icons reflect their current states.
 - 🇹🇷 Turkish interface language.
 - 🔍 Search and multi-select for notification apps and shortcuts.
 - 🎵 Choose which apps can appear in the island player.

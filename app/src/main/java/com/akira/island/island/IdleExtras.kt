@@ -5,6 +5,14 @@ import android.media.AudioManager
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Thunderstorm
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -15,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
+import com.akira.island.core.Tints
 import com.akira.island.core.tr
 import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.IslandSettings
@@ -76,10 +85,32 @@ fun IdleExtras(s: IslandSettings) {
 }
 
 @Composable
+internal fun WeatherGlyph(weather: WeatherInfo, modifier: Modifier, announce: Boolean = true) {
+    val icon = when (weather.code) {
+        0 -> if (weather.isDay == false) Ios.moon else Icons.Rounded.WbSunny
+        45, 48 -> Icons.Rounded.Air
+        in 51..67, in 80..82 -> Icons.Rounded.WaterDrop
+        in 71..77, 85, 86 -> Icons.Rounded.AcUnit
+        in 95..99 -> Icons.Rounded.Thunderstorm
+        else -> Icons.Rounded.Cloud
+    }
+    val tint = when (weather.code) {
+        0 -> if (weather.isDay == false) Tints.Lavender else Tints.Yellow
+        in 51..67, in 80..82 -> Tints.Blue
+        in 95..99 -> Tints.Purple
+        else -> Color.LightGray
+    }
+    Icon(icon, if (announce) weather.summary() else null, tint = tint, modifier = modifier)
+}
+
+@Composable
 fun WeatherDetails(weather: WeatherInfo) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(weather.city, color = Color.White, fontSize = 18.sp)
-        Text(String.format(Locale.ROOT, "%.0f°C", weather.temperature), color = Color.White, fontSize = 36.sp, style = Digits)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            WeatherGlyph(weather, Modifier.size(30.dp), announce = false)
+            Text(String.format(Locale.ROOT, "%.0f°C", weather.temperature), color = Color.White, fontSize = 36.sp, style = Digits)
+        }
         Text(weather.summary(), color = Color.White, fontSize = 16.sp)
         Text(tr("Обновлено", "Updated") + " " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(weather.updatedAt)), color = Color.Gray, fontSize = 12.sp)
         Text("Open-Meteo · CC BY 4.0", color = Color.Gray, fontSize = 12.sp)

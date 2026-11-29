@@ -973,5 +973,20 @@
   "{0}. Also the glowing dot of the flashlight and navigation": "{0} . Aynı zamanda yakışıklı noktayı ve gezinti .",
   "“Battery low” — the Battery channel. Some firmwares don't let you change it": "Battery low       Batarya kanalı. Bazı firmware'lar değiştirmenize izin vermez.",
   "“Paid” on screen, but amounts: {0}": "Ekrandaki ödeme, ancak miktar: {0}",
-  "“Set a timer for 5 minutes” from an assistant or widget can go to the island": "5 dakikalık bir zamanlayıcı ayarlayın   bir asistan veya widget adaya gidebilir"
+  "“Set a timer for 5 minutes” from an assistant or widget can go to the island": "5 dakikalık bir zamanlayıcı ayarlayın   bir asistan veya widget adaya gidebilir",
+  "Player": "Oynatıcı",
+  "Player gradient": "Oynatıcı renk geçişi",
+  "Artwork colors with a glow that follows your touch": "Dokunuşu takip eden ışıkla albüm kapağı renkleri",
+  "Tap or drag on the player to move the light": "Işığı hareket ettirmek için oynatıcıya dokunun veya parmağınızı sürükleyin",
+  "Buffering": "Arabelleğe alınıyor",
+  "Playing": "Oynatılıyor",
+  "Open player": "Oynatıcıyı aç",
+  "Audio output": "Ses çıkışı",
+  "Previous track": "Önceki parça",
+  "Playback position": "Oynatma konumu",
+  "Pause": "Duraklat",
+  "Play": "Oynat",
+  "Like": "Beğen",
+  "Unlike": "Beğeniyi kaldır",
+  "Dislike": "Beğenme"
 }

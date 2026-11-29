@@ -2,6 +2,7 @@ package com.akira.island.core
 
 import android.app.PendingIntent
 import android.app.RemoteInput
+import android.media.session.PlaybackState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -25,12 +26,17 @@ data class MediaInfo(
     /** «Нравится» и «Не нравится» из самого плеера (Яндекс Музыка, YouTube Music и др.), если он их даёт */
     val like: PlayerAction? = null,
     val dislike: PlayerAction? = null,
+    val artworkSecondaryAccent: Color? = null,
+    val loading: Boolean = false,
 ) {
     fun positionAt(now: Long): Long {
         val p = if (playing) positionMs + ((now - positionTime) * speed).toLong() else positionMs
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 }
+
+internal fun isPlaybackLoading(state: Int?): Boolean =
+    state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING
 
 /** Своя кнопка плеера: что отправить ему и включена ли она уже (трек уже нравится). */
 data class PlayerAction(val action: String, val on: Boolean)

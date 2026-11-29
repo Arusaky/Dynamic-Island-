@@ -1,5 +1,9 @@
 ## 🆕 Nouveautés
 
+- 🎨 Le dégradé reprend les couleurs de la pochette et la lumière suit le doigt.
+- 🎵 Le lecteur distingue la lecture, la pause et la mise en mémoire tampon.
+- ▶️ Icônes de piste et de sortie audio plus claires. La barre de lecture est masquée quand la durée est inconnue.
+- ⏱ Les icônes de minuteur, d’enregistrement, de transfert, de recharge et de météo suivent leur état.
 - 🇹🇷 Interface en turc.
 - 🔍 Recherche et sélection de plusieurs applications pour les notifications et les raccourcis.
 - 🎵 Filtre des applications du lecteur.

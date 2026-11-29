@@ -14,10 +14,12 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
 import androidx.palette.graphics.Palette
 import com.akira.island.core.Controls
+import com.akira.island.core.isPlaybackLoading
 import com.akira.island.core.IslandBus
 import com.akira.island.core.Lyrics
 import com.akira.island.core.LyricsStatus
@@ -179,7 +181,7 @@ class MediaMonitor(private val context: Context) {
 
     private fun isPlaying(c: MediaController): Boolean {
         val st = c.playbackState?.state
-        return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
+        return st == PlaybackState.STATE_PLAYING || isPlaybackLoading(st)
     }
 
     private fun refresh(metadataGraceExpired: Boolean = false) {
@@ -232,6 +234,14 @@ class MediaMonitor(private val context: Context) {
         val prev = IslandBus.media.value
         val sameTrack = prev?.key == key
 
+        val art = runCatching {
+            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        }.getOrNull()
+        // Keep the current artwork visible until the next available cover has been decoded.
+        val previousArtwork = prev?.takeIf { sameTrack || sameSession && art != null }
+
         val (like, dislike) = rates(state)
         val info = MediaInfo(
             key = key,
@@ -239,8 +249,8 @@ class MediaMonitor(private val context: Context) {
             title = title,
             artist = artist,
             album = album,
-            art = if (sameTrack) prev?.art else null,
-            accent = if (sameTrack && prev != null) prev.accent else Tints.Lavender,
+            art = previousArtwork?.art,
+            accent = previousArtwork?.accent ?: Tints.Lavender,
             durationMs = duration,
             positionMs = state?.position ?: 0,
             positionTime = state?.lastPositionUpdateTime?.takeIf { it in 1..SystemClock.elapsedRealtime() } ?: SystemClock.elapsedRealtime(),
@@ -249,6 +259,8 @@ class MediaMonitor(private val context: Context) {
             canSeek = (state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L,
             like = like,
             dislike = dislike,
+            artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
+            loading = isPlaybackLoading(state?.state),
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
@@ -277,11 +289,6 @@ class MediaMonitor(private val context: Context) {
         }
 
         publish(info)
-        val art = runCatching {
-            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }.getOrNull()
         // Плеер при каждой паузе и перемотке отдаёт обложку новым объектом, хотя картинка та же, — её не пересчитываем.
         // Сравниваем не по размеру, а по самой картинке: обложки треков обычно одного размера, а при смене трека
         // плеер часто сперва присылает новое название со старой обложкой и только следом — новую обложку
@@ -322,6 +329,12 @@ class MediaMonitor(private val context: Context) {
         }
     }
 
+    private data class MediaArtwork(
+        val image: ImageBitmap,
+        val accent: Color,
+        val secondaryAccent: Color?,
+    )
+
     private fun loadArt(key: String, art: Bitmap?, print: Long?) {
         lastArt = print
         artJob?.cancel()
@@ -339,7 +352,11 @@ class MediaMonitor(private val context: Context) {
                     } else readable
                     val palette = Palette.from(small).maximumColorCount(16).generate()
                     val rgb = palette.getVibrantColor(palette.getLightVibrantColor(palette.getDominantColor(0xFFC6C3F7.toInt())))
-                    small.asImageBitmap() to Color(rgb)
+                    val secondary = sequenceOf(palette.mutedSwatch, palette.darkVibrantSwatch, palette.dominantSwatch)
+                        .filterNotNull()
+                        .firstOrNull { it.rgb != rgb && it.hsl[1] >= 0.22f && it.hsl[2] >= 0.14f }
+                        ?.let { Color(it.rgb) }
+                    MediaArtwork(small.asImageBitmap(), Color(rgb), secondary)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -347,7 +364,11 @@ class MediaMonitor(private val context: Context) {
                 null
             }
             val m = IslandBus.media.value
-            if (m?.key == key && result != null) IslandBus.media.value = m.copy(art = result.first, accent = result.second)
+            if (m?.key == key) IslandBus.media.value = m.copy(
+                art = result?.image,
+                accent = result?.accent ?: Tints.Lavender,
+                artworkSecondaryAccent = result?.secondaryAccent,
+            )
         }
     }
 

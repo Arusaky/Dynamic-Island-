@@ -465,6 +465,7 @@ data class IslandSettings(
     val mediaOnlySelectedApps: Boolean = false,
     val mediaAllowedApps: Set<String> = emptySet(),
     val idleNetworkRate: Boolean = false,
+    val playerGradient: Boolean = true,
 
     // Tenths of a dp. Null preserves the whole-dp values saved by earlier versions.
     val fineWidth: Int? = null,

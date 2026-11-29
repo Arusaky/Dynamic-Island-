@@ -72,6 +72,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material3.LocalTextStyle
@@ -316,18 +317,22 @@ fun BatteryGlyph(level: Int, color: Color, modifier: Modifier = Modifier) {
 
 @Composable
 fun ProgressRing(
-    progress: Float,
+    progress: Float?,
     color: Color,
     modifier: Modifier = Modifier,
     stroke: Dp = 3.dp,
     track: Color = color.copy(alpha = 0.22f),
+    animate: Boolean = true,
 ) {
+    val time = if (progress == null && animate) rememberFxClock(true) else null
     Canvas(modifier) {
         val px = stroke.toPx()
         val inset = px / 2
-        val arcSize = Size(size.width - px, size.height - px)
+        val arcSize = Size((size.width - px).coerceAtLeast(0f), (size.height - px).coerceAtLeast(0f))
         drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(px))
-        drawArc(color, -90f, 360f * progress.coerceIn(0f, 1f), false, Offset(inset, inset), arcSize,
+        val sweep = progress?.let { 360f * it.coerceIn(0f, 1f) } ?: 105f
+        val rotation = (time?.value?.rem(1_150)?.toFloat() ?: 0f) * (360f / 1_150f)
+        if (sweep > 0f) drawArc(color, -90f + rotation, sweep, false, Offset(inset, inset), arcSize,
             style = Stroke(px, cap = StrokeCap.Round))
     }
 }
@@ -374,6 +379,7 @@ fun RoundButton(
     fg: Color = Color.White,
     iconScale: Float = 0.52f,
     iconRotation: Float = 0f,
+    label: String? = null,
     onClick: () -> Unit,
 ) {
     val haptic = rememberHaptic()
@@ -390,10 +396,10 @@ fun RoundButton(
             }
             .clip(CircleShape)
             .background(controlTint(bg))
-            .clickable(interaction, indication = null) { haptic(); onClick() },
+            .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button) { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = controlTint(fg), modifier = Modifier.size(size * iconScale).graphicsLayer { rotationZ = iconRotation })
+        Icon(icon, label, tint = controlTint(fg), modifier = Modifier.size(size * iconScale).graphicsLayer { rotationZ = iconRotation })
     }
 }
 

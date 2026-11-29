@@ -10,7 +10,15 @@ class WeatherRepoTest {
         assertEquals(-12.5, result.temperature, 0.001)
         assertEquals(73, result.code)
         assertEquals(123L, result.updatedAt)
+        assertNull(result.isDay)
     }
+    @Test fun preservesTheForecastsDayOrNightState() {
+        for ((value, daylight) in listOf(0 to false, 1 to true)) {
+            val json = """{"current":{"temperature_2m":11,"weather_code":0,"is_day":$value}}"""
+            assertEquals(daylight, WeatherRepo.parse(json, "Paris", 1L).isDay)
+        }
+    }
+
     @Test(expected = Exception::class) fun missingTemperatureIsNotShownAsZero() {
         WeatherRepo.parse("""{"current":{"weather_code":0}}""", "Paris", 1L)
     }

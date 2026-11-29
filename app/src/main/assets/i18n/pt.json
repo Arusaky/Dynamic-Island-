@@ -869,5 +869,20 @@
   "Connected devices: {0}": "Dispositivos ligados: {0}",
   "Connected device count is unavailable": "O número de dispositivos ligados não está disponível",
   "Hotspot settings": "Definições do ponto de acesso",
-  "Couldn't open network settings": "Não foi possível abrir as definições de rede"
+  "Couldn't open network settings": "Não foi possível abrir as definições de rede",
+  "Player": "Player",
+  "Player gradient": "Gradiente do player",
+  "Artwork colors with a glow that follows your touch": "Cores da capa com um brilho que acompanha o toque",
+  "Tap or drag on the player to move the light": "Toque ou arraste no player para mover a luz",
+  "Buffering": "Carregando áudio",
+  "Playing": "Reproduzindo",
+  "Open player": "Abrir player",
+  "Audio output": "Saída de áudio",
+  "Previous track": "Faixa anterior",
+  "Playback position": "Posição da reprodução",
+  "Pause": "Pausar",
+  "Play": "Reproduzir",
+  "Like": "Gostei",
+  "Unlike": "Remover curtida",
+  "Dislike": "Não gostei"
 }

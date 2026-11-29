@@ -225,8 +225,11 @@ private fun ColumnScope.BriefWeatherPage(details: BriefDetails, refresh: () -> U
             else -> tr("Погода пока недоступна", "Weather is not available yet")
         })
         BriefDataStatus.READY -> details.weather?.let { weather ->
-            FitText(String.format(Lang.locale, "%.0f°C", weather.temperature), Color.White, 38.sp, 12.sp,
-                FontWeight.Normal.island, Modifier.fillMaxWidth(), Digits)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                WeatherGlyph(weather, Modifier.size(24.dp), announce = false)
+                FitText(String.format(Lang.locale, "%.0f°C", weather.temperature), Color.White, 38.sp, 12.sp,
+                    FontWeight.Normal.island, Modifier.weight(1f), Digits)
+            }
             Text(weather.summary(), color = Color.LightGray, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (details.weatherError != null) Text(details.weatherError, color = Color.LightGray,
                 fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

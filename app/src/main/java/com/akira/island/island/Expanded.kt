@@ -75,6 +75,9 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.State
@@ -99,7 +102,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -260,6 +266,7 @@ private fun ago(ms: Long): String {
 @Composable
 private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo) {
     val context = LocalContext.current
+    val secondaryText = if (s.playerGradient) Color.White.copy(alpha = 0.80f) else Tints.Gray
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val narrow = maxWidth < 260.dp
@@ -270,14 +277,15 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlayerArt(m, s, Modifier.size(if (narrow) 44.dp else 60.dp).clickable { Controls.openApp(context, m.pkg) })
+                    PlayerArt(m, s, Modifier.size(if (narrow) 44.dp else 60.dp)
+                        .clickable(onClickLabel = tr("Открыть плеер", "Open player")) { Controls.openApp(context, m.pkg) })
                     Spacer(Modifier.width(if (narrow) 8.dp else 14.dp))
                     Column(Modifier.weight(1f)) {
                         Text(m.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
                             modifier = Modifier.marqueeFade().basicMarquee(iterations = Int.MAX_VALUE))
                         if (m.artist.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
-                            Text(m.artist, color = Tints.Gray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m.artist, color = secondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.width(if (narrow) 6.dp else 10.dp))
@@ -285,24 +293,23 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                         if (!narrow && s.showPlayerBattery && battery.level in 0..100) {
                             PlayerBattery(battery, percentOnly = false)
                         }
-                        val egg by IslandBus.egg.collectAsState()
-                        if (egg) SoulHeart(Modifier.size(24.dp)) else Equalizer(m.accent, m.playing, s.liveEqualizer, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp))
+                        PlayerIndicator(m, s, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp))
                     }
                 }
             }
         }
 
-        MediaTimeline(m, s, lyrics)
-        MediaControls(m.pkg, m.like, m.dislike, m.playing)
+        MediaTimeline(m, s, lyrics, secondaryText)
+        MediaControls(m, s.playerGradient)
     }
 }
 
 /** Only the lyric/timeline subtree ticks; artwork, title and playback controls stay outside it. */
 @Composable
-private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?) {
+private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, secondaryText: Color) {
     val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100, active = m.playing)
     MediaLyrics(m, s, lyrics, clock)
-    MediaSeek(m, clock)
+    if (m.durationMs > 0) MediaSeek(m, clock, secondaryText)
 }
 
 @Composable
@@ -320,23 +327,24 @@ private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock:
 }
 
 @Composable
-private fun MediaSeek(m: MediaInfo, clock: State<Long>) {
+private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color) {
     val pos = m.positionAt(rememberNow(1_000, active = m.playing))
     // Время по краям полосы, как на iPhone и в ролике
     Spacer(Modifier.height(14.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(formatDuration(pos), color = Tints.Gray, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island),
+        Text(formatDuration(pos), color = secondaryText, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island),
             maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
         SeekBar(
-            fraction = { if (m.durationMs > 0) m.positionAt(clock.value).toFloat() / m.durationMs else 0f },
+            fraction = { m.positionAt(clock.value).toFloat() / m.durationMs },
+            accessibleFraction = (pos.toFloat() / m.durationMs).coerceIn(0f, 1f),
             color = Color.White,
-            enabled = m.canSeek && m.durationMs > 0,
+            enabled = m.canSeek,
             onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg) },
             modifier = Modifier.weight(1f),
         )
         Text(
-            if (m.durationMs > 0) "-" + formatDuration(m.durationMs - pos) else "",
-            color = Tints.Gray, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island), textAlign = TextAlign.End,
+            "−" + formatDuration(m.durationMs - pos),
+            color = secondaryText, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island), textAlign = TextAlign.End,
             maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 38.dp),
         )
     }
@@ -347,27 +355,39 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>) {
  * а кнопки при этом не перерисовываются.
  */
 @Composable
-private fun MediaControls(pkg: String, like: PlayerAction?, dislike: PlayerAction?, playing: Boolean) {
+private fun MediaControls(media: MediaInfo, gradient: Boolean) {
     val context = LocalContext.current
+    val pause = media.playing || media.loading
+    val controlDim = if (gradient) Color.White.copy(alpha = 0.78f) else Dim
     val ratings: @Composable () -> Unit = {
-        like?.let { a ->
+        media.like?.let { a ->
             RoundButton(if (a.on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, size = 30.dp, bg = Color.Transparent,
-                fg = if (a.on) Tints.Red else Dim, iconScale = 0.66f) { Controls.playerAction(a.action, pkg) }
+                fg = if (a.on) Tints.Red else controlDim, iconScale = 0.66f,
+                label = if (a.on) tr("Убрать отметку «Нравится»", "Unlike") else tr("Нравится", "Like")) {
+                Controls.playerAction(a.action, media.pkg)
+            }
         }
-        dislike?.let { a ->
-            RoundButton(Icons.Rounded.HeartBroken, size = 30.dp, bg = Color.Transparent, fg = Dim, iconScale = 0.62f) { Controls.playerAction(a.action, pkg) }
+        media.dislike?.let { a ->
+            RoundButton(Icons.Rounded.HeartBroken, size = 30.dp, bg = Color.Transparent, fg = controlDim, iconScale = 0.62f, label = tr("Не нравится", "Dislike")) {
+                Controls.playerAction(a.action, media.pkg)
+            }
         }
     }
     val output: @Composable () -> Unit = {
-        RoundButton(Ios.airplay, size = 36.dp, bg = Color.Transparent, fg = Dim, iconScale = 0.6f) { Controls.openOutput(context) }
+        RoundButton(Icons.Rounded.SpeakerGroup, size = 36.dp, bg = Color.Transparent, fg = controlDim,
+            iconScale = 0.6f, label = tr("Вывод звука", "Audio output")) { Controls.openOutput(context) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 260.dp
         val transport: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Ios.back, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.prev(pkg) }
-                RoundButton(if (playing) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp, bg = Color.Transparent, iconScale = 0.667f) { Controls.playPause(pkg) }
-                RoundButton(Ios.forward, size = if (narrow) 36.dp else 44.dp, bg = Color.Transparent, iconScale = 0.636f) { Controls.next(pkg) }
+                RoundButton(Icons.Rounded.SkipPrevious, size = if (narrow) 36.dp else 44.dp,
+                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Предыдущий трек", "Previous track")) { Controls.prev(media.pkg) }
+                RoundButton(if (pause) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp,
+                    bg = if (gradient) Color.White.copy(alpha = 0.14f) else Color.Transparent, iconScale = 0.62f,
+                    label = if (pause) tr("Приостановить", "Pause") else tr("Воспроизвести", "Play")) { Controls.playPause(media.pkg) }
+                RoundButton(Icons.Rounded.SkipNext, size = if (narrow) 36.dp else 44.dp,
+                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Следующий трек", "Next track")) { Controls.next(media.pkg) }
             }
         }
         if (narrow) Column(Modifier.fillMaxWidth()) {
@@ -450,6 +470,7 @@ private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: B
 @Composable
 private fun SeekBar(
     fraction: () -> Float,
+    accessibleFraction: Float,
     color: Color,
     enabled: Boolean,
     onSeek: (Float) -> Unit,
@@ -463,6 +484,14 @@ private fun SeekBar(
         modifier
             .fillMaxWidth()
             .height(22.dp)
+            .semantics {
+                contentDescription = tr("Позиция воспроизведения", "Playback position")
+                progressBarRangeInfo = ProgressBarRangeInfo(accessibleFraction, 0f..1f)
+                if (enabled) setProgress { value ->
+                    seek(value.coerceIn(0f, 1f))
+                    true
+                }
+            }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 detectHorizontalDragGestures(
@@ -775,7 +804,7 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
     val context = LocalContext.current
     Column(Modifier.clickable { Controls.openApp(context, p.pkg) }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(p.icon, 44.dp, Ios.download, Tints.Blue)
+            AppIcon(p.icon, 44.dp, p.transferIcon, Tints.Blue)
             Spacer(Modifier.width(14.dp))
             Text(p.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -785,10 +814,15 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.15f))) {
-            Box(Modifier.fillMaxWidth(if (p.indeterminate) 1f else p.fraction).fillMaxHeight().clip(CircleShape)
-                .background(if (p.indeterminate) Tints.Blue.copy(alpha = 0.4f) else Tints.Blue))
-        }
+        val time = if (p.indeterminate && !s.reduceEffects) rememberFxClock(true) else null
+        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).drawBehind {
+            val radius = CornerRadius(size.height / 2)
+            drawRoundRect(Color.White.copy(alpha = 0.15f), cornerRadius = radius)
+            val width = size.width * if (p.indeterminate) 0.32f else p.fraction
+            val offset = if (time != null) (size.width - width) * pingPong(time.value, 1_000) else 0f
+            if (width > 0f) drawRoundRect(Tints.Blue, topLeft = Offset(offset, 0f),
+                size = Size(width, size.height), cornerRadius = radius)
+        })
         TransferRateDetails(p.transferDetails, s.showNetworkRate)
     }
 }

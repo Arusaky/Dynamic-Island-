@@ -1,5 +1,9 @@
 ## 🆕 Novidades
 
+- 🎨 O gradiente do player acompanha as cores da capa e a luz segue o toque.
+- 🎵 O player distingue reprodução, pausa e carregamento.
+- ▶️ Ícones de faixa e saída de áudio mais claros. A barra de posição fica oculta quando a duração é desconhecida.
+- ⏱ Ícones de timer, gravação, transferência, carregamento e clima acompanham o estado atual.
 - 🇹🇷 Interface em turco.
 - 🔍 Busca e seleção múltipla de apps para notificações e atalhos.
 - 🎵 Filtro de apps para o player.

@@ -869,5 +869,20 @@
   "Connected devices: {0}": "Perangkat terhubung: {0}",
   "Connected device count is unavailable": "Jumlah perangkat yang terhubung tidak tersedia",
   "Hotspot settings": "Setelan hotspot",
-  "Couldn't open network settings": "Tidak dapat membuka setelan jaringan"
+  "Couldn't open network settings": "Tidak dapat membuka setelan jaringan",
+  "Player": "Pemutar",
+  "Player gradient": "Gradien pemutar",
+  "Artwork colors with a glow that follows your touch": "Warna sampul dengan cahaya yang mengikuti sentuhan",
+  "Tap or drag on the player to move the light": "Ketuk atau geser pada pemutar untuk menggerakkan cahaya",
+  "Buffering": "Memuat audio",
+  "Playing": "Sedang diputar",
+  "Open player": "Buka pemutar",
+  "Audio output": "Output audio",
+  "Previous track": "Trek sebelumnya",
+  "Playback position": "Posisi pemutaran",
+  "Pause": "Jeda",
+  "Play": "Putar",
+  "Like": "Suka",
+  "Unlike": "Hapus suka",
+  "Dislike": "Tidak suka"
 }

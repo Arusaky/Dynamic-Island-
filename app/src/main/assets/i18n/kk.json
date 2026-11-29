@@ -869,5 +869,20 @@
   "Connected devices: {0}": "Қосылған құрылғылар: {0}",
   "Connected device count is unavailable": "Қосылған құрылғылар саны қолжетімсіз",
   "Hotspot settings": "Кіру нүктесінің параметрлері",
-  "Couldn't open network settings": "Желі параметрлерін ашу мүмкін болмады"
+  "Couldn't open network settings": "Желі параметрлерін ашу мүмкін болмады",
+  "Player": "Ойнатқыш",
+  "Player gradient": "Ойнатқыш градиенті",
+  "Artwork colors with a glow that follows your touch": "Мұқаба түстері және саусақ ізімен жылжитын жарық",
+  "Tap or drag on the player to move the light": "Жарықты жылжыту үшін ойнатқышты түртіңіз немесе саусағыңызды сырғытыңыз",
+  "Buffering": "Буферлеу",
+  "Playing": "Ойнатылып жатыр",
+  "Open player": "Ойнатқышты ашу",
+  "Audio output": "Дыбыс шығысы",
+  "Previous track": "Алдыңғы трек",
+  "Playback position": "Ойнату орны",
+  "Pause": "Кідірту",
+  "Play": "Ойнату",
+  "Like": "Ұнайды",
+  "Unlike": "Ұнайды белгісін алып тастау",
+  "Dislike": "Ұнамайды"
 }

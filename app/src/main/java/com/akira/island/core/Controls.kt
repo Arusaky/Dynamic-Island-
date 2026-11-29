@@ -51,7 +51,7 @@ object Controls {
         val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
         runCatching {
             val playback = controller.playbackState
-            val pause = playback?.state == PlaybackState.STATE_PLAYING || playback?.state == PlaybackState.STATE_BUFFERING
+            val pause = playback?.state == PlaybackState.STATE_PLAYING || isPlaybackLoading(playback?.state)
             val action = if (pause) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
             val actions = playback?.actions ?: 0L
             val key = when {

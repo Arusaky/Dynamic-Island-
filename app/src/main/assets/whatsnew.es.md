@@ -1,5 +1,9 @@
 ## 🆕 Novedades
 
+- 🎨 El degradado del reproductor toma los colores de la portada y sigue el toque.
+- 🎵 El reproductor distingue la reproducción, la pausa y la carga.
+- ▶️ Nuevos iconos para pistas y salida de audio. La barra de búsqueda se oculta cuando se desconoce la duración.
+- ⏱ Los iconos del temporizador, la grabación, la transferencia, la carga y el tiempo reflejan sus estados.
 - 🇹🇷 Interfaz en turco.
 - 🔍 Búsqueda y selección múltiple para notificaciones y accesos directos.
 - 🎵 Filtro de aplicaciones para el reproductor.
