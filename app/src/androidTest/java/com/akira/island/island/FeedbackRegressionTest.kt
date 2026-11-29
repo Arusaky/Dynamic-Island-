@@ -43,7 +43,8 @@ class FeedbackRegressionTest {
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 SettingsRepo.init(context)
-                SettingsRepo.update { IslandSettings(language = AppLanguage.RU, reduceEffects = true, lastSeenVersion = UpdateChecker.currentVersion(context)) }
+                SettingsRepo.update { IslandSettings(language = AppLanguage.RU, reduceEffects = true) }
+                SettingsRepo.finishSetup(UpdateChecker.currentVersion(context))
                 IslandBus.locked.value = false; IslandBus.reply.value = null; IslandBus.noticeHold.value = false
             }
         }

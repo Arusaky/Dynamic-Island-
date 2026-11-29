@@ -97,6 +97,7 @@ import com.akira.island.ui.screens.PayDiagScreen
 import com.akira.island.ui.screens.PermissionsScreen
 import com.akira.island.ui.screens.SizeScreen
 import com.akira.island.ui.screens.TestsScreen
+import com.akira.island.ui.setup.SetupScreen
 import com.akira.island.service.KeepAliveService
 import com.akira.island.update.UpdateChecker
 
@@ -127,6 +128,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openSettingsFrom(intent: Intent) {
         LauncherVisibility.onSettingsOpened(this, intent)
+        if (SettingsRepo.setupPending) return
         if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES ||
             intent.action == Intent.ACTION_APPLICATION_PREFERENCES
         ) launcherSettingsRequest++
@@ -142,6 +144,18 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun AppRoot(launcherSettingsRequest: Int) {
+    var setupPending by remember { mutableStateOf(SettingsRepo.setupPending) }
+    val context = LocalContext.current
+    if (setupPending) {
+        LangScope {
+            SetupScreen {
+                SettingsRepo.finishSetup(UpdateChecker.currentVersion(context))
+                setupPending = false
+            }
+        }
+        return
+    }
+
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var stack by remember { mutableStateOf(listOf<Screen>()) }
     var forward by remember { mutableStateOf(true) }
@@ -164,7 +178,6 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     }
 
     // Раз в 3 часа спрашиваем GitHub, не вышла ли новая версия; после обновления — «Что нового»
-    val context = LocalContext.current
     LaunchedEffect(Unit) { UpdateChecker.check(context.applicationContext, force = false) }
     // Сменили язык — экраны рисуются заново на нём, а открытая вкладка и экран остаются
     LangScope {

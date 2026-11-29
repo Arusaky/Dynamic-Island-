@@ -510,6 +510,7 @@ data class IslandSettings(
 
 object SettingsRepo {
     private const val KEY = "settings_v1"
+    private const val SETUP_PENDING = "setup_pending"
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
@@ -524,12 +525,14 @@ object SettingsRepo {
     private val _state = MutableStateFlow(IslandSettings())
     val state: StateFlow<IslandSettings> = _state.asStateFlow()
     val current: IslandSettings get() = _state.value
+    val setupPending: Boolean get() = prefs?.getBoolean(SETUP_PENDING, false) == true
 
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("island", Context.MODE_PRIVATE)
         prefs = p
         hadSavedSettings = p.contains(KEY)
+        if (!hadSavedSettings) p.edit().putBoolean(SETUP_PENDING, true).apply()
         p.getString(KEY, null)?.let { raw ->
             runCatching { json.decodeFromString<IslandSettings>(raw) }.onSuccess { _state.value = it }
         }
@@ -563,6 +566,12 @@ object SettingsRepo {
             }
         }
         migrateTo5()
+    }
+
+    fun finishSetup(version: String) {
+        val completed = current.copy(lastSeenVersion = version)
+        prefs?.edit()?.putString(KEY, json.encodeToString(completed))?.remove(SETUP_PENDING)?.apply()
+        _state.value = completed
     }
 
     /**
