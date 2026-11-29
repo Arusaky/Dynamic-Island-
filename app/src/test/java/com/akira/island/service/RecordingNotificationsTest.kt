@@ -22,6 +22,8 @@ class RecordingNotificationsTest {
             true, true, hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
         assertFalse(classifyRecording("com.google.android.apps.recorder", "Recording 12", "00:12",
             true, true, hasPauseAction = true, foregroundService = true, mediaNotification = true).recording)
+        assertTrue(classifyRecording("com.google.android.apps.recorder", "Recording", "00:12",
+            true, true, hasChronometer = true, hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
         assertFalse(classifyRecording("com.spotify.music", "Recording of the day", "00:12",
             true, true, hasPauseAction = true, mediaNotification = true).recording)
         assertFalse(classifyRecording("com.google.android.apps.recorder", "Playing recording", "00:12",
@@ -32,6 +34,20 @@ class RecordingNotificationsTest {
             false, false, hasPauseAction = true, hasRecordingAction = true, mediaNotification = true).kind)
         assertFalse(classifyRecording("com.google.android.apps.recorder", "Recorder", "",
             false, false, hasPauseAction = true).recording)
+    }
+    @Test fun namedPixelRecordingWithPlainPauseAndSaveIsNotPlayback() {
+        val recorder = "com.google.android.apps.recorder"
+        val capture = classifyRecording(recorder, "Listening while paused", "", false, true,
+            hasPauseAction = true, mediaNotification = true, hasSaveAction = true)
+        assertEquals(RecordingKind.VOICE, capture.kind)
+        assertFalse(capture.paused)
+        assertTrue(classifyRecording(recorder, "Interview", "00:12", true, true,
+            hasElapsedTime = true, hasPauseAction = true, mediaNotification = true).playback)
+    }
+
+    @Test fun knownRecorderWithTimeAndPauseDoesNotRequirePersistentFlags() {
+        assertEquals(RecordingKind.VOICE, classifyRecording("com.sec.android.app.voicenote", "Voice Recorder", "00:12",
+            false, false, hasElapsedTime = true, hasPauseAction = true).kind)
     }
     @Test fun recorderSaveIsAnExplicitFinishActionOnlyForTrustedRecorders() {
         assertTrue(isFinishRecordingAction("com.google.android.apps.recorder", "Сохранить"))
@@ -47,10 +63,17 @@ class RecordingNotificationsTest {
         assertEquals(RecordingKind.VOICE, classifyRecording("com.miui.soundrecorder", "Диктофон", "00:12", false, false,
             hasElapsedTime = true, foregroundService = true).kind)
     }
-    @Test fun cameraAndScreenRecordingsHaveDifferentKinds() {
-        assertEquals(RecordingKind.VIDEO, classifyRecording("com.sec.android.app.camera", "Recording video", "00:12", true, true).kind)
+    @Test fun cameraAndVideoCapturesAreExcludedWhileScreenRecordingRemainsSupported() {
+        assertTrue(classifyRecording("com.sec.android.app.camera", "Recording video", "00:12", true, true).ignoreNotification)
         assertEquals(RecordingKind.SCREEN, classifyRecording("com.miui.screenrecorder", "Recording video", "00:12", true, true).kind)
-        assertEquals(RecordingKind.VIDEO, classifyRecording("example.camera", "Запись видео", "", true, true).kind)
+        assertTrue(classifyRecording("example.capture", "Запись видео", "", true, true).ignoreNotification)
+        assertTrue(classifyRecording("com.google.android.GoogleCamera", "Recording", "", true, false,
+            hasChronometer = true).ignoreNotification)
+        assertEquals(RecordingKind.SCREEN, classifyRecording("example.camera", "Screen recording", "00:12", true, true).kind)
+        assertFalse(classifyRecording("example.download", "Downloading video recording", "", true, false,
+            hasProgress = true).ignoreNotification)
+        assertFalse(classifyRecording("example.camera", "Video recording.mp4", "35%", true, false,
+            hasProgress = true).ignoreNotification)
     }
     @Test fun recorderPauseIsNotTreatedAsFinished() {
         val result = classifyRecording("com.google.android.apps.recorder", "Recording paused", "00:12", true, true, hasResumeAction = true)

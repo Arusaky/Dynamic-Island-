@@ -86,9 +86,9 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
         }
 
         SectionHeader(tr("Запись", "Recording"))
-        GroupToggle(Pos.Single, Icons.Rounded.KeyboardVoice, tr("Диктофон и запись видео", "Voice and video recording"),
-            tr("Звук, экран и камера — независимо от таймеров. Управление доступно, если его предоставляет приложение записи.",
-                "Audio, screen and camera recording, independently of timers. Controls require actions from the recording app."),
+        GroupToggle(Pos.Single, Icons.Rounded.KeyboardVoice, tr("Диктофон и запись экрана", "Voice and screen recording"),
+            tr("Звук и экран — независимо от таймеров. Управление доступно, если его предоставляет приложение записи.",
+                "Audio and screen recording, independently of timers. Controls require actions from the recording app."),
             s.cardRecording, color = Tile.Pink) { set { copy(cardRecording = it) } }
 
         SectionHeader(tr("Система", "System"))

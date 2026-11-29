@@ -15,6 +15,7 @@
 
 ## 🐞 Perbaikan
 
+- 🎙️ Perekam Google tampil di pulau saat aplikasi terbuka. Tombol Jeda dan Simpan mengenali perekaman meskipun notifikasi hanya menampilkan nama file. Kartu perekaman kamera dihapus.
 - 🎵 Sampul diproses di latar belakang agar pemutar menampilkan sampul yang tepat saat trek berganti cepat.
 - ⚡ Permintaan jendela sistem berkurang. Pemeriksaan kedaluwarsa dijeda saat layar mati.
 - 🔋 Saat daya tersambung, kapsul ringkas menampilkan gelombang singkat. Gelombang tidak berulang saat menu dibuka.

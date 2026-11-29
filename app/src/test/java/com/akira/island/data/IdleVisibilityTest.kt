@@ -1,10 +1,19 @@
 package com.akira.island.data
 
+import android.view.Display
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class IdleVisibilityTest {
+    @Test fun cardDeadlinesContinueForAVisibleAlwaysOnDisplay() {
+        assertTrue(shouldUpdateDeadlines(screenOn = true, displayState = Display.STATE_ON, hideOnAod = true))
+        assertTrue(shouldUpdateDeadlines(screenOn = false, displayState = Display.STATE_DOZE, hideOnAod = false))
+        assertFalse(shouldUpdateDeadlines(screenOn = false, displayState = Display.STATE_DOZE_SUSPEND, hideOnAod = true))
+        assertFalse(shouldUpdateDeadlines(screenOn = false, displayState = Display.STATE_OFF, hideOnAod = false))
+        assertFalse(shouldUpdateDeadlines(screenOn = true, displayState = Display.STATE_OFF, hideOnAod = false))
+    }
+
     @Test fun liquidExpansionDefaultsOnButExplicitChoiceSurvives() {
         assertTrue(IslandSettings().liquidExpand)
         assertTrue(Json.decodeFromString<IslandSettings>("{}").liquidExpand)

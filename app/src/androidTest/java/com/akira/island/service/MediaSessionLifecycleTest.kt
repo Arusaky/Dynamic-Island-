@@ -6,6 +6,8 @@ import android.graphics.Color
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
@@ -20,6 +22,7 @@ import com.akira.island.data.SettingsRepo
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(AndroidJUnit4::class)
 class MediaSessionLifecycleTest {
@@ -83,6 +86,13 @@ class MediaSessionLifecycleTest {
         val saved = SettingsRepo.current
         val session = MediaSession(context, "maintenance-session")
         val monitor = MediaMonitor(context)
+        val updates = Handler(Looper.getMainLooper())
+        val refreshCount = AtomicInteger()
+        var refreshCover: Runnable? = null
+        val n = Notification.Builder(context, "test").setSmallIcon(android.R.drawable.ic_media_play)
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)).build()
+        val sbn = StatusBarNotification(context.packageName, context.packageName, 404, "test", Process.myUid(), 0, 0,
+            n, Process.myUserHandle(), System.currentTimeMillis())
         fun await(message: String, condition: () -> Boolean) {
             val end = SystemClock.elapsedRealtime() + 20_000
             while (!condition() && SystemClock.elapsedRealtime() < end) SystemClock.sleep(50)
@@ -106,10 +116,6 @@ class MediaSessionLifecycleTest {
                     .setState(PlaybackState.STATE_PLAYING, 1_000, 1f).build())
                 session.isActive = true
                 monitor.start()
-                val n = Notification.Builder(context, "test").setSmallIcon(android.R.drawable.ic_media_play)
-                    .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken)).build()
-                val sbn = StatusBarNotification(context.packageName, context.packageName, 404, "test", Process.myUid(), 0, 0,
-                    n, Process.myUserHandle(), System.currentTimeMillis())
                 monitor.onNotificationPosted(sbn)
                 val controller = Controls.mediaController
                 assertNotNull(controller)
@@ -121,22 +127,54 @@ class MediaSessionLifecycleTest {
                 media?.title == "Track A" && media.art?.asAndroidBitmap()?.getPixel(0, 0) == Color.RED
             }
             instrumentation.runOnMainSync {
-                session.setMetadata(metadata("Track A", Color.BLUE))
                 session.setMetadata(metadata("Track B", Color.GREEN))
+                monitor.onNotificationPosted(sbn)
+                session.setMetadata(metadata("Track B"))
+                monitor.onNotificationPosted(sbn)
+                assertEquals("Track B", IslandBus.media.value?.title)
+                assertNull("A pending decode must not leave another track's cover on B", IslandBus.media.value?.art)
             }
-            await("A late artwork decode must not replace the new track's cover") {
+            instrumentation.runOnMainSync {
+                session.setMetadata(metadata("Track A", Color.BLUE))
+                val green = metadata("Track B", Color.GREEN)
+                refreshCover = object : Runnable {
+                    override fun run() {
+                        session.setMetadata(green)
+                        refreshCount.incrementAndGet()
+                        updates.postDelayed(this, 25L)
+                    }
+                }.also { updates.post(it) }
+            }
+            await("The current cover must appear during repeated metadata delivery") {
                 val media = IslandBus.media.value
-                media?.title == "Track B" && media.art?.asAndroidBitmap()?.getPixel(0, 0) == Color.GREEN
+                refreshCount.get() > 2 && media?.title == "Track B" && media.art?.asAndroidBitmap()?.getPixel(0, 0) == Color.GREEN
             }
-            instrumentation.runOnMainSync { session.setMetadata(metadata("Track C")) }
+            instrumentation.runOnMainSync {
+                refreshCover?.let(updates::removeCallbacks)
+                session.setMetadata(metadata("Track C"))
+            }
             await("A track without artwork must not inherit the previous track's cover") {
                 val media = IslandBus.media.value
                 media?.title == "Track C" && media.art == null
             }
+            val capture = StatusBarNotification(context.packageName, context.packageName, 406, "capture", Process.myUid(), 0, 0,
+                Notification.Builder(context, "test").setSmallIcon(android.R.drawable.ic_menu_camera).build(),
+                Process.myUserHandle(), System.currentTimeMillis())
+            instrumentation.runOnMainSync { monitor.onNotificationPosted(capture, excludedCapture = true) }
+            await("An excluded capture must hide a session already registered under another notification") {
+                IslandBus.media.value == null && Controls.mediaController == null
+            }
+            instrumentation.runOnMainSync { monitor.onNotificationRemoved(capture.key) }
+            await("Normal playback must return after capture ends") { IslandBus.media.value?.title == "Track C" }
             instrumentation.runOnMainSync { session.release() }
             await("A destroyed session must be removed") { IslandBus.media.value == null && Controls.mediaController == null }
         } finally {
-            instrumentation.runOnMainSync { monitor.stop(); session.release(); SettingsRepo.update { saved } }
+            instrumentation.runOnMainSync {
+                refreshCover?.let(updates::removeCallbacks)
+                monitor.stop()
+                session.release()
+                SettingsRepo.update { saved }
+            }
         }
     }
 }

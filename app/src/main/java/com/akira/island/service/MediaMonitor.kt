@@ -10,6 +10,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.MediaSession
 import android.service.notification.StatusBarNotification
 import android.media.session.PlaybackState
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -57,10 +58,12 @@ class MediaMonitor(private val context: Context) {
     private var current: MediaController? = null
     private var started = false
     private val notificationSessions = LinkedHashMap<String, MediaController>()
+    private val excludedCaptures = LinkedHashMap<String, String>()
     private var lyricsRequest: String? = null
     private var lyricsRetriedRequest: String? = null
     private val artworkRequests = Channel<ArtworkRequest>(Channel.CONFLATED)
     private var requestedArtwork: ArtworkRequest? = null
+    private var decodedArtworkKey: String? = null
     private var lyricsJob: Job? = null
     private var hideJob: Job? = null
     private var missingMetadataJob: Job? = null
@@ -114,9 +117,11 @@ class MediaMonitor(private val context: Context) {
     fun stop() {
         started = false
         notificationSessions.clear()
+        excludedCaptures.clear()
         runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unbindAll()
         requestedArtwork = null
+        decodedArtworkKey = null
         artworkRequests.cancel()
         scope.cancel()
         Controls.mediaController = null
@@ -126,7 +131,13 @@ class MediaMonitor(private val context: Context) {
     }
 
     /** Some players expose their session in the media notification before the global list changes. */
-    fun onNotificationPosted(sbn: StatusBarNotification) {
+    fun onNotificationPosted(sbn: StatusBarNotification, excludedCapture: Boolean = false) {
+        if (excludedCapture) {
+            val changed = excludedCaptures.put(sbn.key, sbn.packageName) != sbn.packageName
+            if (notificationSessions.remove(sbn.key) != null || changed) rescan()
+            return
+        }
+        val wasExcluded = excludedCaptures.remove(sbn.key) != null
         @Suppress("DEPRECATION")
         val token = runCatching { sbn.notification.extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION) }.getOrNull()
         if (token != null) {
@@ -138,11 +149,12 @@ class MediaMonitor(private val context: Context) {
             }
             runCatching { MediaController(context, token) }.getOrNull()?.let { notificationSessions[sbn.key] = it }
             rescan()
-        }
+        } else if (wasExcluded) rescan()
     }
 
     fun onNotificationRemoved(key: String) {
-        if (notificationSessions.remove(key) != null) rescan()
+        val wasExcluded = excludedCaptures.remove(key) != null
+        if (notificationSessions.remove(key) != null || wasExcluded) rescan()
     }
 
     private fun rescan() {
@@ -191,7 +203,7 @@ class MediaMonitor(private val context: Context) {
         val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
         val settings = SettingsRepo.current
         val controllers = bound.map { it.first }.filter {
-            it.packageName !in recordingPackages &&
+            it.packageName !in recordingPackages && it.packageName !in excludedCaptures.values &&
                 (!settings.mediaOnlySelectedApps || it.packageName in settings.mediaAllowedApps)
         }
         val previous = current?.let { cur -> controllers.firstOrNull { it.sessionToken == cur.sessionToken } }
@@ -205,6 +217,7 @@ class MediaMonitor(private val context: Context) {
             hideJob?.cancel()
             hiddenKey = null
             requestedArtwork = null
+            decodedArtworkKey = null
         }
         current = chosen
         Controls.mediaController = chosen
@@ -245,7 +258,7 @@ class MediaMonitor(private val context: Context) {
                 ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         }.getOrNull()
         // Keep the current artwork visible until the next available cover has been decoded.
-        val previousArtwork = prev?.takeIf { sameSession && (sameTrack || art != null) }
+        val previousArtwork = prev?.takeIf { sameSession && (art != null || sameTrack && decodedArtworkKey == key) }
         val position = state?.position ?: 0L
         val now = SystemClock.elapsedRealtime()
         val positionedAt = state?.lastPositionUpdateTime?.takeIf { it in 1..now }
@@ -325,6 +338,7 @@ class MediaMonitor(private val context: Context) {
         IslandBus.media.value = info
         if (info == null) {
             requestedArtwork = null
+            decodedArtworkKey = null
             hideJob?.cancel()
             lyricsJob?.cancel()
             lyricsKey = null
@@ -334,11 +348,13 @@ class MediaMonitor(private val context: Context) {
         }
     }
 
-    private data class ArtworkRequest(val key: String, val bitmap: Bitmap, val generation: Int)
+    private data class ArtworkSignature(val sample: Long, val hardware: Boolean)
+
+    private data class ArtworkRequest(val key: String, val bitmap: Bitmap, val generation: Int, val signature: ArtworkSignature?)
 
     private data class MediaArtwork(
         val key: String,
-        val fingerprint: Long,
+        val signature: ArtworkSignature?,
         val image: ImageBitmap,
         val accent: Color,
         val secondaryAccent: Color?,
@@ -352,9 +368,19 @@ class MediaMonitor(private val context: Context) {
         val generation = bitmap.generationId
         val previous = requestedArtwork
         if (previous?.key == key && previous.bitmap === bitmap && previous.generation == generation) return
-        val request = ArtworkRequest(key, bitmap, generation)
+        val signature = artworkSignature(bitmap)
+        if (previous?.key == key && signature != null && previous.signature == signature) return
+        val request = ArtworkRequest(key, bitmap, generation, signature)
         requestedArtwork = request
         artworkRequests.trySend(request)
+    }
+
+    private fun artworkSignature(bitmap: Bitmap): ArtworkSignature? {
+        if (bitmap.config != Bitmap.Config.HARDWARE) return ArtworkSignature(artPrint(bitmap), hardware = false)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+        return runCatching {
+            bitmap.hardwareBuffer.use { buffer -> ArtworkSignature(buffer.id, hardware = true) }
+        }.getOrNull()
     }
 
     /** One decoder with a single pending input keeps bursts of playback updates off the main thread. */
@@ -367,11 +393,11 @@ class MediaMonitor(private val context: Context) {
                 withContext(Dispatchers.Default) {
                     val art = request.bitmap
                     if (art.isRecycled) return@withContext null
+                    val signature = request.signature
+                    if (previous?.key == request.key && signature != null && previous.signature == signature) return@withContext previous
                     // Hardware/recycled artwork and unusual aspect ratios must not crash the service.
                     val readable = if (art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) else art
                     if (readable == null || readable.isRecycled) return@withContext null
-                    val fingerprint = artPrint(readable)
-                    if (previous?.key == request.key && previous.fingerprint == fingerprint) return@withContext previous
                     val small = if (readable.width > 300 || readable.height > 300) {
                         val scale = 300f / maxOf(readable.width, readable.height)
                         readable.scale((readable.width * scale).toInt().coerceAtLeast(1), (readable.height * scale).toInt().coerceAtLeast(1))
@@ -382,7 +408,7 @@ class MediaMonitor(private val context: Context) {
                         .filterNotNull()
                         .firstOrNull { it.rgb != rgb && it.hsl[1] >= 0.22f && it.hsl[2] >= 0.14f }
                         ?.let { Color(it.rgb) }
-                    MediaArtwork(request.key, fingerprint, small.asImageBitmap(), Color(rgb), secondary)
+                    MediaArtwork(request.key, signature, small.asImageBitmap(), Color(rgb), secondary)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -391,11 +417,14 @@ class MediaMonitor(private val context: Context) {
             }
             if (result != null) cached = result
             val m = IslandBus.media.value
-            if (requestedArtwork === request && m?.key == request.key) IslandBus.media.value = m.copy(
-                art = result?.image,
-                accent = result?.accent ?: Tints.Lavender,
-                artworkSecondaryAccent = result?.secondaryAccent,
-            )
+            if (requestedArtwork === request && m?.key == request.key) {
+                decodedArtworkKey = result?.key
+                IslandBus.media.value = m.copy(
+                    art = result?.image,
+                    accent = result?.accent ?: Tints.Lavender,
+                    artworkSecondaryAccent = result?.secondaryAccent,
+                )
+            }
         }
     }
 
@@ -457,8 +486,7 @@ class MediaMonitor(private val context: Context) {
 }
 
 /**
- * Размер и 25 точек сеткой 5×5 позволяют распознать повторно присланную обложку.
- * Вызывается для доступной CPU копии в потоке декодера.
+ * A 5×5 sample recognizes repeated software bitmaps without scaling or extracting a palette.
  */
 private fun artPrint(b: Bitmap): Long = runCatching {
     var h = b.width * 31L + b.height

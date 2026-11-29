@@ -15,6 +15,7 @@
 
 ## 🐞 Düzeltmeler
 
+- 🎙️ Google Kaydedici uygulama açıkken adada görünür. Duraklat ve Kaydet düğmeleri dosya adı gösterilse bile kaydı tanır. Kamera kayıt kartı kaldırıldı.
 - 🎵 Kapaklar arka planda işlenir. Hızlı parça değişimlerinde doğru kapak gösterilir.
 - ⚡ Sistem penceresi sorguları azaltıldı. Ekran kapalıyken süre sonu kontrolleri duraklatılır.
 - 🔋 Güç bağlandığında kompakt kapsülde kısa bir dalga görünür. Menü açıldığında dalga yeniden başlamaz.

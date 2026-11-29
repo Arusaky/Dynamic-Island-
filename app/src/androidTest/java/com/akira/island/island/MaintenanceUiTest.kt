@@ -73,8 +73,8 @@ class MaintenanceUiTest {
     private fun recording(kind: RecordingKind, stop: PendingIntent? = null) = ChronoInfo("test", "example.recorder", "Recording", null,
         System.currentTimeMillis() - 12_000, false, System.currentTimeMillis(), stop, pausedMs = 12_000, recordingKind = kind)
 
-    @Test fun audioScreenAndCameraHaveDifferentPresentationsWithoutAFakeStopButton() {
-        for (kind in listOf(RecordingKind.VOICE, RecordingKind.SCREEN, RecordingKind.VIDEO)) {
+    @Test fun recordingKindsHaveDistinctPresentationsWithoutAFakeStopButton() {
+        for (kind in RecordingKind.entries) {
             content {
                 Box(Modifier.fillMaxSize().background(Color.Black).padding(top = 32.dp), contentAlignment = Alignment.TopCenter) {
                     ExpandedContent(Act.ChronoA(recording(kind)), SettingsRepo.current, null, BatteryInfo(60), 320.dp)

@@ -29,28 +29,30 @@ class RecordingRoutingDeviceTest {
         fun notification(title: String, paused: Boolean, finished: Boolean = false): StatusBarNotification {
             val builder = Notification.Builder(context, "pixel-recorder-test").setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle(title).setContentText("00:12").setWhen(0).setContentIntent(open)
-                .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
             if (!finished) {
-                builder.addAction(Notification.Action.Builder(null, if (paused) "Resume recording" else "Pause recording", if (paused) resume else pause).build())
+                builder.setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
+                builder.addAction(Notification.Action.Builder(null, if (paused) "Resume" else "Pause", if (paused) resume else pause).build())
                 builder.addAction(Notification.Action.Builder(null, "Save", save).build())
+            } else {
+                builder.setWhen(System.currentTimeMillis() - 12_000).setUsesChronometer(true)
             }
-            val n = builder.build().apply { flags = flags or Notification.FLAG_FOREGROUND_SERVICE }
-            return StatusBarNotification(pkg, pkg, 161, "pixel", Process.myUid(), 0, 0, n, Process.myUserHandle(), System.currentTimeMillis())
+            return StatusBarNotification(pkg, pkg, 161, "pixel", Process.myUid(), 0, 0, builder.build(), Process.myUserHandle(), System.currentTimeMillis())
         }
         try {
-            val running = notification("Recording", false)
+            val running = notification("Listening while paused", false)
             instrumentation.runOnMainSync { NotificationParser.onPosted(context, running, initial = true) }
             val first = IslandBus.chrono.value[running.key]!!
             assertEquals(com.akira.island.core.RecordingKind.VOICE, first.recordingKind)
             assertEquals(pause, first.pause); assertNull(first.resume)
+            assertNull(first.pausedMs)
             assertEquals(save, first.stop); assertEquals(open, first.open)
             assertFalse(first.countDown); assertFalse(first.screenRecording)
-            val paused = notification("Recording paused", true)
+            val paused = notification("Listening while paused", true)
             instrumentation.runOnMainSync { NotificationParser.onPosted(context, paused, initial = true) }
             val frozen = IslandBus.chrono.value[paused.key]!!
             assertEquals(12_000L, frozen.pausedMs)
             assertEquals(resume, frozen.resume); assertNull(frozen.pause); assertEquals(save, frozen.stop)
-            val resumed = notification("Recording", false)
+            val resumed = notification("Listening while paused", false)
             instrumentation.runOnMainSync { NotificationParser.onPosted(context, resumed, initial = true) }
             assertNull(IslandBus.chrono.value[resumed.key]!!.pausedMs)
             instrumentation.runOnMainSync { NotificationParser.onPosted(context, notification("Recording saved", false, true), initial = true) }
@@ -58,6 +60,67 @@ class RecordingRoutingDeviceTest {
         } finally {
             instrumentation.runOnMainSync {
                 session.release(); IslandBus.chrono.value = saved; IslandBus.live.value = savedLive; IslandBus.progress.value = savedProgress
+            }
+        }
+    }
+
+    @Test fun cameraCaptureDoesNotFallBackToATimerOrProgressCard() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val pkg = "com.google.android.GoogleCamera"
+        val started = System.currentTimeMillis() - 12_000
+        val recording = Notification.Builder(context, "camera-capture-test").setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("Recording").setOngoing(true).setWhen(started).setUsesChronometer(true)
+            .setProgress(100, 10, false).build()
+        val sbn = StatusBarNotification(pkg, pkg, 167, "camera-capture", Process.myUid(), 0, 0, recording,
+            Process.myUserHandle(), started)
+        try {
+            instrumentation.runOnMainSync {
+                assertFalse(NotificationParser.onPosted(context, sbn, initial = true))
+                assertFalse(IslandBus.chrono.value.containsKey(sbn.key))
+                assertFalse(IslandBus.progress.value.containsKey(sbn.key))
+                assertFalse(IslandBus.live.value.containsKey(sbn.key))
+            }
+        } finally {
+            instrumentation.runOnMainSync { NotificationParser.onRemoved(sbn.key) }
+        }
+    }
+
+    @Test fun theCameraFilterKeepsVideoCallsAndFileTransfers() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val started = System.currentTimeMillis() - 12_000
+        val hangUp = PendingIntent.getBroadcast(context, 168, Intent("video-call-test").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        val call = Notification.Builder(context, "video-call-test").setSmallIcon(android.R.drawable.ic_menu_call)
+            .setCategory(Notification.CATEGORY_CALL).setContentTitle("Video call").setContentText("Recording enabled")
+            .setOngoing(true).setWhen(started).setUsesChronometer(true)
+            .addAction(Notification.Action.Builder(null, "Hang up", hangUp).build()).build()
+        val transfer = Notification.Builder(context, "video-transfer-test").setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("Video recording.mp4").setContentText("35%").setOngoing(true)
+            .setProgress(100, 35, false).build()
+        val screen = Notification.Builder(context, "screen-recording-test").setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("Screen recording").setOngoing(true).setWhen(started).setUsesChronometer(true).build()
+        fun posted(pkg: String, id: Int, n: Notification) = StatusBarNotification(
+            pkg, pkg, id, null, Process.myUid(), 0, 0, n, Process.myUserHandle(), started,
+        )
+        val callNotice = posted("example.video.call", 168, call)
+        val transferNotice = posted("example.camera", 169, transfer)
+        val screenNotice = posted("example.camera", 170, screen)
+        try {
+            instrumentation.runOnMainSync {
+                assertTrue(NotificationParser.onPosted(context, callNotice, initial = true))
+                assertEquals(hangUp, IslandBus.calls.value[callNotice.key]?.hangUp)
+                assertTrue(NotificationParser.onPosted(context, transferNotice, initial = true))
+                assertEquals(35, IslandBus.progress.value[transferNotice.key]?.progress)
+                assertTrue(NotificationParser.onPosted(context, screenNotice, initial = true))
+                assertTrue(IslandBus.chrono.value[screenNotice.key]?.screenRecording == true)
+            }
+        } finally {
+            instrumentation.runOnMainSync {
+                NotificationParser.onRemoved(callNotice.key)
+                NotificationParser.onRemoved(transferNotice.key)
+                NotificationParser.onRemoved(screenNotice.key)
             }
         }
     }
@@ -72,7 +135,7 @@ class RecordingRoutingDeviceTest {
         val action = PendingIntent.getBroadcast(context, 165, Intent("pixel-playback-test").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
         val pkg = "com.google.android.apps.recorder"
         val n = Notification.Builder(context, "pixel-playback-test").setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Recording 12").setContentText("00:12").setOngoing(true)
+            .setContentTitle("Recording").setContentText("00:12").setOngoing(true)
             .setWhen(System.currentTimeMillis() - 12_000).setUsesChronometer(true)
             .setCategory(Notification.CATEGORY_TRANSPORT).setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken))
             .addAction(Notification.Action.Builder(null, "Pause", action).build())

@@ -124,10 +124,11 @@ class NotifListener : NotificationListenerService() {
         runCatching { HotspotMonitor.onPosted(this, sbn) }
         // Third-party extras/icons can be malformed. One bad notification must not take down
         // the notification listener and the accessibility overlay sharing this process.
-        runCatching { media?.onNotificationPosted(sbn) }
-        runCatching { NotificationParser.onPosted(this, sbn, initial) }.onFailure {
+        val acceptMedia = runCatching { NotificationParser.onPosted(this, sbn, initial) }.getOrElse {
             NotifDebug.add(sbn.packageName, com.akira.island.core.tr("Не удалось прочитать уведомление", "Could not read notification"))
+            true
         }
+        runCatching { media?.onNotificationPosted(sbn, excludedCapture = !acceptMedia) }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -140,10 +141,11 @@ class NotifListener : NotificationListenerService() {
 object NotificationParser {
     private val icons = HashMap<String, ImageBitmap?>()
 
-    fun onPosted(context: Context, sbn: StatusBarNotification, initial: Boolean = false) {
-        if (sbn.packageName == context.packageName) return
-        val n = sbn.notification ?: return
-        val ex = n.extras ?: return
+    /** Returns false when this notification is excluded from all island activity routing. */
+    fun onPosted(context: Context, sbn: StatusBarNotification, initial: Boolean = false): Boolean {
+        if (sbn.packageName == context.packageName) return true
+        val n = sbn.notification ?: return true
+        val ex = n.extras ?: return true
         val isMedia = mediaNotificationEvidence(n.category,
             ex.containsKey(Notification.EXTRA_MEDIA_SESSION),
             runCatching { ex.getString(Notification.EXTRA_TEMPLATE) }.getOrNull())
@@ -155,18 +157,6 @@ object NotificationParser {
         val indeterminate = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
         val hasProgress = !isMedia && ((max > 0 && value < max) || (indeterminate && ongoing))
-        IslandBus.progress.value = IslandBus.progress.value.toMutableMap().apply {
-            if (hasProgress) {
-                val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
-                    .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
-                    .distinct().joinToString("\n")
-                put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
-                    sbn.postTime, TransferDetailsParser.parse(detailText)))
-            } else {
-                remove(sbn.key)
-            }
-        }
-
         val call = when {
             isMedia -> null
             n.category == Notification.CATEGORY_CALL -> parseCall(context, sbn, title)
@@ -174,37 +164,8 @@ object NotificationParser {
             VoipApps.isVoip(sbn.packageName) -> parseVoip(context, sbn, title)
             else -> null
         }
-        // Какой канал присылает всплывающую плашку звонка или будильника — для экрана «Системные плашки»
-        SystemBanners.onPosted(sbn, incomingCall = call?.incoming == true)
-        // Звонящий будильник или таймер «Часов» — у него полноэкранный сигнал; остров включит экран сам,
-        // даже если всплывающие плашки «Часов» выключены
-        val ringing = n.category == Notification.CATEGORY_ALARM && n.fullScreenIntent != null
-        if (ringing != (sbn.key in IslandBus.ringingAlarms.value)) {
-            IslandBus.ringingAlarms.value = if (ringing) IslandBus.ringingAlarms.value + sbn.key else IslandBus.ringingAlarms.value - sbn.key
-        }
-        IslandBus.calls.value = IslandBus.calls.value.toMutableMap().apply {
-            if (call != null) put(sbn.key, call) else remove(sbn.key)
-        }
 
         val ticking = ex.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) && n.`when` > 0
-        // Кнопки «Часов» (пауза, продолжить, сброс) — их нажимают кнопки острова
-        val clock = ClockApps.isClock(context, sbn.packageName)
-        val buttons = if (clock) ClockWords.buttons(n.actions) else emptyMap()
-        // Таймер или секундомер «Часов» на паузе: счёт стоит, время только в тексте, а в кнопках — «Продолжить»
-        val pausedMs = if (clock && !ticking && call == null && !isMedia && ClockAction.START in buttons) {
-            listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
-                .firstNotNullOfOrNull { ClockScreenParser.find(ex.getCharSequence(it)) }
-        } else {
-            null
-        }
-        // Идущий таймер или секундомер «Часов», у которого время только в тексте (каждую секунду новое), а не
-        // системным отсчётом: так у части оболочек (Xiaomi, vivo и др.) — остров ведёт отсчёт сам от этого времени
-        val texts = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
-        val runningMs = if (clock && !ticking && pausedMs == null && call == null && !isMedia && ClockAction.PAUSE in buttons) {
-            texts.firstNotNullOfOrNull { ClockScreenParser.find(ex.getCharSequence(it)) }
-        } else {
-            null
-        }
         // Многие диктофоны дают только время/паузу. Android 14+ также допускает FGS-плашку без ongoing.
         // The recording name may contain a date/time; prefer the live status over its title.
         val recordingTexts = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT,
@@ -223,10 +184,59 @@ object NotificationParser {
             hasPauseAction = recordingPause != null, hasResumeAction = recordingResume != null,
             foregroundService = n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0, hasProgress = hasProgress,
             mediaNotification = isMedia,
-            hasRecordingAction = recordingActions.any { isSpecificRecordingAction(it.title?.toString().orEmpty()) })
+            hasRecordingAction = recordingActions.any { isSpecificRecordingAction(it.title?.toString().orEmpty()) },
+            hasSaveAction = recordingActions.any { isSaveRecordingAction(sbn.packageName, it.title?.toString().orEmpty()) })
+        if (call == null && recording.ignoreNotification) {
+            onRemoved(sbn.key)
+            return false
+        }
+
         val recorder = call == null && recording.recording
+        IslandBus.progress.value = IslandBus.progress.value.toMutableMap().apply {
+            if (hasProgress && !recorder) {
+                val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
+                    .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
+                    .distinct().joinToString("\n")
+                put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
+                    sbn.postTime, TransferDetailsParser.parse(detailText)))
+            } else {
+                remove(sbn.key)
+            }
+        }
+
+        // Какой канал присылает всплывающую плашку звонка или будильника — для экрана «Системные плашки»
+        SystemBanners.onPosted(sbn, incomingCall = call?.incoming == true)
+        // Звонящий будильник или таймер «Часов» — у него полноэкранный сигнал; остров включит экран сам,
+        // даже если всплывающие плашки «Часов» выключены
+        val ringing = n.category == Notification.CATEGORY_ALARM && n.fullScreenIntent != null
+        if (ringing != (sbn.key in IslandBus.ringingAlarms.value)) {
+            IslandBus.ringingAlarms.value = if (ringing) IslandBus.ringingAlarms.value + sbn.key else IslandBus.ringingAlarms.value - sbn.key
+        }
+        IslandBus.calls.value = IslandBus.calls.value.toMutableMap().apply {
+            if (call != null) put(sbn.key, call) else remove(sbn.key)
+        }
+
+        // Кнопки «Часов» (пауза, продолжить, сброс) — их нажимают кнопки острова
+        val clock = ClockApps.isClock(context, sbn.packageName)
+        val buttons = if (clock) ClockWords.buttons(n.actions) else emptyMap()
+        // Таймер или секундомер «Часов» на паузе: счёт стоит, время только в тексте, а в кнопках — «Продолжить»
+        val pausedMs = if (clock && !ticking && call == null && !isMedia && ClockAction.START in buttons) {
+            listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
+                .firstNotNullOfOrNull { ClockScreenParser.find(ex.getCharSequence(it)) }
+        } else {
+            null
+        }
+        // Идущий таймер или секундомер «Часов», у которого время только в тексте (каждую секунду новое), а не
+        // системным отсчётом: так у части оболочек (Xiaomi, vivo и др.) — остров ведёт отсчёт сам от этого времени
+        val texts = listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_SUB_TEXT, Notification.EXTRA_BIG_TEXT)
+        val runningMs = if (clock && !ticking && pausedMs == null && call == null && !isMedia && ClockAction.PAUSE in buttons) {
+            texts.firstNotNullOfOrNull { ClockScreenParser.find(ex.getCharSequence(it)) }
+        } else {
+            null
+        }
         // Неактивный (на паузе) таймер, который остров уже убрал, снова не показываем
-        val chrono = call == null && !recording.playback && (recorder || !isMedia && (ticking || pausedMs != null || runningMs != null)) &&
+        val chrono = call == null && !recording.playback && !recording.finished &&
+            (recorder || !isMedia && (ticking || pausedMs != null || runningMs != null)) &&
             !ClockControl.wasDismissed(sbn.key, pausedMs)
         if (clock && chrono) ClockControl.reader?.onNotificationChrono(sbn.packageName)
         if (pausedMs != null && chrono) ClockControl.dropPausedLater(sbn.key)
@@ -274,7 +284,6 @@ object NotificationParser {
         if (live != null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
             LiveParser.postBannerLater(context, sbn.key)
         }
-        if (recorder) IslandBus.progress.value = IslandBus.progress.value - sbn.key
         // Навигатор и такси показываются своей карточкой, а не полоской прогресса или таймером
         if (live != null) {
             IslandBus.progress.value = IslandBus.progress.value - sbn.key
@@ -284,9 +293,9 @@ object NotificationParser {
         val service = context as? NotificationListenerService
         if (!initial && service != null && !isMedia && call == null && !chrono && !hasProgress && live == null) {
             // Уведомление об оплате из банка — «Оплачено» с галочкой, а не карточка сообщения
-            if (PayMonitor.onNotification(context, sbn)) return
-            Messages.maybeShow(service, sbn, appLabel(context, sbn.packageName))
+            if (!PayMonitor.onNotification(context, sbn)) Messages.maybeShow(service, sbn, appLabel(context, sbn.packageName))
         }
+        return true
     }
 
     private fun parseCall(context: Context, sbn: StatusBarNotification, title: String): CallInfo? {

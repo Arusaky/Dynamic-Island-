@@ -15,6 +15,7 @@
 
 ## 🐞 Correções
 
+- 🎙️ O Gravador do Google aparece na ilha mesmo com o app aberto. Pausar e Salvar identificam a gravação com nome de arquivo. O cartão de gravação da câmera foi removido.
 - 🎵 As capas são processadas em segundo plano e o player mantém a capa correta ao trocar de faixa rapidamente.
 - ⚡ Menos consultas de janelas do sistema. As verificações de validade pausam com a tela desligada.
 - 🔋 Ao conectar à energia, a cápsula compacta mostra uma onda breve. A onda não recomeça ao abrir o menu.

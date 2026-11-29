@@ -15,6 +15,7 @@
 
 ## 🐞 Correcciones
 
+- 🎙️ La grabadora de Google aparece en la isla con la aplicación abierta. Pausar y Guardar identifican una grabación con nombre de archivo. Se eliminó la tarjeta de grabación de la cámara.
 - 🎵 El reproductor procesa las portadas en segundo plano y conserva la portada correcta al cambiar de pista rápidamente.
 - ⚡ Menos consultas de ventanas y comprobaciones de caducidad en pausa cuando la pantalla está apagada.
 - 🔋 Al conectar la alimentación aparece una cápsula compacta con una onda breve. La onda no vuelve a empezar al abrir el menú.

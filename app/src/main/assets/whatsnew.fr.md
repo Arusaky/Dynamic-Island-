@@ -15,6 +15,7 @@
 
 ## 🐞 Corrections
 
+- 🎙️ L’Enregistreur Google s’affiche dans l’île même au premier plan. Les commandes Pause et Enregistrer identifient la capture. La carte de l’enregistrement par la caméra a été retirée.
 - 🎵 Le lecteur traite les pochettes en arrière-plan et affiche la bonne pochette lors des changements rapides de piste.
 - ⚡ Moins de requêtes de fenêtres et suspension des vérifications d’expiration lorsque l’écran est éteint.
 - 🔋 Le branchement affiche une capsule compacte avec une courte vague. La vague ne redémarre pas à l’ouverture du menu.

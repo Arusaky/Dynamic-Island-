@@ -80,12 +80,11 @@ data class ProgressInfo(
 }
 
 enum class RecordingKind {
-    VOICE, SCREEN, VIDEO, GENERIC;
+    VOICE, SCREEN, GENERIC;
 
     val title: String get() = when (this) {
         VOICE -> tr("Запись звука", "Audio recording")
         SCREEN -> tr("Запись экрана", "Screen recording")
-        VIDEO -> tr("Запись видео", "Video recording")
         GENERIC -> tr("Запись", "Recording")
     }
 }

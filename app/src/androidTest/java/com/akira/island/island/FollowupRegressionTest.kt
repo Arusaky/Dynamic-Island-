@@ -118,16 +118,22 @@ class FollowupRegressionTest {
         screenshot("weather-brief")
     }
 
-    @Test fun recorderRemainsVisibleWhenClockTimersAreDisabled() {
+    @Test fun recorderRemainsVisibleWhileItsAppIsInTheForeground() {
         val c = ChronoInfo("recorder", "com.google.android.apps.recorder", "Recording", null,
             System.currentTimeMillis() - 12_000, false, System.currentTimeMillis(), pausedMs = 12_000,
             recordingKind = RecordingKind.VOICE)
-        compose.runOnUiThread {
-            SettingsRepo.update { copy(cardTimer = false, cardRecording = true) }
-            IslandBus.chrono.value = mapOf(c.key to c)
+        val foreground = IslandBus.foregroundPackage.value
+        try {
+            compose.runOnUiThread {
+                SettingsRepo.update { copy(cardTimer = false, cardRecording = true, hideWhenSourceOpen = true) }
+                IslandBus.foregroundPackage.value = c.pkg
+                IslandBus.chrono.value = mapOf(c.key to c)
+            }
+            render { IslandOverlay() }
+            compose.onNodeWithText("0:12").assertIsDisplayed()
+        } finally {
+            compose.runOnUiThread { IslandBus.foregroundPackage.value = foreground }
         }
-        render { IslandOverlay() }
-        compose.onNodeWithText("0:12").assertIsDisplayed()
     }
 
     @Test fun narrowRecorderSendsActualPauseResumeAndStopActions() {

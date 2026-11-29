@@ -108,6 +108,7 @@ import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
 import com.akira.island.core.Lyrics
 import com.akira.island.core.NoticeStyle
+import com.akira.island.core.RecordingKind
 import com.akira.island.core.Tints
 import com.akira.island.core.tr
 import com.akira.island.core.trf
@@ -119,6 +120,7 @@ import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.shouldTimeOutIdle
+import com.akira.island.data.shouldUpdateDeadlines
 import com.akira.island.data.TapAction
 import com.akira.island.service.CallMonitor
 import com.akira.island.service.NavScreen
@@ -206,9 +208,13 @@ fun IslandOverlay(
     // Будильник появляется в острове за 12 часов и уходит, когда прозвенел: просыпаемся ровно в эти два момента,
     // а не каждые полминуты. Пока телефон спит, ожидание стоит — поэтому со включением экрана пересчитываем
     val screenOn by IslandBus.screenOn.collectAsState()
+    val displayState by IslandBus.displayState.collectAsState()
+    // Off and on can be conflated while the overlay is not drawing. A wake still resets wall-clock delays.
+    val wakeRevision by IslandBus.screenWakeRevision.collectAsState()
+    val updateDeadlines = shouldUpdateDeadlines(screenOn, displayState, s.hideOnAod)
     var alarmNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(nextAlarm, screenOn) {
-        if (!screenOn) return@LaunchedEffect
+    LaunchedEffect(nextAlarm, wakeRevision, updateDeadlines) {
+        if (!updateDeadlines) return@LaunchedEffect
         val at = nextAlarm?.triggerAt ?: return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
@@ -225,8 +231,8 @@ fun IslandOverlay(
     // Обратный отсчёт из чужого уведомления, дошедший до нуля, уходит через 3 секунды, а не висит «00:00».
     // Просыпаемся ровно к этому моменту; пока экран погашен, ожидание стоит — со включением пересчитываем
     var chronoNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(chrono, screenOn) {
-        if (!screenOn) return@LaunchedEffect
+    LaunchedEffect(chrono, wakeRevision, updateDeadlines) {
+        if (!updateDeadlines) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             chronoNow = now
@@ -239,12 +245,12 @@ fun IslandOverlay(
 
     // «История уведомлений»: уведомление уходит из острова ровно к своему сроку; пока экран погашен, ожидание
     // стоит — со включением экрана пересчитываем. Выключили историю — список очищается
-    LaunchedEffect(inbox, screenOn, s.historyMinutes) {
+    LaunchedEffect(inbox, wakeRevision, updateDeadlines, s.historyMinutes) {
         if (s.historyMinutes == 0) {
             Inbox.clear()
             return@LaunchedEffect
         }
-        if (!screenOn) return@LaunchedEffect
+        if (!updateDeadlines) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             Inbox.prune(now)
@@ -256,8 +262,8 @@ fun IslandOverlay(
     // Пробная «живая активность» исчезает по времени, даже если таймер удаления не сработал (сон телефона)
     val expirations = remember(live) { live.values.map { it.expiresAt }.filter { it > 0 }.distinct().sorted() }
     var wallNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(expirations, screenOn) {
-        if (!screenOn || expirations.isEmpty()) return@LaunchedEffect
+    LaunchedEffect(expirations, wakeRevision, updateDeadlines) {
+        if (!updateDeadlines || expirations.isEmpty()) return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             wallNow = now
@@ -335,7 +341,9 @@ fun IslandOverlay(
         val alarm = nextAlarm
         if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..ALARM_LEAD_MS) persistent += Act.AlarmA(alarm)
 
-        if (s.hideWhenSourceOpen) persistent.removeAll { it.pkg != null && it.pkg == foreground }
+        if (s.hideWhenSourceOpen) persistent.removeAll {
+            it.pkg != null && it.pkg == foreground && (it as? Act.ChronoA)?.c?.recordingKind != RecordingKind.VOICE
+        }
 
         // Выбранная активность выходит вперёд, но звонящий таймер всегда главный
         val ringing = (persistent.firstOrNull() as? Act.TimerA)?.t?.ringing == true || call?.incoming == true

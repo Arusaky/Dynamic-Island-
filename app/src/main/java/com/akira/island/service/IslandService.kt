@@ -50,6 +50,7 @@ import com.akira.island.data.IslandSettings
 import com.akira.island.data.LandscapeMode
 import com.akira.island.data.LockScreenMode
 import com.akira.island.data.SettingsRepo
+import com.akira.island.data.shouldUpdateDeadlines
 import com.akira.island.island.Egg
 import com.akira.island.island.ISLAND_PAD_DP
 import com.akira.island.island.IslandOverlay
@@ -163,7 +164,7 @@ class IslandService : AccessibilityService() {
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == Display.DEFAULT_DISPLAY) {
-                readRotation()
+                readDisplayState()
                 applyCurrentSettings()
             }
         }
@@ -215,7 +216,7 @@ class IslandService : AccessibilityService() {
         connected = true
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
         IslandBus.landscape.value = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        readRotation()
+        readDisplayState()
         // Поворот на 180° (из одной альбомной в другую) конфигурацию не меняет — о нём сообщает только экран
         runCatching { displays?.registerDisplayListener(displayListener, handler) }
 
@@ -328,10 +329,13 @@ class IslandService : AccessibilityService() {
 
         // «По расписанию»: проверяем ровно на границах часов и со включением экрана (пока телефон спит, ожидание стоит)
         scope.launch {
-            val schedule = SettingsRepo.state.map { Triple(it.scheduleOn, it.scheduleFrom, it.scheduleTo) }.distinctUntilChanged()
-            combine(schedule, IslandBus.screenOn) { hours, screenOn -> hours to screenOn }
-                .collectLatest { (hours, screenOn) ->
-                    if (!screenOn) return@collectLatest
+            val schedule = SettingsRepo.state.map { Triple(it.scheduleOn, it.scheduleFrom, it.scheduleTo) to it.hideOnAod }
+                .distinctUntilChanged()
+            combine(schedule, IslandBus.screenOn, IslandBus.displayState, IslandBus.screenWakeRevision) { (hours, hideOnAod), on, state, wake ->
+                Triple(hours, wake, shouldUpdateDeadlines(on, state, hideOnAod))
+            }.distinctUntilChanged()
+                .collectLatest { (hours, _, updateDeadlines) ->
+                    if (!updateDeadlines) return@collectLatest
                     val (on) = hours
                     while (true) {
                         val now = Calendar.getInstance()
@@ -502,7 +506,7 @@ class IslandService : AccessibilityService() {
     }
 
     private fun isAmbientDisplay(): Boolean {
-        val state = runCatching { displays?.getDisplay(Display.DEFAULT_DISPLAY)?.state }.getOrNull()
+        val state = IslandBus.displayState.value
         return !IslandBus.screenOn.value || state == Display.STATE_DOZE || state == Display.STATE_DOZE_SUSPEND || state == Display.STATE_OFF
     }
 
@@ -566,8 +570,10 @@ class IslandService : AccessibilityService() {
     }
 
     /** Поворот экрана: камера слева (90°) — остров повёрнут на −90°, камера справа (270°) — на 90°. */
-    private fun readRotation() {
-        val rotation = runCatching { displays?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation }.getOrNull() ?: Surface.ROTATION_0
+    private fun readDisplayState() {
+        val current = runCatching { displays?.getDisplay(Display.DEFAULT_DISPLAY) }.getOrNull()
+        IslandBus.displayState.value = current?.state ?: Display.STATE_UNKNOWN
+        val rotation = current?.rotation ?: Surface.ROTATION_0
         screenRotation = rotation
         IslandBus.displayRotation.value = when (rotation) {
             Surface.ROTATION_90 -> -90
@@ -947,6 +953,7 @@ class IslandService : AccessibilityService() {
         IslandBus.egg.value = false
         setTiltEnabled(false)
         IslandBus.serviceRunning.value = false
+        IslandBus.displayState.value = Display.STATE_UNKNOWN
         IslandBus.shadeOpen.value = false
         IslandTile.refresh(this)
         events?.stop()

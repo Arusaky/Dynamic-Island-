@@ -326,6 +326,7 @@ class SystemEvents(private val context: Context) {
                 // Read sticky state before drawing; ACTION_BATTERY_CHANGED can be delayed through doze.
                 refreshBattery()
                 IslandBus.screenOn.value = true
+                IslandBus.screenWakeRevision.value++
                 scheduleBatterySample()
                 IslandBus.locked.value = isLocked()
                 IslandBus.keyguard.value = isKeyguard()

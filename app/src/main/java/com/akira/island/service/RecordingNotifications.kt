@@ -8,6 +8,8 @@ internal data class RecordingMatch(
     val stopOnTap: Boolean = false,
     val paused: Boolean = false,
     val playback: Boolean = false,
+    val finished: Boolean = false,
+    val ignoreNotification: Boolean = false,
 ) {
     val recording get() = kind != null
     val screen get() = kind == RecordingKind.SCREEN
@@ -20,12 +22,10 @@ private val voiceRecorders = setOf("com.android.soundrecorder", "com.miui.soundr
     "com.oplus.soundrecorder", "com.sec.android.app.voicenote", "com.google.android.apps.recorder", "com.huawei.soundrecorder",
     "com.hihonor.soundrecorder", "com.android.bbksoundrecorder", "com.asus.soundrecorder", "com.transsion.soundrecorder",
     "com.samsung.android.app.voicenote", "com.vivo.soundrecorder", "com.realme.soundrecorder", "com.nothing.soundrecorder")
-private val cameras = setOf("com.android.camera", "com.android.camera2", "com.sec.android.app.camera", "com.google.android.GoogleCamera",
-    "com.google.android.GoogleCamera.Cameight", "com.oplus.camera", "com.oppo.camera", "com.huawei.camera", "com.hihonor.camera",
-    "com.motorola.camera2", "com.motorola.camera3", "org.codeaurora.snapcam", "net.sourceforge.opencamera")
+private val cameraPackageParts = setOf("camera", "camera2", "camera3", "googlecamera", "snapcam", "opencamera")
 private val recordingWords = listOf("record", "запис", "grava", "grab", "rekam", "aufnahme", "enregistr", "registraz",
     "nagryw", "kayıt", "đang ghi", "录", "錄", "録", "녹음", "녹화", "жазба", "жазып")
-private val activeWords = listOf("recording", "идет запись", "запись экрана", "запись звука", "запись видео", "аудиозапись",
+private val activeWords = listOf("recording", "идет запись", "запись экрана", "запись звука", "аудиозапись",
     "perekaman", "sedang merekam", "enregistrement en cours", "grabando", "gravando", "正在录", "正在錄", "녹음 중", "녹화 중")
 private val screenWords = listOf("screen", "экран", "layar", "tela", "pantalla", "écran", "bildschirm", "屏幕", "画面", "화면")
 private val videoWords = listOf("video", "видео", "відео", "vídeo", "видеозапись", "動画", "视频", "影片", "동영상")
@@ -48,59 +48,81 @@ internal fun isStopRecordingAction(title: String) = title.normalized().let { t -
 internal fun isPauseRecordingAction(title: String) = title.normalized().let { t -> pauseWords.any { it in t } }
 internal fun isResumeRecordingAction(title: String) = title.normalized().let { t -> resumeWords.any { it in t } }
 /** Save/Done ends a recording in Recorder, but must not become a destructive Stop action in arbitrary apps. */
-internal fun isFinishRecordingAction(pkg: String, title: String) = isStopRecordingAction(title) ||
+internal fun isSaveRecordingAction(pkg: String, title: String) =
     pkg in voiceRecorders && title.normalized().let { t -> saveWords.any { it in t } }
+
+internal fun isFinishRecordingAction(pkg: String, title: String) =
+    isStopRecordingAction(title) || isSaveRecordingAction(pkg, title)
 
 internal fun isSpecificRecordingAction(title: String): Boolean = title.normalized().let { t ->
     recordingWords.any { it in t } && (isStopRecordingAction(t) || isPauseRecordingAction(t) || isResumeRecordingAction(t))
 }
 
-/** Notification evidence only: a microphone/camera being occupied cannot identify what its app records. */
+/** Use the recorder's notification to distinguish capture from playback of a saved file. */
 internal fun classifyRecording(
     pkg: String, title: String, text: String, ongoing: Boolean, hasStopAction: Boolean,
     hasChronometer: Boolean = false, hasElapsedTime: Boolean = false, hasPauseAction: Boolean = false,
     hasResumeAction: Boolean = false, foregroundService: Boolean = false, hasProgress: Boolean = false,
-    mediaNotification: Boolean = false, hasRecordingAction: Boolean = false,
+    mediaNotification: Boolean = false, hasRecordingAction: Boolean = false, hasSaveAction: Boolean = false,
 ): RecordingMatch {
-    val combined = "$title $text".normalized()
-    if (finishedWords.any { it in combined }) return RecordingMatch()
+    val heading = title.normalized().trim().trimEnd('.', '…').trim()
+    val status = text.normalized()
+    val combined = "$heading $status"
+    val knownVoice = pkg in voiceRecorders
+    val pauseOrResume = hasPauseAction || hasResumeAction
+    val voiceControls = knownVoice && (hasRecordingAction || hasSaveAction && pauseOrResume)
+    // When voice controls identify an active recording, the title can be any file name.
+    val description = if (voiceControls) status else combined
+    if (finishedWords.any { it in description }) return RecordingMatch(finished = true)
     val recordWords = recordingWords.any { it in combined }
-    val explicitActive = activeWords.any { it in combined } || title.normalized().trim() in
+    val explicitActive = activeWords.any { it in combined } || heading in
         setOf("запись", "аудиозапись", "enregistrement", "rekaman", "録音", "녹음")
     val tapStop = recordWords && isStopRecordingAction(combined) &&
         listOf("tap", "touch", "нажм", "коснит", "tocar", "ketuk", "appuyez").any { it in combined }
     val knownScreen = pkg in screenRecorders && (pkg != "com.android.systemui" || recordWords)
-    val knownVoice = pkg in voiceRecorders
-    val knownCamera = pkg in cameras
-    val known = knownScreen || knownVoice || knownCamera
+    val known = knownScreen || knownVoice
     // Recorder can use MediaStyle for its recording service as well as for playing saved files.
     // A media token is not a recording veto, and generic playback Pause/Stop is not recording evidence.
-    val playback = (knownVoice || mediaNotification) && playbackWords.any { it in combined } && !hasRecordingAction
+    val playback = (knownVoice || mediaNotification) && !voiceControls &&
+        playbackWords.any { it in combined } && !hasRecordingAction
     if (playback) return RecordingMatch(playback = true)
-    val liveTitle = title.normalized().trim().trimEnd('.', '…').trim() in setOf(
+    val liveTitle = heading in setOf(
         "recording", "recording paused", "запись", "запись приостановлена", "запись звука", "аудиозапись",
-        "screen recording", "запись экрана", "video recording", "recording video", "запись видео", "enregistrement", "rekaman")
-    val liveStatus = activeWords.any { it in text.normalized() }
-    if (mediaNotification && !tapStop && !hasRecordingAction && !(known && (liveTitle || liveStatus))) {
+        "screen recording", "запись экрана", "enregistrement", "rekaman")
+    val liveStatus = activeWords.any { it in status }
+    val controls = hasStopAction || hasPauseAction || hasResumeAction
+    val timing = hasChronometer || hasElapsedTime
+    val transfer = transferWords.any { it in description }
+    val screen = knownScreen || screenWords.any { it in combined }
+    if (!known && !transfer && (ongoing || foregroundService || controls || hasChronometer)) {
+        val camera = !screen && (recordWords || timing) && (!hasProgress || hasChronometer || hasRecordingAction) &&
+            pkg.normalized().split('.').any { it in cameraPackageParts }
+        val video = !screen && (!hasProgress || hasRecordingAction) && recordWords && videoWords.any { it in combined }
+        if (camera || video && (!mediaNotification || hasRecordingAction)) {
+            return RecordingMatch(ignoreNotification = true)
+        }
+    }
+
+    // Google Recorder can show the file name and ordinary Pause/Save actions in MediaStyle.
+    val voiceTitle = liveTitle && (!mediaNotification || !hasStopAction)
+    val voiceCapture = voiceControls || knownVoice &&
+        ((voiceTitle || liveStatus) && (controls || timing) || !mediaNotification && timing && pauseOrResume)
+    if (mediaNotification && !tapStop && !hasRecordingAction && !voiceCapture && !(knownScreen && (liveTitle || liveStatus))) {
         return RecordingMatch(playback = true)
     }
-    val controls = hasStopAction || hasPauseAction || hasResumeAction
-    if (!ongoing && !foregroundService && !(known && controls && (explicitActive || hasRecordingAction))) return RecordingMatch()
-    if (!tapStop && (transferWords.any { it in combined } ||
+    if (!ongoing && !foregroundService && !voiceCapture && !(known && controls && (explicitActive || hasRecordingAction))) return RecordingMatch()
+    if (!tapStop && (transfer ||
             hasProgress && (!known || !explicitActive && !hasChronometer && !hasPauseAction && !hasResumeAction))) return RecordingMatch()
-    val activeControls = controls
-    val recording = tapStop || known && (explicitActive || hasChronometer || hasElapsedTime || activeControls) ||
-        recordWords && activeControls || explicitActive && (hasChronometer || hasElapsedTime)
+    val recording = tapStop || voiceCapture || known && (explicitActive || timing || controls) ||
+        recordWords && controls || explicitActive && timing
     if (!recording) return RecordingMatch()
     val kind = when {
         knownScreen -> RecordingKind.SCREEN
         knownVoice -> RecordingKind.VOICE
-        knownCamera -> RecordingKind.VIDEO
         screenWords.any { it in combined } -> RecordingKind.SCREEN
-        videoWords.any { it in combined } -> RecordingKind.VIDEO
         voiceWords.any { it in combined } -> RecordingKind.VOICE
         else -> RecordingKind.GENERIC
     }
     return RecordingMatch(kind, tapStop, paused = hasResumeAction && !hasPauseAction ||
-        listOf("paused", "пауза", "приостановлена", "приостановлено", "en pause").any { it in combined })
+        listOf("paused", "пауза", "приостановлена", "приостановлено", "en pause").any { it in description })
 }
