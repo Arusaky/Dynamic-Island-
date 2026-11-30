@@ -1,5 +1,6 @@
 ## 🆕 Added
 
+- 🇺🇦 Restored Ukrainian, including the first-launch setup screens.
 - ☀️ Weather with a sun glow in the regular island menu. Quick actions take up less space.
 - 🎨 The player gradient follows the artwork colors and moves its light with your touch.
 - 🎵 The player shows distinct playing, paused, and buffering states.

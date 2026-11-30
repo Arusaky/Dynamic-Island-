@@ -31,15 +31,18 @@ class TranslationAssetsTest {
     }
 
     @Test
-    fun turkishIncludesTheExistingCatalogAndPreservesPlaceholders() {
+    fun extendedTablesIncludeTheExistingCatalogAndPreservePlaceholders() {
         val baseline = Json.parseToJsonElement(File(assets, "fr.json").readText()).jsonObject.keys
-        val table = Json.parseToJsonElement(File(assets, "tr.json").readText()).jsonObject
-        assertTrue(table.keys.containsAll(baseline))
-        for ((key, value) in table) {
-            val text = value.jsonPrimitive.content
-            assertTrue("Blank translation for $key", text.isNotBlank())
-            assertEquals(key, placeholders.findAll(key).map { it.value }.sorted().toList(),
-                placeholders.findAll(text).map { it.value }.sorted().toList())
+        for (language in listOf("tr", "uk")) {
+            val table = Json.parseToJsonElement(File(assets, "$language.json").readText()).jsonObject
+            assertTrue("$language must cover the baseline catalog", table.keys.containsAll(baseline))
+            for ((key, value) in table) {
+                val text = value.jsonPrimitive.content
+                assertTrue("$language has an empty translation for $key", text.isNotBlank())
+                assertEquals("$language changed placeholders for $key",
+                    placeholders.findAll(key).map { it.value }.sorted().toList(),
+                    placeholders.findAll(text).map { it.value }.sorted().toList())
+            }
         }
     }
 
@@ -51,5 +54,7 @@ class TranslationAssetsTest {
         assertEquals("fr", AppLanguage.FR.code)
         assertEquals("es", AppLanguage.ES.code)
         assertEquals("tr", AppLanguage.TR.code)
+        assertEquals("uk", AppLanguage.UK.code)
+        assertEquals("Українська", AppLanguage.UK.title)
     }
 }
