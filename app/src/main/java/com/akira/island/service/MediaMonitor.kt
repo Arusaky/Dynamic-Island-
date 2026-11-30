@@ -183,7 +183,7 @@ class MediaMonitor(private val context: Context) {
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
-                override fun onAudioInfoChanged(info: MediaController.PlaybackInfo?) = refresh()
+                override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = refresh()
                 override fun onSessionDestroyed() {
                     notificationSessions.entries.removeAll { it.value.sessionToken == c.sessionToken }
                     spotifyNotices.entries.removeAll { it.value.session == c.sessionToken }

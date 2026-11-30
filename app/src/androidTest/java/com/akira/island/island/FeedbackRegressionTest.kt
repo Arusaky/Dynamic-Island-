@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -67,7 +68,8 @@ class FeedbackRegressionTest {
         val action = PendingIntent.getBroadcast(context, 93, Intent("feedback-test-read").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
         val message = AppMessage("feedback", "example.chat", "Telegram", "Окей, аккуратнее", null, null, null,
             actions = listOf(MsgAction("Ответить", action, listOf(RemoteInput.Builder("reply").build())), MsgAction("Пометить прочитанным", action, emptyList())),
-            history = listOf("Я в пути", "Окей, аккуратнее"), sensitive = true)
+            // The current text can be a fallback for a textless entry omitted from history.
+            history = listOf("Привет", "Я в пути"), sensitive = true)
         val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
         content {
             Box(Modifier.fillMaxSize().background(Color(0xFF151419)).padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {
@@ -82,12 +84,104 @@ class FeedbackRegressionTest {
                 assertFalse("Read action must have a legible label", layouts.single().isLineEllipsized(0))
             }
         screenshot("notification")
+        compose.onNodeWithText("Я в пути").assertIsDisplayed()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText("Я в пути").assertDoesNotExist()
+        compose.onNodeWithText("Окей, аккуратнее").assertIsDisplayed()
         compose.onNodeWithText("Ответить").performClick()
         compose.runOnIdle { assertEquals(notice.id, IslandBus.reply.value?.noticeId) }
         compose.runOnIdle { IslandBus.locked.value = true }
         compose.onNodeWithText("Содержимое скрыто").assertIsDisplayed()
         compose.onNodeWithText("Окей, аккуратнее").assertDoesNotExist()
         compose.onNodeWithText("Пометить прочитанным").assertDoesNotExist()
+    }
+
+    @Test fun notificationArrowMovesTheLatestMessageContinuouslyAndCanReverse() {
+        val message = AppMessage("grouped", "example.chat", "Telegram", "Второе сообщение", null, null, null,
+            history = listOf("Первое сообщение", "Второе сообщение"))
+        val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        val settings = mutableStateOf(SettingsRepo.current.copy(expandStyle = ExpandStyle.SMOOTH, reduceEffects = false))
+        compose.runOnUiThread { IslandBus.notice.value = notice }
+        content {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                MessageCard(notice, message, settings.value, 338.dp)
+            }
+        }
+        val arrow = compose.onNodeWithText("2")
+        val first = compose.onNodeWithText("Первое сообщение")
+        val latest = compose.onNodeWithText("Второе сообщение")
+        fun top() = latest.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        first.assertDoesNotExist()
+        val closed = top()
+        compose.mainClock.autoAdvance = false
+        try {
+            arrow.performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(90)
+            val opening = top()
+            assertTrue("The latest message should move while the history unfolds", opening > closed + 1f)
+            compose.runOnIdle { assertTrue(IslandBus.noticeHold.value) }
+
+            // Reverse while still moving, then verify a complete reopen from the collapsed height.
+            arrow.performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(65)
+            assertTrue("Reversal should continue from a partially open height", top() > closed + 1f)
+            compose.runOnIdle { assertFalse(IslandBus.noticeHold.value) }
+            compose.mainClock.advanceTimeBy(400)
+            first.assertDoesNotExist()
+            assertEquals(closed, top(), 1f)
+
+            arrow.performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(400)
+            first.assertIsDisplayed()
+            assertTrue("The first transition sample should precede full expansion", top() > opening + 1f)
+
+            compose.runOnIdle { settings.value = settings.value.copy(expandStyle = ExpandStyle.INSTANT) }
+            compose.mainClock.advanceTimeByFrame()
+            arrow.performTouchInput { click() }
+            repeat(2) { compose.mainClock.advanceTimeByFrame() }
+            first.assertDoesNotExist()
+            assertEquals(closed, top(), 1f)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun expandedHistoryAndNotificationActionsAreReachableInAShortCard() {
+        val context = compose.activity
+        val action = PendingIntent.getBroadcast(context, 94, Intent("bounded-history").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)
+        val latest = "Один\nДва\nТри\nЧетыре\nПять\nШесть"
+        val message = AppMessage("bounded-history", "example.chat", "Telegram", latest, null, null, null,
+            history = listOf("Предыдущее\nсообщение", latest),
+            actions = listOf(MsgAction("Ответить в переписке", action, listOf(RemoteInput.Builder("reply").build())),
+                MsgAction("Пометить все сообщения прочитанными", action)))
+        val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        val settings = SettingsRepo.current.copy(contentScale = 130, msgLines = 8, expandedMaxHeight = 180,
+            messageIconPosition = MessageIconPosition.CENTER)
+        content { MessageCard(notice, message, settings, 338.dp) }
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText(latest).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Пометить все сообщения прочитанными").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Ответить в переписке").performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(notice.id, IslandBus.reply.value?.noticeId) }
+    }
+
+    @Test fun upwardSwipeFromCollapsedConversationStillDismisses() {
+        val message = AppMessage("swipe-history", "example.chat", "Telegram", "Последнее сообщение", null, null, null,
+            history = listOf("Первое сообщение", "Последнее сообщение"))
+        val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        compose.runOnUiThread {
+            SettingsRepo.update { copy(messageStyle = MessageStyle.CARD, expandStyle = ExpandStyle.INSTANT, hideWhenSourceOpen = false) }
+            IslandBus.expanded.value = false
+            IslandBus.messageDetail.value = false
+            IslandBus.notice.value = notice
+        }
+        content { Box(Modifier.fillMaxSize().padding(top = 100.dp)) { IslandOverlay() } }
+        val latest = compose.onNodeWithText("Последнее сообщение")
+        val distance = with(compose.density) { 100.dp.toPx() }
+        latest.assertIsDisplayed().performTouchInput {
+            swipe(start = center, end = center - Offset(0f, distance), durationMillis = 240)
+        }
+        compose.runOnIdle { assertNull(IslandBus.notice.value) }
     }
 
     @Test fun playerTimestampsFitNarrowCardsAndLargeSystemText() {

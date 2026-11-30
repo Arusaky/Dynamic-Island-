@@ -11,13 +11,18 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -63,6 +68,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +90,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -109,11 +116,11 @@ import com.akira.island.core.NoticeStyle
 import com.akira.island.core.Tints
 import com.akira.island.core.formatDuration
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.ExpandStyle
 import com.akira.island.data.MessageStyle
 import com.akira.island.data.MessageIconMode
 import com.akira.island.data.MessageIconPosition
 import com.akira.island.data.retainedNotificationCount
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.text.format.DateFormat
 import java.util.Date
@@ -607,15 +614,26 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
     val iconMessage = if (hidden || s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m
     val replyAction = reply?.takeIf { it.noticeId == n.id && !locked }?.action
     val accent = rememberAccent(s, m.accent)
-    var open by remember(n.id) { mutableStateOf(false) }
+    var historyOpen by remember(n.id, detail) { mutableStateOf(detail) }
+    val hasHistory = m.history.size > 1
+    val showHistory = hasHistory && historyOpen && !hidden
+    val earlier = remember(m.history, m.text) {
+        if (m.text.isEmpty() || m.history.lastOrNull() == m.text) m.history.dropLast(1) else m.history
+    }
+    val historyDuration = if (s.expandStyle == ExpandStyle.INSTANT) 0 else (animDurationMs(s) * 2 / 3).coerceIn(140, 340)
     val dim = Color.White.copy(alpha = 0.55f)
-    val scrollState = rememberScrollState()
-    val dismissible = !locked && NotifListener.canDismiss(m.key)
+    val scrollState = remember(n.id) { ScrollState(0) }
+    val dismissible = detail && !locked && !preview && NotifListener.canDismiss(m.key)
 
     // Пока отвечают или листают переписку, плашка не уходит по таймеру
-    DisposableEffect(open, replyAction != null, detail) {
-        if (!preview) IslandBus.noticeHold.value = open || replyAction != null || detail
-        onDispose { if (!preview) IslandBus.noticeHold.value = false }
+    val hold = showHistory || replyAction != null || detail
+    SideEffect {
+        if (!preview && IslandBus.notice.value?.id == n.id) IslandBus.noticeHold.value = hold
+    }
+    DisposableEffect(n.id, preview) {
+        onDispose {
+            if (!preview && IslandBus.notice.value?.id == n.id) IslandBus.noticeHold.value = false
+        }
     }
     // Плашка ушла — ввод закрывается, окну возвращается «неактивный» режим
     DisposableEffect(n.id) {
@@ -632,10 +650,11 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                     NotifListener.dismiss(m.key)
                 },
             )
-            .animateContentSize(islandSpec(s))
+            // Grouped messages take their height from the history transition itself.
+            .then(if (hasHistory) Modifier else Modifier.animateContentSize(islandSpec(s)))
             .width(messageWidth(s))
             .heightIn(max = s.expandedMaxHeight.dp)
-            .then(if (detail) Modifier.verticalScroll(scrollState) else Modifier)
+            .then(if (detail || hasHistory) Modifier.verticalScroll(scrollState, enabled = detail || scrollState.maxValue > 0) else Modifier)
             .padding(bottom = 12.dp),
     ) {
         // Шапка на уровне камеры: слева приложение, справа время — как боковые части острова iPhone
@@ -689,28 +708,25 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                                 if (hidden) m.appName else n.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold.island, maxLines = if (detail) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             )
-                            if (m.history.size > 1 && !hidden) {
+                            if (hasHistory && !hidden) {
                                 Spacer(Modifier.width(8.dp))
-                                CountPill(m.history.size, open, accent) {
+                                CountPill(m.history.size, historyOpen, accent, historyDuration) {
                                     haptic()
-                                    open = !open
+                                    historyOpen = !historyOpen
+                                    if (!preview && IslandBus.notice.value?.id == n.id) {
+                                        IslandBus.noticeHold.value = historyOpen || replyAction != null || detail
+                                    }
                                 }
                             }
                         }
                         if (hidden) {
                             Text(tr("Содержимое скрыто", "Content hidden"), color = dim, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1)
-                        } else if ((open || detail) && m.history.size > 1) {
-                            m.history.forEachIndexed { i, line ->
-                                Text(
-                                    line, color = Color.White.copy(alpha = if (i == m.history.lastIndex) 0.9f else 0.6f),
-                                    fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (detail) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(bottom = 2.dp),
-                                )
-                            }
-                        } else if (m.text.isNotEmpty()) {
-                            Text(
-                                m.text, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 8),
-                                overflow = TextOverflow.Ellipsis,
+                        } else {
+                            if (hasHistory) MessageHistory(earlier, showHistory, detail, historyDuration)
+                            val latest = m.text.ifEmpty { if (hasHistory) m.history.last() else "" }
+                            if (latest.isNotEmpty()) Text(
+                                latest, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 19.sp,
+                                maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 8), overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -768,6 +784,23 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun MessageHistory(lines: List<String>, visible: Boolean, detail: Boolean, durationMs: Int) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = if (durationMs == 0) EnterTransition.None else
+            expandVertically(tween(durationMs, easing = FastOutSlowInEasing), expandFrom = Alignment.Top) + fadeIn(tween(durationMs * 2 / 3)),
+        exit = if (durationMs == 0) ExitTransition.None else
+            shrinkVertically(tween(durationMs, easing = FastOutSlowInEasing), shrinkTowards = Alignment.Top) + fadeOut(tween(durationMs * 2 / 3)),
+        label = "message history",
+    ) {
+        Column {
+            for (line in lines) Text(line, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, lineHeight = 19.sp,
+                maxLines = if (detail) Int.MAX_VALUE else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp))
         }
     }
 }
@@ -907,11 +940,14 @@ private fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color) {
 
 /** Счётчик непрочитанных со стрелкой: нажатие раскрывает всю переписку. */
 @Composable
-private fun CountPill(count: Int, open: Boolean, accent: Color, onClick: () -> Unit) {
+private fun CountPill(count: Int, open: Boolean, accent: Color, durationMs: Int, onClick: () -> Unit) {
     val ink = onAccent(accent)
-    val rotation by animateFloatAsState(if (open) 180f else 0f, spring(dampingRatio = 0.6f, stiffness = 400f), label = "chevron")
+    val rotation by animateFloatAsState(if (open) 180f else 0f,
+        if (durationMs == 0) snap() else tween(durationMs, easing = FastOutSlowInEasing), label = "chevron")
+    val label = if (open) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand")
     Row(
-        Modifier.height(24.dp).clip(CircleShape).background(accent).clickable(onClick = onClick).padding(start = 9.dp, end = 5.dp),
+        Modifier.height(24.dp).clip(CircleShape).background(accent)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(start = 9.dp, end = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("$count", color = ink, fontSize = 13.sp, style = Digits, maxLines = 1, customizable = false)

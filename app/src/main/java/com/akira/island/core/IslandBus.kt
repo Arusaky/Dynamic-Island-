@@ -128,9 +128,13 @@ object IslandBus {
                     combine(notice, posted) { cur, p -> cur?.id != n.id || p != seen }.first { it }
                 }
                 // Пока отвечают или листают переписку, карточка остаётся; потом ещё чуть-чуть
-                if (notice.value?.id == n.id && noticeHold.value) {
+                while (notice.value?.id == n.id && noticeHold.value) {
                     combine(notice, noticeHold) { current, holding -> current?.id != n.id || !holding }.first { it }
-                    if (notice.value?.id == n.id) withTimeoutOrNull(1500) { notice.first { it?.id != n.id } }
+                    if (notice.value?.id != n.id) break
+                    val changed = withTimeoutOrNull(1500) {
+                        combine(notice, noticeHold) { current, holding -> current?.id != n.id || holding }.first { it }
+                    }
+                    if (changed == null) break
                 }
                 if (notice.value?.id == n.id) notice.value = null
                 // Короткая пауза между плашками, чтобы они не слипались, — но без заметного ожидания

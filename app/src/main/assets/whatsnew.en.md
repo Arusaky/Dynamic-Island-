@@ -18,6 +18,7 @@
 
 ## 🐞 Fixed
 
+- 🔔 The arrow beside the message count smoothly opens and closes grouped messages.
 - 🎙️ Google Recorder shows in the island while its app is open. Pause and Save identify a capture even when the notification shows a file name. The camera recording card has been removed.
 - 🎵 The player processes covers in the background and keeps the current cover during rapid track changes.
 - ⚡ Fewer system window queries and no card or history expiry checks while the display is off.

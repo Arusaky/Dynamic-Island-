@@ -94,24 +94,28 @@ class MediaMessageDiagnosticsTest {
         assertTrue(IslandBus.media.value!!.canSeek)
         main { Controls.seekTo(42_000) }
         await("Seek updates the source and published position") { "seek:42000" in first.commands && IslandBus.media.value?.positionMs == 42_000L }
-        val like = IslandBus.media.value!!.like
+        val track = IslandBus.media.value!!
+        val like = track.like
         assertNotNull("Existing custom-action route must remain available", like)
-        main { Controls.playerAction(like!!.action) }
+        main { Controls.playerAction(instrumentation.targetContext, like!!, track) }
         await("Custom action is delivered without an invented success state") { "custom:diagnostic.like" in first.commands }
         assertEquals(42_000L, IslandBus.media.value!!.positionMs)
     }
 
     @Test fun anOldPausedSessionNotificationDoesNotStealCommandsFromThePlayingSession() = withPlayers { monitor, first, second ->
+        val oldTrack = IslandBus.media.value!!
         main { first.state(PlaybackState.STATE_PAUSED); second.configure("Diagnostic two") }
         publish(monitor, second, 702)
         await("New playing session is selected") { IslandBus.media.value?.title == "Diagnostic two" }
         publish(monitor, first, 701)
         main {
             assertEquals(second.session.sessionToken, Controls.mediaController?.sessionToken)
+            Controls.playerAction(instrumentation.targetContext, oldTrack.like!!, oldTrack)
             Controls.seekTo(9_000)
         }
         await("Seek is delivered only to selected session") { "seek:9000" in second.commands }
         assertFalse("Old notification must not redirect the command", "seek:9000" in first.commands)
+        assertFalse("A button for the old track must not rate the new track", "custom:diagnostic.like" in second.commands)
     }
 
     private fun message(key: String, text: String) = Notice("Diagnostic conversation", icon = Icons.Rounded.ChatBubble,
@@ -155,6 +159,22 @@ class MediaMessageDiagnosticsTest {
         main { IslandBus.noticeHold.value = false }
         await("Queued update follows after reading") { IslandBus.notice.value?.id == next.id }
         assertEquals("Second message", IslandBus.notice.value?.message?.text)
+    }
+
+    @Test fun reopeningTheConversationRestartsItsDismissalGracePeriod() = withQueue { prefix, _ ->
+        val first = message("$prefix:chat", "Reading")
+        val next = message("$prefix:pending", "Waiting")
+        main { IslandBus.post(first) }
+        await("First message appears") { IslandBus.notice.value?.id == first.id }
+        main { IslandBus.noticeHold.value = true; IslandBus.post(next) }
+        SystemClock.sleep(1_300)
+        main { IslandBus.noticeHold.value = false }
+        SystemClock.sleep(250)
+        main { IslandBus.noticeHold.value = true }
+        SystemClock.sleep(1_650)
+        assertEquals("The reopened conversation should remain visible", first.id, IslandBus.notice.value?.id)
+        main { IslandBus.noticeHold.value = false }
+        await("Queued notification appears after final collapse") { IslandBus.notice.value?.id == next.id }
     }
 
     @Test fun dismissingAPendingMessagePreventsItsReappearance() = withQueue { prefix, ids ->
