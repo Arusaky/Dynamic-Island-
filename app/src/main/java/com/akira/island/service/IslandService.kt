@@ -52,6 +52,8 @@ import com.akira.island.data.LockScreenMode
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.shouldUpdateDeadlines
 import com.akira.island.island.Egg
+import com.akira.island.island.CAMERA_SWING_GAP_DP
+import com.akira.island.island.cameraSwing
 import com.akira.island.island.ISLAND_PAD_DP
 import com.akira.island.island.IslandOverlay
 import com.akira.island.island.IslandTheme
@@ -381,6 +383,7 @@ class IslandService : AccessibilityService() {
                                 onBodyBounds = { r -> val q = r.snapped(); if (q != body) { body = q; onBoundsChanged() } },
                                 onBubbleBounds = { r -> val q = r.snapped(); if (q != bubble) { bubble = q; onBoundsChanged() } },
                                 onIdleNetworkVisible = { NetworkRates.idleVisible.value = it },
+                                rotation = rotation,
                                 onBackdropSampler = { sampler ->
                                     backdropSampler = sampler
                                     if (sampler == null) { backdropGeometry = null; scheduleBackdrop() }
@@ -718,7 +721,7 @@ class IslandService : AccessibilityService() {
     private fun windowBandDp(s: IslandSettings): Int = maxOf(
         (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
         s.expandedMaxHeight.coerceIn(180, 480) + 2 * ISLAND_PAD_DP,
-    )
+    ) + if (s.cameraSwing) kotlin.math.ceil(s.heightDp).toInt() + CAMERA_SWING_GAP_DP else 0
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()

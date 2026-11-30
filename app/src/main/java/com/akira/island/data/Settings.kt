@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,7 +31,8 @@ enum class FxRate(val fps: Int, private val ru: String, private val en: String) 
 enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
     SPRING("Пружина", "Spring"),
-    SMOOTH("Плавно", "Smooth"),
+    @SerialName("SMOOTH")
+    SWING("С поворотом", "With rotation"),
     HYPEROS("Быстрое раскрытие (HyperOS)", "Quick expansion (HyperOS)"),
     INSTANT("Без анимации", "No animation"),
     ;

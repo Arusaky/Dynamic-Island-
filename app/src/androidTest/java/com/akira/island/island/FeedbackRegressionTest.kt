@@ -14,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -36,6 +37,7 @@ import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class FeedbackRegressionTest {
@@ -101,7 +103,7 @@ class FeedbackRegressionTest {
         val message = AppMessage("grouped", "example.chat", "Telegram", "Второе сообщение", null, null, null,
             history = listOf("Первое сообщение", "Второе сообщение"))
         val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
-        val settings = mutableStateOf(SettingsRepo.current.copy(expandStyle = ExpandStyle.SMOOTH, reduceEffects = false))
+        val settings = mutableStateOf(SettingsRepo.current.copy(expandStyle = ExpandStyle.SWING, reduceEffects = false))
         compose.runOnUiThread { IslandBus.notice.value = notice }
         content {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -231,6 +233,54 @@ class FeedbackRegressionTest {
         }
         wifi.performClick()
         compose.runOnIdle { assertTrue(SettingsRepo.current.evWifi) }
+    }
+
+    @Test fun cameraSwingSettlesAndReturnsToTheCapsuleInEveryOrientation() {
+        val expanded = mutableStateOf(false)
+        val rotation = mutableIntStateOf(0)
+        val bounds = AtomicReference(Rect.Zero)
+        val settings = SettingsRepo.current.copy(expandStyle = ExpandStyle.SWING, reduceEffects = false, offsetX = 0)
+        val timer = Act.TimerA(TimerState(120_000, android.os.SystemClock.elapsedRealtime() + 60_000, pausedLeft = 60_000))
+        content {
+            Box(Modifier.fillMaxWidth().height(300.dp)) {
+                Rotated(rotation.intValue) {
+                    IslandRow(remember { mutableStateOf(0.dp) }, settings, timer, expanded.value, null,
+                        BatteryInfo(60), false, null, false, { bounds.set(it) }, {}, rotation = rotation.intValue)
+                }
+            }
+        }
+
+        for (side in listOf(0, -90, 90)) {
+            compose.runOnUiThread { rotation.intValue = side }
+            val compact = compose.runOnIdle { bounds.get() }
+            assertTrue("Compact bounds at $side°", compact.width > 0f && compact.height > 0f)
+            assertEquals(side == 0, compact.width > compact.height)
+            compose.mainClock.autoAdvance = false
+            try {
+                compose.runOnUiThread { expanded.value = true }
+                compose.mainClock.advanceTimeBy(160)
+                val travelling = compose.runOnIdle { bounds.get() }
+                assertNotEquals("The card moves before reaching its destination", compact.center, travelling.center)
+                compose.mainClock.advanceTimeBy(420)
+                val card = compose.runOnIdle { bounds.get() }
+                assertTrue("Expanded controls are upright at $side°", card.width > card.height)
+                when (side) {
+                    -90 -> assertTrue(card.left > compact.left && card.top < compact.top)
+                    90 -> assertTrue(card.right < compact.right && card.top < compact.top)
+                    else -> assertTrue(card.top > compact.top)
+                }
+
+                compose.runOnUiThread { expanded.value = false }
+                compose.mainClock.advanceTimeBy(500)
+                val returned = compose.runOnIdle { bounds.get() }
+                assertEquals(compact.left, returned.left, 1f)
+                assertEquals(compact.top, returned.top, 1f)
+                assertEquals(compact.width, returned.width, 1f)
+                assertEquals(compact.height, returned.height, 1f)
+            } finally {
+                compose.mainClock.autoAdvance = true
+            }
+        }
     }
 
     @Test fun idleTimerPickerDoesNotSqueezeItsCounter() {

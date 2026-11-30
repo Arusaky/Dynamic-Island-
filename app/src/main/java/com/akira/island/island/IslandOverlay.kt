@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.EnterExitState
@@ -48,6 +49,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -129,6 +132,7 @@ import com.akira.island.service.PayMonitor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /** Пример активности для подбора ширины: стрелка направо и «300 м». */
@@ -179,6 +183,7 @@ fun IslandOverlay(
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
+    rotation: Int = 0,
 ) {
     val saved by SettingsRepo.state.collectAsState()
     val powerSave by IslandBus.powerSave.collectAsState()
@@ -471,7 +476,7 @@ fun IslandOverlay(
             CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient }) {
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
                 IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
-                    onBody, onBubble, onBackdropShape, onBackdropSampler)
+                    onBody, onBubble, onBackdropShape, onBackdropSampler, rotation)
             }
         }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
@@ -523,33 +528,75 @@ internal fun IslandRow(
     onBubbleBounds: (Rect) -> Unit,
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
+    rotation: Int = 0,
+    fixedViewport: Boolean = false,
 ) {
     val compactWidth = remember { mutableIntStateOf(0) }
-    val preview = LocalIslandPreview.current
+    val wrapPreview = LocalIslandPreview.current && !fixedViewport
     val left = s.bubbleSide == BubbleSide.LEFT
     val reportCompactWidth: (Int) -> Unit = remember { { compactWidth.intValue = it } }
+    val swing = if (s.cameraSwing && !calibrating) animateFloatAsState(
+        if (showExpanded) 1f else 0f,
+        tween(cameraSwingDurationMs(s), easing = LinearEasing),
+        label = "camera swing",
+    ) else null
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
             BubbleSlot(bubbleVisible, bubbleAct, s, onBubbleBounds, left)
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
-                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth)
+                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, swing = swing, sideSwing = rotation != 0)
+            if (swing != null) {
+                Box(Modifier.size(s.widthDp.dp, s.heightDp.dp)
+                    .graphicsLayer { alpha = if (showExpanded || swing.value > 0f) 1f else 0f }
+                    .clip(islandShape(s.heightDp.dp / 2, s)).background(islandFill(s)))
+            }
         },
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
-        val maxBodyWidth = if (preview || !constraints.hasBoundedWidth) Constraints.Infinity
+        val gap = CAMERA_SWING_GAP_DP.dp.roundToPx()
+        val depth = s.heightDp.dp.roundToPx()
+        val phase = swing?.value ?: 0f
+        val sidePanel = swing != null && rotation != 0 && (showExpanded || phase > 0f) && constraints.hasBoundedWidth
+        val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
             else (constraints.maxWidth - 2 * pad).coerceAtLeast(0)
-        val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
+        val loose = if (sidePanel) Constraints(
+            maxWidth = minOf(maxBodyWidth, (constraints.maxHeight - depth - gap).coerceAtLeast(0)),
+            maxHeight = minOf(constraints.maxHeight, (constraints.maxWidth - 2 * gap).coerceAtLeast(0)),
+        ) else Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
         val body = children[1].measure(loose)
-        val bubble = children[0].measure(loose)
-        val width = if (constraints.hasBoundedWidth && !preview) constraints.maxWidth
+        val bubble = children[0].measure(Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight))
+        val anchor = children.getOrNull(2)?.measure(Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight))
+        val width = if (constraints.hasBoundedWidth && !wrapPreview) constraints.maxWidth
             else (body.width + 2 * (bubble.width + pad)).coerceIn(constraints.minWidth, constraints.maxWidth)
-        layout(width, maxOf(body.height, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
-            // Anchor the bubble to the compact capsule so the expanding card covers it in place.
-            val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
-                slot.value.roundToPx(), pad, s.offsetXDp.dp.roundToPx(), left)
+        // Anchor the bubble to the compact capsule so opening a card does not drag the bubble sideways.
+        val offset = s.offsetXDp.dp.roundToPx()
+        val swingPlacement = swing?.let { islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
+            slot.value.roundToPx(), pad, offset, left) }
+        val pose = swingPlacement?.let {
+            cameraSwingPose(phase, rotation, IntSize(width, constraints.maxHeight), IntSize(body.width, body.height),
+                it.bodyX, depth.toFloat(), gap.toFloat())
+        }
+        val height = maxOf(body.height, bubble.height, anchor?.height ?: 0, kotlin.math.ceil(pose?.bottom ?: 0f).toInt())
+        layout(width, height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            val placement = swingPlacement ?: islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
+                slot.value.roundToPx(), pad, offset, left)
+            if (anchor != null) {
+                val atCamera = islandPlacement(width, anchor.width, anchor.width, 0, 0, pad, offset, left)
+                anchor.place(atCamera.bodyX, 0)
+            }
             bubble.place(placement.bubbleX, 0)
-            body.place(placement.bodyX, 0)
+            if (pose == null || phase == 0f) body.place(placement.bodyX, 0) else {
+                val x = pose.offset.x.roundToInt()
+                val y = pose.offset.y.roundToInt()
+                body.placeWithLayer(placement.bodyX + x, y) {
+                    rotationZ = pose.angle
+                    scaleX = pose.scale
+                    scaleY = pose.scale
+                    translationX = pose.offset.x - x
+                    translationY = pose.offset.y - y
+                }
+            }
         }
     }
 }
@@ -614,6 +661,8 @@ internal fun IslandBody(
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onCompactWidth: ((Int) -> Unit)? = null,
+    swing: State<Float>? = null,
+    sideSwing: Boolean = false,
 ) {
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
@@ -733,17 +782,18 @@ internal fun IslandBody(
             val x = c.localToWindow(Offset(c.size.width.toFloat(), 0f))
             val y = c.localToWindow(Offset(0f, c.size.height.toFloat()))
             val scale = maxOf((x-origin).getDistance()/c.size.width, (y-origin).getDistance()/c.size.height)
+            val phase = swing?.value ?: 0f
             val geometry = BackdropGeometry(c.boundsInWindow(),
                 with(backdropDensity) { corner.value.coerceAtLeast(0.dp).toPx() }*scale,
                 with(backdropDensity) { (if (s.notch) s.notchTopRadius.coerceAtLeast(0).dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
-                !calibrating && !egg && scale.isFinite(), large)
+                !calibrating && !egg && scale.isFinite() && (phase <= 0f || phase >= 1f), large)
             if (reportedBackdrop[0] != geometry) {
                 reportedBackdrop[0] = geometry
                 onBackdropShape(geometry)
             }
         }
     }
-    DisposableEffect(onBackdropSampler, s.liquidGlass, s.notch, s.notchTopRadius, large, calibrating, egg, preview, backdropDensity) {
+    DisposableEffect(onBackdropSampler, s.liquidGlass, s.notch, s.notchTopRadius, large, calibrating, egg, preview, backdropDensity, swing) {
         onBackdropSampler?.invoke { reportBackdrop() }
         onDispose { onBackdropSampler?.invoke(null) }
     }
@@ -890,6 +940,10 @@ internal fun IslandBody(
                 val change = when {
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
+                    swing != null && initialState.expanded != targetState.expanded -> {
+                        val duration = cameraSwingDurationMs(s)
+                        fadeIn(tween(duration / 2, delayMillis = duration / 5)) togetherWith fadeOut(tween(duration / 3))
+                    }
                     s.notch || s.expandStyle == ExpandStyle.HYPEROS -> fadeIn(tween(165)) togetherWith fadeOut(tween(110))
                     s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
@@ -902,12 +956,18 @@ internal fun IslandBody(
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
+                swing != null && frames.currentState.expanded != frames.targetState.expanded -> Modifier
                 s.notch || s.expandStyle == ExpandStyle.INSTANT || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
                 s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
             Box(reportWidth.then(contentMotion)) {
-                if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth)
+                if (frame.expanded && swing != null && sideSwing) {
+                    val scroll = rememberScrollState()
+                    Box(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
+                        ExpandedContent(act, s, lyrics, battery, expandedWidth, detached = true)
+                    }
+                } else if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth, detached = swing != null)
                 else CompactContent(act, s, expandedWidth)
             }
         }

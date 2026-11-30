@@ -57,6 +57,8 @@ import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
@@ -102,7 +104,7 @@ fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
     val damping = if (s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
-        ExpandStyle.SMOOTH -> tween(animDurationMs(s), easing = FastOutSlowInEasing)
+        ExpandStyle.SWING -> tween(if (s.reduceEffects) animDurationMs(s) else cameraSwingDurationMs(s), easing = FastOutSlowInEasing)
         ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
         ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
         ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
@@ -112,7 +114,7 @@ fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
 /** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
 fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
     ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SMOOTH, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
+    ExpandStyle.SWING, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
     else -> spring(stiffness = animStiffness(s) * 6f)
 }
 
@@ -249,26 +251,24 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
     val moving = playing && animate
     val time = rememberFxClock(moving)
     val tint = remember(color) { equalizerTint(color) }
-    val highlight = remember(tint) { lerp(tint, Color.White, 0.32f) }
-    val brush = remember(tint, highlight) { androidx.compose.ui.graphics.Brush.verticalGradient(listOf(highlight, tint)) }
+    val stablePlayer = media != null && timing == null
+    val brush = remember(tint, stablePlayer) {
+        if (stablePlayer) SolidColor(tint) else Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.32f), tint))
+    }
     Canvas(modifier) {
         // Промежуток в 1,6 раза шире полоски
         val w = size.width / (bars + (bars - 1) * 1.6f)
         val frame = if (moving) time.value else 0L
-        val position = if (moving && media?.hasPlaybackPosition == true) media.positionAt(SystemClock.elapsedRealtime()) else frame
-        val pulse = timing?.pulseAt(position)
+        val pulse = if (moving && timing != null && media?.hasPlaybackPosition == true)
+            timing.pulseAt(media.positionAt(SystemClock.elapsedRealtime())) else null
         for (i in 0 until bars) {
             val h = when {
-                moving && media != null -> {
-                    val motion = playerBar(position, media.key.hashCode(), i)
+                moving -> {
+                    val motion = stableEqualizerBar(frame, i)
                     if (pulse == null) motion else {
                         val weight = 0.58f - 0.065f * kotlin.math.abs(i - (bars - 1) / 2f)
                         0.18f + 0.21f * motion + weight * pulse
                     }
-                }
-                moving -> {
-                    0.25f + 0.75f * (0.6f * pingPong(frame, 420 + (i * 173) % 380) +
-                        0.4f * pingPong(frame + i * 211L, 700 + (i * 97) % 400))
                 }
                 playing -> 0.3f + 0.45f * ((i * 37) % 10) / 10f
                 else -> 0.15f
@@ -284,13 +284,10 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
     }
 }
 
-/** Lightweight motion between playback cues and for songs without timing data. */
-internal fun playerBar(position: Long, seed: Int, bar: Int): Float {
-    val phase = (seed ushr (bar * 3)) and 1023
-    val pulse = 1f - pingPong(position + phase + bar * 43L, 130 + ((seed ushr 5) and 127))
-    val phrase = pingPong(position + phase * 7L, 1350 + phase)
-    return 0.16f + 0.84f * (0.67f * pulse * (0.45f + 0.55f * phrase) + 0.33f * phrase)
-}
+/** Free-running bars from the stable player, also used between experimental beat accents. */
+internal fun stableEqualizerBar(time: Long, bar: Int): Float =
+    0.25f + 0.75f * (0.6f * pingPong(time, 420 + (bar * 173) % 380) +
+        0.4f * pingPong(time + bar * 211L, 700 + (bar * 97) % 400))
 
 internal fun equalizerTint(color: Color): Color {
     if (color.luminance() >= 0.24f) return color

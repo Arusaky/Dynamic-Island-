@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -23,7 +24,7 @@ enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER, CHARGING }
 /** The actual island renderer and animations, with isolated sample data and disabled phone actions. */
 @Composable
 fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, event: Notice? = null, notificationStyle: Boolean = false, twoActivities: Boolean = false,
-    light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null) {
+    light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null, fixedViewport: Boolean = false) {
     val sampleMedia = remember { MediaInfo("preview", "", "Night Drive", "Alex · Demo", null, null, Tints.Lavender,
         180_000, 72_000, SystemClock.elapsedRealtime(), 1f, true, true,
         artworkSecondaryAccent = Color(0xFFF18A9B)) }
@@ -43,6 +44,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
     }
     val settings = if (scene == PreviewScene.MESSAGE && !notificationStyle)
         s.copy(messageStyle = if (card) MessageStyle.CARD else MessageStyle.PILL) else s
+    val canExpand = event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING
     val previewLabel = tr("Живой пример — действия телефона отключены", "Live preview — phone actions are disabled")
     val lightCallback by rememberUpdatedState(onLight)
     Box(Modifier.clearAndSetSemantics {
@@ -62,7 +64,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 }
             } finally { lightCallback?.invoke(GlassTilt.Zero) }
         }
-    }) {
+    }, contentAlignment = if (settings.cameraSwing && canExpand) Alignment.TopCenter else Alignment.TopStart) {
         CompositionLocalProvider(LocalIslandPreview provides true, LocalGlassTilt provides light) {
             IslandTheme {
                 val pair = twoActivities && !card && (scene == PreviewScene.MUSIC || scene == PreviewScene.TIMER)
@@ -70,7 +72,10 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 if (pair) {
                     IslandRow(slot, settings, if (settings.preferMusic) Act.MediaA(media) else Act.TimerA(timer), false, null,
                         BatteryInfo(72), settings.bubble, if (settings.preferMusic) Act.TimerA(timer) else Act.MediaA(media), false, {}, {})
-                } else IslandBody(act, card && event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING, settings, null, BatteryInfo(72, false), false, {})
+                } else if (settings.cameraSwing && canExpand) {
+                    IslandRow(slot, settings, act, card, null, BatteryInfo(72), false, null, false, {}, {},
+                        fixedViewport = fixedViewport)
+                } else IslandBody(act, card && canExpand, settings, null, BatteryInfo(72, false), false, {})
             }
         }
     }

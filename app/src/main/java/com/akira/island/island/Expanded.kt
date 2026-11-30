@@ -145,12 +145,12 @@ import java.util.Date
 private val Dim = Color.White.copy(alpha = 0.55f)
 
 @Composable
-fun ExpandedContent(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo, width: Dp) {
-    IslandTextTheme(s) { ExpandedContentBody(act, s, lyrics, battery, width) }
+fun ExpandedContent(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo, width: Dp, detached: Boolean = false) {
+    IslandTextTheme(s) { ExpandedContentBody(act, s, lyrics, battery, width, detached) }
 }
 
 @Composable
-private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo, width: Dp) {
+private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo, width: Dp, detached: Boolean) {
     // Фонарик, как в iOS 18, — не широкая плашка, а высокая карточка с лучом
     if (act is Act.TorchA) {
         TorchCard(act.t, s)
@@ -159,7 +159,7 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
     // Сверху — полоса камеры: содержимое начинается ниже выреза, чтобы он ничего не закрывал.
     // Само содержимое — крупнее или мельче по «Размеру содержимого»
     Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)
-        .padding(start = 22.dp, end = 22.dp, top = cameraInset(s), bottom = 20.dp)) {
+        .padding(start = 22.dp, end = 22.dp, top = if (detached) 16.dp else cameraInset(s), bottom = 20.dp)) {
         Scaled(s.contentScale) {
             when (act) {
                 is Act.HotspotA -> HotspotDetails(act.status)

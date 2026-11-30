@@ -40,11 +40,7 @@ internal fun PlayerIndicator(
     val beats = if (followTrack && s.trackRhythmEqualizer) {
         TrackRhythm.beats.collectAsState().value?.takeIf { it.trackKey == media.key }
     } else null
-    val lyrics = if (followTrack && beats == null && s.lyricsEnabled) IslandBus.lyrics.collectAsState().value else null
-    val timing = remember(beats, lyrics, media.key, media.durationMs) {
-        beats?.let { EqualizerTiming.fromBeats(it.positionsMs) }
-            ?: EqualizerTiming.fromLyrics(lyrics, media.key, media.durationMs)
-    }
+    val timing = remember(beats) { beats?.let { EqualizerTiming(it.positionsMs) } }
     Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         when {
             egg && !media.loading -> SoulHeart(Modifier.fillMaxHeight().aspectRatio(1f))

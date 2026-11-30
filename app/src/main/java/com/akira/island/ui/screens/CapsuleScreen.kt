@@ -267,7 +267,9 @@ fun EffectsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Rounded.GraphicEq, tr("Ритм трека из каталога", "Track rhythm from catalog"),
                 tr("MusicBrainz ищет запись по названию, исполнителю, альбому и длительности. AcousticBrainz даёт метки ударов для найденных записей из своего каталога.",
                     "MusicBrainz matches the title, artist, album, and duration. AcousticBrainz provides beat timings for recordings in its catalog."),
-                s.trackRhythmEqualizer, color = Tile.Teal) { enabled -> SettingsRepo.update { copy(trackRhythmEqualizer = enabled) } }
+                s.trackRhythmEqualizer, color = Tile.Teal, badge = tr("Экспериментально", "Experimental")) { enabled ->
+                SettingsRepo.update { copy(trackRhythmEqualizer = enabled) }
+            }
             // Раскрытие и смена содержимого всегда идут с частотой экрана — это только для того, что движется постоянно
             GroupItem(Pos.Middle, Icons.Rounded.Speed, tr("Частота эквалайзера", "Equalizer frame rate"),
                 trf(
