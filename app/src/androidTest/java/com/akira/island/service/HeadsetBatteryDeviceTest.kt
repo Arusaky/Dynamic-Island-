@@ -27,7 +27,7 @@ class HeadsetBatteryDeviceTest {
         val events=SystemEvents(context)
         val tracker=SystemEvents::class.java.getDeclaredField("headsetBattery").apply{isAccessible=true}.get(events) as HeadsetBatteryTracker
         try {
-            main { SettingsRepo.update { copy(autoUpdateCheck=false,noticeDelayMs=0,noticeDurationMs=1500,evWifiOn=false,evWifiOff=false) }; events.start() }
+            main { SettingsRepo.update { copy(autoUpdateCheck=false,noticeDelayMs=0,noticeDurationMs=1500,evWifi=false) }; events.start() }
             block(events,tracker)
         } finally { main { events.stop();IslandBus.notice.value=previous;IslandBus.noticeHold.value=false;SettingsRepo.update { saved } } }
     }

@@ -71,7 +71,7 @@ class SystemEvents(private val context: Context) {
     private var connectionJob: kotlinx.coroutines.Job? = null
     private val s get() = SettingsRepo.current
     private val chargeCue = Runnable {
-        if (active && s.evChargeStart && IslandBus.screenOn.value && !IslandBus.expanded.value) {
+        if (active && s.evCharging && IslandBus.screenOn.value && !IslandBus.expanded.value) {
             IslandBus.showChargingPulse(IslandBus.battery.value)
         }
     }
@@ -107,14 +107,14 @@ class SystemEvents(private val context: Context) {
             main.post {
                 val wasEmpty = wifiNetworks.isEmpty()
                 wifiNetworks += network
-                if (wasEmpty) notice(s.evWifiOn, Notice("Wi-Fi", tr("Подключён", "Connected"), ic(R.drawable.ios_wifi), Tints.Blue))
+                if (wasEmpty) notice(s.evWifi, Notice("Wi-Fi", tr("Подключён", "Connected"), ic(R.drawable.ios_wifi), Tints.Blue))
             }
         }
 
         override fun onLost(network: Network) {
             main.post {
                 if (wifiNetworks.remove(network) && wifiNetworks.isEmpty()) {
-                    notice(s.evWifiOff, Notice("Wi-Fi", tr("Отключён", "Disconnected"), ic(R.drawable.ios_wifi), Tints.Gray))
+                    notice(s.evWifi, Notice("Wi-Fi", tr("Отключён", "Disconnected"), ic(R.drawable.ios_wifi), Tints.Gray))
                 }
             }
         }
@@ -287,7 +287,7 @@ class SystemEvents(private val context: Context) {
             Intent.ACTION_POWER_CONNECTED -> {
                 lastPowerChange = SystemClock.elapsedRealtime()
                 refreshBattery()
-                if (active && s.evChargeStart && !warmingUp && !initialSticky &&
+                if (active && s.evCharging && !warmingUp && !initialSticky &&
                     IslandBus.screenOn.value && !IslandBus.expanded.value) {
                     main.removeCallbacks(chargeCue)
                     main.postDelayed(chargeCue, s.noticeDelayMs.coerceIn(0, 3_000).toLong())
@@ -301,7 +301,7 @@ class SystemEvents(private val context: Context) {
                 refreshBattery()
                 val level = IslandBus.battery.value.level
                 notice(
-                    s.evChargeStop,
+                    s.evCharging,
                     Notice(tr("Отключено", "Unplugged"), if (level >= 0) "$level%" else null, ic(R.drawable.ios_battery_full), Tints.Orange,
                         battery = level.takeIf { it >= 0 }),
                 )
@@ -350,8 +350,8 @@ class SystemEvents(private val context: Context) {
 
             Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
                 val on = intent.getBooleanExtra("state", false)
-                if (on) notice(s.evAirplaneOn, Notice(tr("Режим полёта", "Airplane Mode"), tr("Вкл", "On"), ic(R.drawable.ios_airplane), Tints.Orange))
-                else notice(s.evAirplaneOff, Notice(tr("Режим полёта", "Airplane Mode"), tr("Выкл", "Off"), ic(R.drawable.ios_airplane), Tints.Gray))
+                if (on) notice(s.evAirplane, Notice(tr("Режим полёта", "Airplane Mode"), tr("Вкл", "On"), ic(R.drawable.ios_airplane), Tints.Orange))
+                else notice(s.evAirplane, Notice(tr("Режим полёта", "Airplane Mode"), tr("Выкл", "Off"), ic(R.drawable.ios_airplane), Tints.Gray))
             }
 
             AudioManager.RINGER_MODE_CHANGED_ACTION -> {
@@ -388,11 +388,11 @@ class SystemEvents(private val context: Context) {
                     val n = Notice(name ?: tr("Наушники", "Headphones"), null, ic(R.drawable.ios_headset), Tints.Green,
                         caption = tr("Подключено", "Connected"))
                     val battery = headsetBattery.connect(address, n.id)
-                    notice(s.evHeadsetOn, n.copy(ring = HeadsetBatteryTracker.ring(battery)))
+                    notice(s.evHeadset, n.copy(ring = HeadsetBatteryTracker.ring(battery)))
                 } else {
                     headsetBattery.disconnect(address)
                     updateVisibleHeadsetBattery()
-                    notice(s.evHeadsetOff, Notice(name ?: tr("Наушники", "Headphones"), null, ic(R.drawable.ios_headset), Tints.Gray,
+                    notice(s.evHeadset, Notice(name ?: tr("Наушники", "Headphones"), null, ic(R.drawable.ios_headset), Tints.Gray,
                         caption = tr("Отключено", "Disconnected")))
                 }
             }
@@ -411,13 +411,13 @@ class SystemEvents(private val context: Context) {
 
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                 val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                notice(s.evUsbOn, Notice(dev?.productName ?: tr("USB-устройство", "USB device"), tr("Подключено", "Connected"),
+                notice(s.evUsb, Notice(dev?.productName ?: tr("USB-устройство", "USB device"), tr("Подключено", "Connected"),
                     ic(R.drawable.ios_hardware_chip), Tints.Teal))
             }
 
             UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                 val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                notice(s.evUsbOff, Notice(dev?.productName ?: tr("USB-устройство", "USB device"), tr("Отключено", "Disconnected"),
+                notice(s.evUsb, Notice(dev?.productName ?: tr("USB-устройство", "USB device"), tr("Отключено", "Disconnected"),
                     ic(R.drawable.ios_hardware_chip), Tints.Gray))
             }
 
@@ -430,8 +430,8 @@ class SystemEvents(private val context: Context) {
                 // системы не определён, поэтому смотрим чуть позже, менялась ли зарядка рядом по времени
                 main.postDelayed({
                     if (abs(SystemClock.elapsedRealtime() - lastPowerChange) < 3000) return@postDelayed
-                    if (connected) notice(s.evUsbOn, Notice("USB", tr("Подключено", "Connected"), ic(R.drawable.ios_hardware_chip), Tints.Teal))
-                    else notice(s.evUsbOff, Notice("USB", tr("Отключено", "Disconnected"), ic(R.drawable.ios_hardware_chip), Tints.Gray))
+                    if (connected) notice(s.evUsb, Notice("USB", tr("Подключено", "Connected"), ic(R.drawable.ios_hardware_chip), Tints.Teal))
+                    else notice(s.evUsb, Notice("USB", tr("Отключено", "Disconnected"), ic(R.drawable.ios_hardware_chip), Tints.Gray))
                 }, 1500)
             }
         }

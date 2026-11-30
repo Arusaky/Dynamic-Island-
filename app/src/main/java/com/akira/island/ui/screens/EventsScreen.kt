@@ -60,7 +60,7 @@ fun EventsScreen(onBack: () -> Unit) {
         val before = SettingsRepo.current
         SettingsRepo.update(block)
         val after = SettingsRepo.current
-        example = if (before.evChargeStart != after.evChargeStart) null else eventExample(before, after) ?: example
+        example = if (before.evCharging != after.evCharging && after.evCharging) null else eventExample(before, after) ?: example
     }
 
     Page(tr("События", "Events"), onBack, preview = { EventExamplePreview(example) }) {
@@ -76,10 +76,9 @@ fun EventsScreen(onBack: () -> Unit) {
         SettingsHint(tr("Для коротких системных событий. Время сообщений настраивается отдельно в «Уведомлениях».", "For short system events. Message duration is set separately in Notifications."))
         SectionHeader(tr("Батарея", "Battery"))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Bolt, tr("Зарядка началась", "Charging started"), null,
-                s.evChargeStart, color = Tile.Green) { set { copy(evChargeStart = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.PowerOff, tr("Зарядка остановлена", "Charging stopped"), null,
-                s.evChargeStop, color = Tile.Gray) { set { copy(evChargeStop = it) } }
+            GroupToggle(Pos.First, Icons.Rounded.Bolt, tr("Зарядка", "Charging"),
+                tr("Начало и окончание зарядки", "When charging starts or stops"),
+                s.evCharging, color = Tile.Green) { set { copy(evCharging = it) } }
             GroupToggle(Pos.Last, Icons.Rounded.BatteryAlert, tr("Низкий заряд", "Low battery"),
                 tr("Когда заряд батареи падает до 5%", "When the battery drops to 5%"),
                 s.evLowBattery, color = Tile.Red) { set { copy(evLowBattery = it) } }
@@ -87,19 +86,14 @@ fun EventsScreen(onBack: () -> Unit) {
 
         SectionHeader(tr("Подключения", "Connections"))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Wifi, tr("Wi-Fi подключён", "Wi-Fi connected"), null,
-                s.evWifiOn, color = Tile.Blue) { set { copy(evWifiOn = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.WifiOff, tr("Wi-Fi отключён", "Wi-Fi disconnected"), null,
-                s.evWifiOff, color = Tile.Gray) { set { copy(evWifiOff = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.BluetoothConnected, tr("Наушники подключены", "Headphones connected"),
-                tr("По Bluetooth. Доступный заряд обновляется, пока карточка видна", "Over Bluetooth. Available battery updates while the card is visible"),
-                s.evHeadsetOn, color = Tile.Indigo) { set { copy(evHeadsetOn = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.BluetoothDisabled, tr("Наушники отключены", "Headphones disconnected"), null,
-                s.evHeadsetOff, color = Tile.Gray) { set { copy(evHeadsetOff = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Usb, tr("USB-устройство подключено", "USB device connected"), null,
-                s.evUsbOn, color = Tile.Teal) { set { copy(evUsbOn = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.UsbOff, tr("USB-устройство отключено", "USB device disconnected"), null,
-                s.evUsbOff, color = Tile.Gray) { set { copy(evUsbOff = it) } }
+            GroupToggle(Pos.First, Icons.Rounded.Wifi, "Wi-Fi", tr("Подключение и отключение", "Connection and disconnection"),
+                s.evWifi, color = Tile.Blue) { set { copy(evWifi = it) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.BluetoothConnected, tr("Наушники Bluetooth", "Bluetooth headphones"),
+                tr("Подключение и отключение. На карточке виден заряд, если его передают наушники",
+                    "Connection and disconnection. Shows battery level when reported by the headphones"),
+                s.evHeadset, color = Tile.Indigo) { set { copy(evHeadset = it) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.Usb, tr("USB-устройства", "USB devices"), tr("Подключение и отключение", "Connection and disconnection"),
+                s.evUsb, color = Tile.Teal) { set { copy(evUsb = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.VpnKey, "VPN", tr("Плашка при подключении и отключении", "Banner when connecting or disconnecting"),
                 s.evVpn, color = Tile.Blue) { on -> set { copy(evVpn = on) } }
             GroupToggle(Pos.Last, Icons.Rounded.WifiTethering, tr("Точка доступа", "Hotspot"), tr("Карточка видна, пока точка доступа включена", "Card stays visible while the hotspot is on"),
@@ -116,10 +110,9 @@ fun EventsScreen(onBack: () -> Unit) {
 
         SectionHeader(tr("Режимы", "Modes"))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, tr("Режим полёта включён", "Airplane mode on"), null,
-                s.evAirplaneOn, color = Tile.Orange) { set { copy(evAirplaneOn = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.AirplanemodeInactive, tr("Режим полёта выключен", "Airplane mode off"), null,
-                s.evAirplaneOff, color = Tile.Gray) { set { copy(evAirplaneOff = it) } }
+            GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, tr("Режим полёта", "Airplane mode"),
+                tr("Включение и выключение", "When turned on or off"),
+                s.evAirplane, color = Tile.Orange) { set { copy(evAirplane = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.DoNotDisturbOn, tr("Не беспокоить", "Do Not Disturb"),
                 tr("Луна и состояние при переключении", "A moon and the state when it changes"),
                 s.evDnd, color = Tile.Indigo) { set { copy(evDnd = it) } }
@@ -217,14 +210,12 @@ private fun eventExample(old: IslandSettings, s: IslandSettings): Notice? {
     if (old.evHotspot != s.evHotspot) return ConnectionEvent.HOTSPOT.notice(s.evHotspot)
     if (old.evDebugging != s.evDebugging) return ConnectionEvent.USB_DEBUG.notice(s.evDebugging)
     val change = listOf(
-        Triple(old.evChargeStop != s.evChargeStop, tr("Зарядка остановлена", "Charging stopped"), Icons.Rounded.PowerOff),
+        Triple(old.evCharging != s.evCharging, tr("Зарядка остановлена", "Charging stopped"), Icons.Rounded.PowerOff),
         Triple(old.evLowBattery != s.evLowBattery, tr("Низкий заряд", "Low battery"), Icons.Rounded.BatteryAlert),
-        Triple(old.evWifiOn != s.evWifiOn, "Wi-Fi", Icons.Rounded.Wifi),
-        Triple(old.evWifiOff != s.evWifiOff, "Wi-Fi", Icons.Rounded.WifiOff),
-        Triple(old.evHeadsetOn != s.evHeadsetOn, tr("Наушники", "Headphones"), Icons.Rounded.BluetoothConnected),
-        Triple(old.evHeadsetOff != s.evHeadsetOff, tr("Наушники", "Headphones"), Icons.Rounded.BluetoothDisabled),
-        Triple(old.evUsbOn != s.evUsbOn || old.evUsbOff != s.evUsbOff, "USB", Icons.Rounded.Usb),
-        Triple(old.evAirplaneOn != s.evAirplaneOn || old.evAirplaneOff != s.evAirplaneOff, tr("Режим полёта", "Airplane mode"), Icons.Rounded.AirplanemodeActive),
+        Triple(old.evWifi != s.evWifi, "Wi-Fi", if (s.evWifi) Icons.Rounded.Wifi else Icons.Rounded.WifiOff),
+        Triple(old.evHeadset != s.evHeadset, tr("Наушники", "Headphones"), if (s.evHeadset) Icons.Rounded.BluetoothConnected else Icons.Rounded.BluetoothDisabled),
+        Triple(old.evUsb != s.evUsb, "USB", if (s.evUsb) Icons.Rounded.Usb else Icons.Rounded.UsbOff),
+        Triple(old.evAirplane != s.evAirplane, tr("Режим полёта", "Airplane mode"), if (s.evAirplane) Icons.Rounded.AirplanemodeActive else Icons.Rounded.AirplanemodeInactive),
         Triple(old.evDnd != s.evDnd, tr("Не беспокоить", "Do Not Disturb"), Icons.Rounded.DoNotDisturbOn),
         Triple(old.evRinger != s.evRinger, tr("Режим громкости", "Ring mode"), Icons.Rounded.Vibration),
         Triple(old.evBrightness != s.evBrightness, tr("Яркость", "Brightness"), Icons.Rounded.BrightnessAuto),

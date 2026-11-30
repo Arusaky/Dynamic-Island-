@@ -80,7 +80,7 @@ class MediaMonitor(private val context: Context) {
         if (started) return
         started = true
         scope.launch { loadArtwork() }
-        scope.launch { PlayerSpectrum.monitor(context) }
+        scope.launch { TrackRhythm.monitor() }
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
             bind(manager?.getActiveSessions(component).orEmpty())
@@ -183,7 +183,6 @@ class MediaMonitor(private val context: Context) {
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
-                override fun onAudioInfoChanged(info: MediaController.PlaybackInfo) = refresh()
                 override fun onSessionDestroyed() {
                     notificationSessions.entries.removeAll { it.value.sessionToken == c.sessionToken }
                     spotifyNotices.entries.removeAll { it.value.session == c.sessionToken }
@@ -299,7 +298,6 @@ class MediaMonitor(private val context: Context) {
             dislike = dislike,
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
-            localPlayback = chosen.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE,
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone

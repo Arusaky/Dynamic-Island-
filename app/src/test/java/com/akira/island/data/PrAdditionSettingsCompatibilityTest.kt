@@ -26,7 +26,13 @@ class PrAdditionSettingsCompatibilityTest {
         val before = IslandSettings(language = AppLanguage.ID, width = 142, quickActions = listOf(QuickAction.TIMER),
             liquidGlass = true, glassBlurStrength = 72, batteryPercentOnly = true,
             showAlarmCreator = true, adaptiveChargeEta = true, keepExpandedOnOutsideTouch = true,
-            textColorEnabled = true, textColor = 0xFF3596D8L, showPlayerBattery = true)
+            textColorEnabled = true, textColor = 0xFF3596D8L, showPlayerBattery = true, trackRhythmEqualizer = true)
         assertEquals(before, json.decodeFromString<IslandSettings>(json.encodeToString(before)))
+    }
+
+    @Test fun previousAudioSettingDoesNotEnableOnlineRhythmLookup() {
+        val restored = json.decodeFromString<IslandSettings>("""{"audioReactiveEqualizer":true,"fxEqualizer":true}""")
+        assertTrue(restored.fxEqualizer)
+        assertFalse(restored.trackRhythmEqualizer)
     }
 }

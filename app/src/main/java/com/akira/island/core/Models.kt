@@ -28,8 +28,9 @@ data class MediaInfo(
     val dislike: PlayerAction? = null,
     val artworkSecondaryAccent: Color? = null,
     val loading: Boolean = false,
-    val localPlayback: Boolean = true,
 ) {
+    internal val hasPlaybackPosition: Boolean get() = positionMs >= 0L
+
     fun positionAt(now: Long): Long {
         val p = if (playing) positionMs + ((now - positionTime) * speed).toLong() else positionMs
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)

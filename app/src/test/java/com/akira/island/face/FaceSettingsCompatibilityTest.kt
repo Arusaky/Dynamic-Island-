@@ -14,7 +14,7 @@ class FaceSettingsCompatibilityTest {
         assertTrue(s.evUnlock);assertFalse(s.faceUnlockOnly);assertEquals(130,s.width);assertFalse(s.lyricsEnabled)
     }
     @Test fun faceOptInRoundTripsWithoutOverwritingOtherSettings() {
-        val s=IslandSettings(faceUnlockOnly=true,evUnlock=true,evHeadsetOn=false)
+        val s=IslandSettings(faceUnlockOnly=true,evUnlock=true,evHeadset=false)
         assertEquals(s,json.decodeFromString<IslandSettings>(json.encodeToString(s)))
     }
 }

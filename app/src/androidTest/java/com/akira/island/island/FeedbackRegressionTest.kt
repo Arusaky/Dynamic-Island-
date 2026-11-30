@@ -28,6 +28,7 @@ import com.akira.island.core.*
 import com.akira.island.data.*
 import com.akira.island.ui.MainActivity
 import com.akira.island.ui.IslandTheme
+import com.akira.island.ui.screens.EventsScreen
 import com.akira.island.update.UpdateChecker
 import org.junit.*
 import org.junit.Assert.*
@@ -210,6 +211,26 @@ class FeedbackRegressionTest {
                 assertFalse("Timestamp $time must fit vertically", layout.didOverflowHeight)
             }
         }
+    }
+
+    @Test fun eventPairsHaveOneSwitchAndDoNotChangeUnlock() {
+        compose.runOnUiThread { SettingsRepo.update { copy(evUnlock = true, evLock = false) } }
+        content { EventsScreen(onBack = {}) }
+
+        for (title in listOf("Зарядка", "Wi-Fi", "Наушники Bluetooth", "USB-устройства", "Режим полёта", "Разблокировка устройства")) {
+            compose.onAllNodes(hasText(title) and hasClickAction()).assertCountEquals(1)
+        }
+        compose.onNodeWithText("Wi-Fi подключён").assertDoesNotExist()
+        compose.onNodeWithText("Wi-Fi отключён").assertDoesNotExist()
+        val wifi = compose.onNode(hasText("Wi-Fi") and hasClickAction())
+        wifi.performScrollTo().assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertFalse(SettingsRepo.current.evWifi)
+            assertTrue(SettingsRepo.current.evUnlock)
+            assertFalse(SettingsRepo.current.evLock)
+        }
+        wifi.performClick()
+        compose.runOnIdle { assertTrue(SettingsRepo.current.evWifi) }
     }
 
     @Test fun idleTimerPickerDoesNotSqueezeItsCounter() {

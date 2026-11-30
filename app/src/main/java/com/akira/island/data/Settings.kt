@@ -7,9 +7,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonObject
 
 /** Сколько раз в секунду рисуются живые украшения: эквалайзер, светящаяся точка. 0 — с частотой экрана */
 @Serializable
@@ -222,19 +226,14 @@ data class IslandSettings(
     val easterEggs: Boolean = true,
 
     // События
-    val evChargeStart: Boolean = true,
-    val evChargeStop: Boolean = true,
+    val evCharging: Boolean = true,
     val evLowBattery: Boolean = true,
-    val evWifiOn: Boolean = true,
-    val evWifiOff: Boolean = true,
-    val evHeadsetOn: Boolean = true,
-    val evHeadsetOff: Boolean = true,
-    val evAirplaneOn: Boolean = true,
-    val evAirplaneOff: Boolean = true,
+    val evWifi: Boolean = true,
+    val evHeadset: Boolean = true,
+    val evAirplane: Boolean = true,
     val evRinger: Boolean = true,
     val evBrightness: Boolean = true,
-    val evUsbOn: Boolean = true,
-    val evUsbOff: Boolean = true,
+    val evUsb: Boolean = true,
     val evUnlock: Boolean = false,
     /** Optional, verified face unlock only. Never falls back to a generic unlock event. */
     val faceUnlockOnly: Boolean = false,
@@ -320,8 +319,9 @@ data class IslandSettings(
     val fxBlur: Boolean = true,
     /** Полоски эквалайзера пляшут под музыку; выключено — стоят ровно, так экономнее */
     val fxEqualizer: Boolean = true,
+    /** Загружать метки ударов из каталога для текущей записи. */
+    val trackRhythmEqualizer: Boolean = false,
     /** Частота кадров эквалайзера и свечения: 60 — плавно и вдвое легче, чем 120 у экрана */
-    val audioReactiveEqualizer: Boolean = false,
     val fxRate: FxRate = FxRate.SMOOTH,
     /** Мягкое свечение цвета обложки вокруг острова, пока играет музыка */
     val fxGlow: Boolean = false,
@@ -510,6 +510,29 @@ data class IslandSettings(
     val liveEqualizer: Boolean get() = fxEqualizer && !reduceEffects
 }
 
+private val legacyEventPairs = mapOf(
+    "evCharging" to ("evChargeStart" to "evChargeStop"),
+    "evWifi" to ("evWifiOn" to "evWifiOff"),
+    "evHeadset" to ("evHeadsetOn" to "evHeadsetOff"),
+    "evAirplane" to ("evAirplaneOn" to "evAirplaneOff"),
+    "evUsb" to ("evUsbOn" to "evUsbOff"),
+)
+
+internal fun Json.decodeIslandSettings(raw: String): IslandSettings {
+    val saved = parseToJsonElement(raw).jsonObject
+    fun oldToggle(key: String) = (saved[key] as? JsonPrimitive)?.booleanOrNull ?: true
+    val settings = buildJsonObject {
+        saved.forEach { (key, value) -> put(key, value) }
+        for ((key, pair) in legacyEventPairs) {
+            val (on, off) = pair
+            if (key !in saved && (on in saved || off in saved)) {
+                put(key, JsonPrimitive(oldToggle(on) || oldToggle(off)))
+            }
+        }
+    }
+    return decodeFromJsonElement(settings)
+}
+
 object SettingsRepo {
     private const val KEY = "settings_v1"
     private const val SETUP_PENDING = "setup_pending"
@@ -536,7 +559,7 @@ object SettingsRepo {
         hadSavedSettings = p.contains(KEY)
         if (!hadSavedSettings) p.edit().putBoolean(SETUP_PENDING, true).apply()
         p.getString(KEY, null)?.let { raw ->
-            runCatching { json.decodeFromString<IslandSettings>(raw) }.onSuccess { _state.value = it }
+            runCatching { json.decodeIslandSettings(raw) }.onSuccess { _state.value = it }
         }
         // 1.1 и раньше: размеры по умолчанию были меньше, чем у iPhone — переносим, если их не трогали
         val cur = _state.value
@@ -608,7 +631,7 @@ object SettingsRepo {
     fun resetEffects() = update {
         val d = IslandSettings()
         copy(
-            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, audioReactiveEqualizer = d.audioReactiveEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
+            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, trackRhythmEqualizer = d.trackRhythmEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
             fxShake = d.fxShake, batterySaver = d.batterySaver, backdropBlur = d.backdropBlur,
         )
     }

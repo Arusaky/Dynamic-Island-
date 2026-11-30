@@ -1,9 +1,5 @@
 package com.akira.island.ui.screens
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
-
 import com.akira.island.island.PreviewScene
 import androidx.compose.runtime.saveable.rememberSaveable
 
@@ -246,10 +242,6 @@ private fun effectsSummary(s: IslandSettings): String {
 @Composable
 fun EffectsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
-    val context = LocalContext.current
-    val audioPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        SettingsRepo.update { copy(audioReactiveEqualizer = granted) }
-    }
     var rateDialog by remember { mutableStateOf(false) }
     Page(tr("Эффекты", "Effects"), onBack, action = {
         Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { SettingsRepo.resetEffects() })
@@ -272,14 +264,10 @@ fun EffectsScreen(onBack: () -> Unit) {
                 tr("Полоски у музыки и звонка пляшут. Выключено — стоят ровно, так экономнее",
                     "The music and call bars dance. Off — they stand still, which saves power"),
                 s.fxEqualizer, color = Tile.Pink) { v -> SettingsRepo.update { copy(fxEqualizer = v) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.GraphicEq, tr("Эквалайзер по звуку", "Audio-reactive equalizer"),
-                tr("Полоски реагируют на частоты воспроизведения. Android запрашивает разрешение на аудио.",
-                    "Bars respond to playback frequencies. Android asks for audio permission."),
-                s.audioReactiveEqualizer, color = Tile.Teal) { enabled ->
-                if (enabled && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    audioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                } else SettingsRepo.update { copy(audioReactiveEqualizer = enabled) }
-            }
+            GroupToggle(Pos.Middle, Icons.Rounded.GraphicEq, tr("Ритм трека из каталога", "Track rhythm from catalog"),
+                tr("MusicBrainz ищет запись по названию, исполнителю, альбому и длительности. AcousticBrainz даёт метки ударов для найденных записей из своего каталога.",
+                    "MusicBrainz matches the title, artist, album, and duration. AcousticBrainz provides beat timings for recordings in its catalog."),
+                s.trackRhythmEqualizer, color = Tile.Teal) { enabled -> SettingsRepo.update { copy(trackRhythmEqualizer = enabled) } }
             // Раскрытие и смена содержимого всегда идут с частотой экрана — это только для того, что движется постоянно
             GroupItem(Pos.Middle, Icons.Rounded.Speed, tr("Частота эквалайзера", "Equalizer frame rate"),
                 trf(
