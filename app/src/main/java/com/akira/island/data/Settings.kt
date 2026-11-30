@@ -321,6 +321,7 @@ data class IslandSettings(
     /** Полоски эквалайзера пляшут под музыку; выключено — стоят ровно, так экономнее */
     val fxEqualizer: Boolean = true,
     /** Частота кадров эквалайзера и свечения: 60 — плавно и вдвое легче, чем 120 у экрана */
+    val audioReactiveEqualizer: Boolean = false,
     val fxRate: FxRate = FxRate.SMOOTH,
     /** Мягкое свечение цвета обложки вокруг острова, пока играет музыка */
     val fxGlow: Boolean = false,
@@ -607,7 +608,7 @@ object SettingsRepo {
     fun resetEffects() = update {
         val d = IslandSettings()
         copy(
-            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
+            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, audioReactiveEqualizer = d.audioReactiveEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
             fxShake = d.fxShake, batterySaver = d.batterySaver, backdropBlur = d.backdropBlur,
         )
     }

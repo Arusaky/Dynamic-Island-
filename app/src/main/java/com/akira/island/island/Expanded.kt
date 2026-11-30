@@ -364,12 +364,12 @@ private fun MediaControls(media: MediaInfo, gradient: Boolean) {
             RoundButton(if (a.on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, size = 30.dp, bg = Color.Transparent,
                 fg = if (a.on) Tints.Red else controlDim, iconScale = 0.66f,
                 label = if (a.on) tr("Убрать отметку «Нравится»", "Unlike") else tr("Нравится", "Like")) {
-                Controls.playerAction(a.action, media.pkg)
+                Controls.playerAction(context, a, media)
             }
         }
         media.dislike?.let { a ->
             RoundButton(Icons.Rounded.HeartBroken, size = 30.dp, bg = Color.Transparent, fg = controlDim, iconScale = 0.62f, label = tr("Не нравится", "Dislike")) {
-                Controls.playerAction(a.action, media.pkg)
+                Controls.playerAction(context, a, media)
             }
         }
     }

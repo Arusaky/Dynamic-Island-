@@ -28,6 +28,7 @@ data class MediaInfo(
     val dislike: PlayerAction? = null,
     val artworkSecondaryAccent: Color? = null,
     val loading: Boolean = false,
+    val localPlayback: Boolean = true,
 ) {
     fun positionAt(now: Long): Long {
         val p = if (playing) positionMs + ((now - positionTime) * speed).toLong() else positionMs
@@ -39,7 +40,7 @@ internal fun isPlaybackLoading(state: Int?): Boolean =
     state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING
 
 /** Своя кнопка плеера: что отправить ему и включена ли она уже (трек уже нравится). */
-data class PlayerAction(val action: String, val on: Boolean)
+data class PlayerAction(val action: String, val on: Boolean, val notificationIntent: PendingIntent? = null)
 
 data class LyricLine(val timeMs: Long, val text: String)
 

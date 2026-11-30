@@ -529,7 +529,7 @@ class IslandService : AccessibilityService() {
         // «У камеры»: в альбомной ориентации остров повёрнут к краю с камерой; иначе — как обычно, сверху
         val turn = if (landscape && s.landscape == LandscapeMode.CAMERA) rotation else 0
         IslandBus.contentRotation.value = turn
-        NetworkRates.overlayVisible.value = visible
+        IslandBus.overlayVisible.value = visible
         display?.visibility = if (visible) View.VISIBLE else View.GONE
         // Остров спрятан — выключен, вне расписания, на экране блокировки или в повороте (скажем, смотрят видео):
         // Compose в его окне не рисует и не просыпается ради анимаций и эквалайзера, пока остров снова не покажется.
@@ -933,7 +933,7 @@ class IslandService : AccessibilityService() {
 
     override fun onDestroy() {
         faceUnlock?.stop(); faceUnlock = null
-        NetworkRates.overlayVisible.value = false
+        IslandBus.overlayVisible.value = false
         NetworkRates.idleVisible.value = false
         networkRateMonitor?.stop(); networkRateMonitor = null
         backdropClosed = true

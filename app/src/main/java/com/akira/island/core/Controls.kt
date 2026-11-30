@@ -42,9 +42,17 @@ object Controls {
     // Плеер
 
     /** Своя кнопка плеера — «Нравится» или «Не нравится». */
-    fun playerAction(action: String, pkg: String? = null) {
-        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
-        runCatching { controller.transportControls.sendCustomAction(action, null) }
+    fun playerAction(context: Context, action: PlayerAction, track: MediaInfo) {
+        val current = IslandBus.media.value ?: return
+        if (current.key != track.key || action !in listOf(current.like, current.dislike)) return
+        val controller = mediaController?.takeIf { it.packageName == track.pkg } ?: return
+        val pendingIntent = action.notificationIntent
+        if (pendingIntent != null) {
+            send(context, pendingIntent)
+        } else runCatching {
+            val customAction = controller.playbackState?.customActions?.firstOrNull { it.action == action.action } ?: return
+            controller.transportControls.sendCustomAction(customAction, if (track.pkg == com.akira.island.service.SPOTIFY_PACKAGE) customAction.extras else null)
+        }
     }
 
     fun playPause(pkg: String? = null) {

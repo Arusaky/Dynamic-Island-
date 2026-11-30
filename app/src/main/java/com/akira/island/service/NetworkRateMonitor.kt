@@ -49,14 +49,13 @@ internal object NetworkRates {
     internal val value = MutableStateFlow<NetworkRate?>(null)
     val state = value.asStateFlow()
     val idleVisible = MutableStateFlow(false)
-    val overlayVisible = MutableStateFlow(false)
     fun monitor(): NetworkRateMonitor {
         val settingsAndProgress = combine(SettingsRepo.state, IslandBus.progress) { s, p -> s to p.isNotEmpty() }
         val visibility = combine(IslandBus.screenOn, IslandBus.locked, IslandBus.powerSave,
             IslandBus.serviceRunning, IslandBus.offSchedule) { screen, locked, saving, running, off ->
             booleanArrayOf(screen, locked, saving, running, off)
         }
-        return NetworkRateMonitor(combine(settingsAndProgress, visibility, IslandBus.expanded, idleVisible, overlayVisible) {
+        return NetworkRateMonitor(combine(settingsAndProgress, visibility, IslandBus.expanded, idleVisible, IslandBus.overlayVisible) {
                 (s, active), v, expanded, idle, visible ->
             visible && networkRateAllowed(
                 s.showNetworkRate || s.idleNetworkRate,

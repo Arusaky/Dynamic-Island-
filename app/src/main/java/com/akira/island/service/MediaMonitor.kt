@@ -58,6 +58,7 @@ class MediaMonitor(private val context: Context) {
     private var current: MediaController? = null
     private var started = false
     private val notificationSessions = LinkedHashMap<String, MediaController>()
+    private val spotifyNotices = LinkedHashMap<String, SpotifyNotice>()
     private val excludedCaptures = LinkedHashMap<String, String>()
     private var lyricsRequest: String? = null
     private var lyricsRetriedRequest: String? = null
@@ -79,6 +80,7 @@ class MediaMonitor(private val context: Context) {
         if (started) return
         started = true
         scope.launch { loadArtwork() }
+        scope.launch { PlayerSpectrum.monitor(context) }
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
             bind(manager?.getActiveSessions(component).orEmpty())
@@ -117,6 +119,7 @@ class MediaMonitor(private val context: Context) {
     fun stop() {
         started = false
         notificationSessions.clear()
+        spotifyNotices.clear()
         excludedCaptures.clear()
         runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unbindAll()
@@ -133,6 +136,7 @@ class MediaMonitor(private val context: Context) {
     /** Some players expose their session in the media notification before the global list changes. */
     fun onNotificationPosted(sbn: StatusBarNotification, excludedCapture: Boolean = false) {
         if (excludedCapture) {
+            spotifyNotices.remove(sbn.key)
             val changed = excludedCaptures.put(sbn.key, sbn.packageName) != sbn.packageName
             if (notificationSessions.remove(sbn.key) != null || changed) rescan()
             return
@@ -140,6 +144,7 @@ class MediaMonitor(private val context: Context) {
         val wasExcluded = excludedCaptures.remove(sbn.key) != null
         @Suppress("DEPRECATION")
         val token = runCatching { sbn.notification.extras.getParcelable<MediaSession.Token>(Notification.EXTRA_MEDIA_SESSION) }.getOrNull()
+        if (sbn.packageName == SPOTIFY_PACKAGE) updateSpotifyNotice(sbn, token)
         if (token != null) {
             if (notificationSessions[sbn.key]?.sessionToken == token) {
                 // Some players update progress/artwork notifications every second. Reuse the
@@ -150,11 +155,14 @@ class MediaMonitor(private val context: Context) {
             runCatching { MediaController(context, token) }.getOrNull()?.let { notificationSessions[sbn.key] = it }
             rescan()
         } else if (wasExcluded) rescan()
+        else if (sbn.packageName == SPOTIFY_PACKAGE) refresh()
     }
 
     fun onNotificationRemoved(key: String) {
+        val hadSpotifyAction = spotifyNotices.remove(key) != null
         val wasExcluded = excludedCaptures.remove(key) != null
         if (notificationSessions.remove(key) != null || wasExcluded) rescan()
+        else if (hadSpotifyAction) refresh()
     }
 
     private fun rescan() {
@@ -175,8 +183,10 @@ class MediaMonitor(private val context: Context) {
             val cb = object : MediaController.Callback() {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
+                override fun onAudioInfoChanged(info: MediaController.PlaybackInfo?) = refresh()
                 override fun onSessionDestroyed() {
                     notificationSessions.entries.removeAll { it.value.sessionToken == c.sessionToken }
+                    spotifyNotices.entries.removeAll { it.value.session == c.sessionToken }
                     val remaining = bound.map { it.first }.filter { it.sessionToken != c.sessionToken }
                     bind(remaining)
                 }
@@ -265,7 +275,12 @@ class MediaMonitor(private val context: Context) {
             ?: prev?.takeIf { sameTrack && !playing && !it.playing && it.positionMs == position }?.positionTime
             ?: now
 
-        val (like, dislike) = rates(state)
+        val (like, dislike) = if (chosen.packageName == SPOTIFY_PACKAGE) {
+            val action = state?.customActions.orEmpty().firstNotNullOfOrNull { a ->
+                spotifySavedState(a.action, a.name)?.let { PlayerAction(a.action, it) }
+            } ?: spotifyNoticeAction(chosen.sessionToken, key, title, artist)
+            action to null
+        } else rates(state)
         val info = MediaInfo(
             key = key,
             pkg = chosen.packageName,
@@ -284,6 +299,7 @@ class MediaMonitor(private val context: Context) {
             dislike = dislike,
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
+            localPlayback = chosen.playbackInfo?.playbackType != MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE,
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
@@ -332,6 +348,42 @@ class MediaMonitor(private val context: Context) {
             }
         }
         return like to dislike
+    }
+
+    private data class SpotifyNotice(
+        val session: MediaSession.Token,
+        val title: String,
+        val artist: String,
+        val action: PlayerAction,
+        var trackKey: String? = null,
+    )
+
+    private fun updateSpotifyNotice(sbn: StatusBarNotification, token: MediaSession.Token?) {
+        val notification = sbn.notification
+        val title = notification.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val artist = notification.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        val action = notification.actions.orEmpty().firstNotNullOfOrNull { a ->
+            val intent = a.actionIntent?.takeIf { it.creatorPackage == SPOTIFY_PACKAGE } ?: return@firstNotNullOfOrNull null
+            val name = a.title?.toString().orEmpty()
+            spotifySavedState("", name)?.let { PlayerAction(name, it, intent) }
+        }
+        if (token == null || title.isBlank() || action == null) {
+            spotifyNotices.remove(sbn.key)
+            return
+        }
+        val next = SpotifyNotice(token, title, artist, action)
+        val previous = spotifyNotices.remove(sbn.key)
+        spotifyNotices[sbn.key] = if (previous != null && previous.copy(trackKey = null) == next) previous else next
+    }
+
+    private fun spotifyNoticeAction(session: MediaSession.Token, key: String, title: String, artist: String): PlayerAction? {
+        return spotifyNotices.values.toList().asReversed().firstNotNullOfOrNull { notice ->
+            if (notice.session != session || !notice.title.equals(title.trim(), ignoreCase = true) ||
+                !notice.artist.equals(artist.trim(), ignoreCase = true) || notice.trackKey?.let { it != key } == true
+            ) return@firstNotNullOfOrNull null
+            notice.trackKey = key
+            notice.action
+        }
     }
 
     private fun publish(info: MediaInfo?) {

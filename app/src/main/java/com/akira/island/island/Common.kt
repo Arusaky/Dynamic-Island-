@@ -41,6 +41,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import com.akira.island.core.MediaInfo
+import com.akira.island.service.PlayerSpectrum
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -241,27 +244,28 @@ fun rememberHaptic(): () -> Unit {
     }
 }
 
-/**
- * Звуковая волна из тонких полосок, как в острове iPhone. Полоски тоньше промежутков и качаются спокойно:
- * толстые и быстрые, как писали в комментариях, смотрятся плохо, особенно под медленную музыку. У каждой полоски
- * две свои скорости, поэтому движение не механическое. Высоты читаются только при рисовании:
- * кадр анимации перерисовывает полоски, а не пересобирает остров.
- */
+/** Draws the measured spectrum or a lightweight fallback without recomposing the island each frame. */
 @Composable
-fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5) {
+internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5,
+    media: MediaInfo? = null, spectrum: State<PlayerSpectrum.Frame?>? = null) {
     val moving = playing && animate
-    val time = rememberFxClock(moving)
+    val measured by remember(spectrum, media?.key) { derivedStateOf { spectrum?.value?.track == media?.key && spectrum?.value != null } }
+    val time = rememberFxClock(moving && !measured)
     val tint = remember(color) { equalizerTint(color) }
     val highlight = remember(tint) { lerp(tint, Color.White, 0.32f) }
     val brush = remember(tint, highlight) { androidx.compose.ui.graphics.Brush.verticalGradient(listOf(highlight, tint)) }
     Canvas(modifier) {
         // Промежуток в 1,6 раза шире полоски
         val w = size.width / (bars + (bars - 1) * 1.6f)
+        val levels = spectrum?.value?.takeIf { it.track == media?.key }?.levels
         for (i in 0 until bars) {
             val h = when {
+                moving && levels != null -> levels.getOrElse(i) { 0.15f }
                 moving -> {
                     val t = time.value
-                    0.25f + 0.75f * (0.6f * pingPong(t, 420 + (i * 173) % 380) + 0.4f * pingPong(t + i * 211L, 700 + (i * 97) % 400))
+                    if (media == null) {
+                        0.25f + 0.75f * (0.6f * pingPong(t, 420 + (i * 173) % 380) + 0.4f * pingPong(t + i * 211L, 700 + (i * 97) % 400))
+                    } else playerBar(media.positionAt(SystemClock.elapsedRealtime()), media.key.hashCode(), i)
                 }
                 playing -> 0.3f + 0.45f * ((i * 37) % 10) / 10f
                 else -> 0.15f
@@ -275,6 +279,14 @@ fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifi
             )
         }
     }
+}
+
+/** Approximate motion for players or phones without access to frequency data. */
+internal fun playerBar(position: Long, seed: Int, bar: Int): Float {
+    val phase = (seed ushr (bar * 3)) and 1023
+    val pulse = 1f - pingPong(position + phase + bar * 43L, 130 + ((seed ushr 5) and 127))
+    val phrase = pingPong(position + phase * 7L, 1350 + phase)
+    return 0.16f + 0.84f * (0.67f * pulse * (0.45f + 0.55f * phrase) + 0.33f * phrase)
 }
 
 internal fun equalizerTint(color: Color): Color {

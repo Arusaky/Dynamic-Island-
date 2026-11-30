@@ -30,6 +30,7 @@ object IslandBus {
     val focus = MutableStateFlow<String?>(null)
 
     val media = MutableStateFlow<MediaInfo?>(null)
+    internal val overlayVisible = MutableStateFlow(false)
     val lyrics = MutableStateFlow<Lyrics?>(null)
     /** Как идёт поиск текста для трека с ключом first */
     val lyricsStatus = MutableStateFlow<Pair<String, LyricsStatus>?>(null)
