@@ -103,7 +103,7 @@ class FeedbackRegressionTest {
         val message = AppMessage("grouped", "example.chat", "Telegram", "Второе сообщение", null, null, null,
             history = listOf("Первое сообщение", "Второе сообщение"))
         val notice = Notice("Анна", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
-        val settings = mutableStateOf(SettingsRepo.current.copy(expandStyle = ExpandStyle.SWING, reduceEffects = false))
+        val settings = mutableStateOf(SettingsRepo.current.copy(expandStyle = ExpandStyle.SOFT, reduceEffects = false))
         compose.runOnUiThread { IslandBus.notice.value = notice }
         content {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -235,23 +235,29 @@ class FeedbackRegressionTest {
         compose.runOnIdle { assertTrue(SettingsRepo.current.evWifi) }
     }
 
-    @Test fun cameraSwingSettlesAndReturnsToTheCapsuleInEveryOrientation() {
+    @Test fun softExpansionStaysAtTheCameraThroughCardChangesInEveryOrientation() {
         val expanded = mutableStateOf(false)
         val rotation = mutableIntStateOf(0)
+        val activity = mutableStateOf<Act>(Act.Idle)
         val bounds = AtomicReference(Rect.Zero)
-        val settings = SettingsRepo.current.copy(expandStyle = ExpandStyle.SWING, reduceEffects = false, offsetX = 0)
+        val settings = SettingsRepo.current.copy(expandStyle = ExpandStyle.SOFT, reduceEffects = false, offsetX = 32)
         val timer = Act.TimerA(TimerState(120_000, android.os.SystemClock.elapsedRealtime() + 60_000, pausedLeft = 60_000))
+        val player = Act.MediaA(MediaInfo("motion", "", "Night Drive", "Alex", null, null, Tints.Lavender,
+            180_000, 20_000, android.os.SystemClock.elapsedRealtime(), 1f, false, true))
         content {
             Box(Modifier.fillMaxWidth().height(300.dp)) {
                 Rotated(rotation.intValue) {
-                    IslandRow(remember { mutableStateOf(0.dp) }, settings, timer, expanded.value, null,
+                    IslandRow(remember { mutableStateOf(0.dp) }, settings, activity.value, expanded.value, null,
                         BatteryInfo(60), false, null, false, { bounds.set(it) }, {}, rotation = rotation.intValue)
                 }
             }
         }
 
         for (side in listOf(0, -90, 90)) {
-            compose.runOnUiThread { rotation.intValue = side }
+            compose.runOnUiThread {
+                rotation.intValue = side
+                activity.value = timer
+            }
             val compact = compose.runOnIdle { bounds.get() }
             assertTrue("Compact bounds at $side°", compact.width > 0f && compact.height > 0f)
             assertEquals(side == 0, compact.width > compact.height)
@@ -259,17 +265,34 @@ class FeedbackRegressionTest {
             try {
                 compose.runOnUiThread { expanded.value = true }
                 compose.mainClock.advanceTimeBy(160)
-                val travelling = compose.runOnIdle { bounds.get() }
-                assertNotEquals("The card moves before reaching its destination", compact.center, travelling.center)
+                val opening = compose.runOnIdle { bounds.get() }
+                assertTrue("The surface grows before the transition ends", opening.size != compact.size)
                 compose.mainClock.advanceTimeBy(420)
-                val card = compose.runOnIdle { bounds.get() }
-                assertTrue("Expanded controls are upright at $side°", card.width > card.height)
-                when (side) {
-                    -90 -> assertTrue(card.left > compact.left && card.top < compact.top)
-                    90 -> assertTrue(card.right < compact.right && card.top < compact.top)
-                    else -> assertTrue(card.top > compact.top)
-                }
+                val timerCard = compose.runOnIdle { bounds.get() }
+                assertTrue("Expanded controls are upright at $side°", timerCard.width > timerCard.height)
 
+                fun assertAnchor(card: Rect) {
+                    when (side) {
+                        -90 -> assertEquals(compact.left, card.left, 1f)
+                        90 -> assertEquals(compact.right, card.right, 1f)
+                        else -> assertEquals(compact.top, card.top, 1f)
+                    }
+                    if (side == 0) assertEquals(compact.center.x, card.center.x, 1f)
+                    else assertEquals(compact.center.y, card.center.y, 1f)
+                }
+                assertAnchor(opening)
+                assertAnchor(timerCard)
+                compose.runOnUiThread { activity.value = player }
+                compose.mainClock.advanceTimeBy(96)
+                val replacing = compose.runOnIdle { bounds.get() }
+                assertAnchor(replacing)
+                assertTrue("Replacing a card retains the expanded surface", replacing.width > compact.width)
+                compose.mainClock.advanceTimeBy(420)
+                val playerCard = compose.runOnIdle { bounds.get() }
+                assertAnchor(playerCard)
+                assertTrue("Music and timer have different expanded dimensions", playerCard.size != timerCard.size)
+
+                compose.runOnUiThread { activity.value = timer }
                 compose.runOnUiThread { expanded.value = false }
                 compose.mainClock.advanceTimeBy(500)
                 val returned = compose.runOnIdle { bounds.get() }

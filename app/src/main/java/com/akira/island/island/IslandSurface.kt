@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
@@ -23,6 +22,7 @@ fun Modifier.islandSurface(
     sheen: () -> Float = { -1f },
     artworkBackdrop: Modifier = Modifier,
     touchHighlight: Modifier = Modifier,
+    rotation: Int = 0,
 ): Modifier {
     val outline = s.resolveOutline(card)
     val base = Color(if (card && s.expandedColorEnabled) s.expandedColor else s.color)
@@ -30,6 +30,12 @@ fun Modifier.islandSurface(
     val color = (if (outline.fromActivity) accent ?: Color(outline.color) else Color(outline.color)).let {
         it.copy(alpha = it.alpha * outline.opacity / 100f)
     }
+    val edgeShift = when (rotation) {
+        -90 -> 3
+        90 -> 1
+        else -> 0
+    }
+    fun widthAt(edge: Int) = outline.edges[(edge + edgeShift) % 4].dp
     val shadow = if ((s.shadow || s.liquidGlass) && !s.reduceEffects) {
         val elevation = if (s.liquidGlass) 6.dp else 10.dp
         val alpha = if (s.liquidGlass) base.alpha * glassBodyDensity(s.glassOpacity / 100f) else fill.alpha
@@ -43,7 +49,8 @@ fun Modifier.islandSurface(
             tilt = { if (s.reduceEffects) GlassTilt.Zero else tilt() },
             sheen = { if (s.reduceEffects) -1f else sheen() }) else Modifier.background(fill))
         .then(artworkBackdrop)
-        .then(if (s.bottomGradient > 0) Modifier.background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = s.bottomGradient.coerceIn(0, 80) / 100f)))) else Modifier)
+        .then(if (s.bottomGradient > 0) Modifier.background(screenVerticalGradient(rotation,
+            0f to Color.Transparent, 1f to Color.Black.copy(alpha = s.bottomGradient.coerceIn(0, 80) / 100f))) else Modifier)
         .then(touchHighlight)
-        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, outline.edges[0].dp, outline.edges[1].dp, outline.edges[2].dp, outline.edges[3].dp) else Modifier)
+        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, widthAt(0), widthAt(1), widthAt(2), widthAt(3)) else Modifier)
 }

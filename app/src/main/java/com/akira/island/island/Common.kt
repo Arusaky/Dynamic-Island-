@@ -104,7 +104,7 @@ fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
     val damping = if (s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
-        ExpandStyle.SWING -> tween(if (s.reduceEffects) animDurationMs(s) else cameraSwingDurationMs(s), easing = FastOutSlowInEasing)
+        ExpandStyle.SOFT -> softExpansionSpec(s)
         ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
         ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
         ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
@@ -114,7 +114,7 @@ fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
 /** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
 fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
     ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SWING, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
+    ExpandStyle.SOFT, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
     else -> spring(stiffness = animStiffness(s) * 6f)
 }
 

@@ -64,7 +64,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 }
             } finally { lightCallback?.invoke(GlassTilt.Zero) }
         }
-    }, contentAlignment = if (settings.cameraSwing && canExpand) Alignment.TopCenter else Alignment.TopStart) {
+    }, contentAlignment = if (settings.softExpansion && canExpand) Alignment.TopCenter else Alignment.TopStart) {
         CompositionLocalProvider(LocalIslandPreview provides true, LocalGlassTilt provides light) {
             IslandTheme {
                 val pair = twoActivities && !card && (scene == PreviewScene.MUSIC || scene == PreviewScene.TIMER)
@@ -72,7 +72,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                 if (pair) {
                     IslandRow(slot, settings, if (settings.preferMusic) Act.MediaA(media) else Act.TimerA(timer), false, null,
                         BatteryInfo(72), settings.bubble, if (settings.preferMusic) Act.TimerA(timer) else Act.MediaA(media), false, {}, {})
-                } else if (settings.cameraSwing && canExpand) {
+                } else if (settings.softExpansion && canExpand) {
                     IslandRow(slot, settings, act, card, null, BatteryInfo(72), false, null, false, {}, {},
                         fixedViewport = fixedViewport)
                 } else IslandBody(act, card && canExpand, settings, null, BatteryInfo(72, false), false, {})

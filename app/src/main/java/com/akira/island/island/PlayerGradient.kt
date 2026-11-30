@@ -90,6 +90,7 @@ internal fun playerGradient(
     media: MediaInfo?,
     glass: Boolean,
     animated: Boolean,
+    rotation: Int = 0,
 ): Modifier {
     val colors = remember(media?.accent, media?.artworkSecondaryAccent) {
         media?.let { playerGradientColors(it.accent, it.artworkSecondaryAccent) }
@@ -115,7 +116,7 @@ internal fun playerGradient(
     return Modifier.drawWithCache {
         val base = main.value
         val glow = highlight.value
-        val vertical = Brush.verticalGradient(
+        val vertical = screenVerticalGradient(rotation,
             0f to PlayerBackdropDark.copy(alpha = base.alpha * 0.12f),
             0.24f to PlayerBackdropDark.copy(alpha = base.alpha * 0.18f),
             0.54f to base.copy(alpha = base.alpha * 0.58f),
@@ -132,7 +133,7 @@ internal fun playerGradient(
         )
         onDrawBehind {
             drawRect(vertical)
-            val center = playerAmbientPosition(time.value)
+            val center = screenToCameraPosition(playerAmbientPosition(time.value), rotation)
             translate(size.width * center.x, size.height * center.y) {
                 drawCircle(halo, center = Offset.Zero, radius = radius, alpha = 0.69f)
             }

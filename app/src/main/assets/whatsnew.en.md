@@ -1,7 +1,7 @@
 ## 🆕 Added
 
 - 🎚️ The experimental track rhythm uses AcousticBrainz beat timings without audio permission. Other tracks use the 1.7.2 equalizer animation.
-- ↪️ The With rotation style swings the card out of the camera capsule and back in portrait and landscape.
+- ↪️ Soft expansion keeps the island anchored at the camera. Controls fade in as it grows, and open cards blend into each other.
 - 🎛️ One event toggle each for charging, Wi-Fi, Bluetooth headphones, USB, and airplane mode. Each switch controls both events in its pair.
 - ❤️ Save or unsave tracks from the Spotify player when it exposes that action to Android.
 - 🇺🇦 Restored Ukrainian, including the first-launch setup screens.

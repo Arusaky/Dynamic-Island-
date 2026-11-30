@@ -25,9 +25,8 @@ import androidx.compose.animation.core.spring
 import com.akira.island.core.tr
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.AppearancePreview
-import com.akira.island.island.CAMERA_SWING_GAP_DP
 import com.akira.island.island.ISLAND_PAD_DP
-import com.akira.island.island.cameraSwing
+import com.akira.island.island.softExpansion
 import com.akira.island.island.expandedWidth
 import com.akira.island.island.IslandType
 import com.akira.island.island.PreviewScene
@@ -48,7 +47,7 @@ fun SettingsPreview(
 ) {
     val s by SettingsRepo.state.collectAsState()
     val context = LocalContext.current
-    val swingPreview = onExpand != null && s.cameraSwing
+    val softPreview = onExpand != null && s.softExpansion
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     var light by remember { mutableStateOf(GlassTilt.Zero) }
     val lightX by animateFloatAsState(light.x, spring(dampingRatio = 1f, stiffness = 250f), label = "glassLightX")
@@ -63,18 +62,18 @@ fun SettingsPreview(
                 Text(if (card) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), color = Color.White, fontSize = 12.sp)
             } else Text(if (event != null) tr("Пример события", "Sample event") else if (twoActivities && scene != PreviewScene.IDLE && scene != PreviewScene.MESSAGE) tr("Музыка + таймер", "Music + timer") else if (card) tr("Раскрытая карточка", "Expanded card") else tr("Капсула", "Capsule"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
         }
-        Box(Modifier.fillMaxWidth().height(if (card || swingPreview) 155.dp else 85.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(if (card || softPreview) 155.dp else 85.dp), contentAlignment = Alignment.Center) {
             // Preview the real dimensions, then scale down only to fit the sample board.
             if (!eventShown || respectVisibility && scene == PreviewScene.IDLE && s.hideIdle) Text(tr("Пример скрыт", "Preview hidden"), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             else Layout(content = { AppearancePreview(s, card, scene, event, notificationStyle, twoActivities,
                 light = GlassTilt(lightX, lightY),
                 onLight = if (s.liquidGlass && !s.reduceEffects) ({ light = it }) else null,
-                fixedViewport = swingPreview) }) { measurables, constraints ->
+                fixedViewport = softPreview) }) { measurables, constraints ->
                 val max = 600.dp.roundToPx()
-                // Keep the camera in the same place and at the same scale throughout the swing preview.
-                val viewport = if (swingPreview) Constraints.fixed(
+                // Keep the camera in the same place and at the same scale throughout the expansion preview.
+                val viewport = if (softPreview) Constraints.fixed(
                     (expandedWidth(screenWidth, s) + (2 * ISLAND_PAD_DP).dp).roundToPx().coerceIn(1, max),
-                    (210.dp * (s.contentScale / 100f) + (s.heightDp + 2 * ISLAND_PAD_DP + CAMERA_SWING_GAP_DP).dp)
+                    (210.dp * (s.contentScale / 100f) + (s.heightDp + 2 * ISLAND_PAD_DP).dp)
                         .roundToPx().coerceIn(1, max),
                 ) else Constraints(maxWidth = max, maxHeight = max)
                 val p = measurables.single().measure(viewport)

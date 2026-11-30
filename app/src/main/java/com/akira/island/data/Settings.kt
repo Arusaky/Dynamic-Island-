@@ -32,7 +32,7 @@ enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
     SPRING("Пружина", "Spring"),
     @SerialName("SMOOTH")
-    SWING("С поворотом", "With rotation"),
+    SOFT("Мягкое раскрытие", "Soft expansion"),
     HYPEROS("Быстрое раскрытие (HyperOS)", "Quick expansion (HyperOS)"),
     INSTANT("Без анимации", "No animation"),
     ;
