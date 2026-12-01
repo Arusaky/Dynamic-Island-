@@ -38,6 +38,15 @@ object Controls {
         IslandBus.focus.value = null
     }
 
+    /** Ставит MediaMonitor: показать плеер на [step] позиций дальше (можно сразу на несколько). */
+    @Volatile var mediaSwitcher: ((Int) -> Unit)? = null
+
+    /** Показывает другой плеер из тех, где что-то загружено; остаётся, пока другой не заиграет сам. */
+    fun switchMediaSource(step: Int) {
+        IslandBus.mediaSwitchDirection = if (step < 0) -1 else 1
+        mediaSwitcher?.invoke(step)
+    }
+
     // Плеер
 
     /** Своя кнопка плеера — «Нравится» или «Не нравится». */
@@ -315,7 +324,23 @@ object Controls {
     const val TEST_LIVE = "test-live"
 
     /** Куда выводится звук: системная панель громкости с выбором устройства. */
+    /** Телефон на One UI (Samsung): в его SystemUI есть своя панель вывода звука. */
+    val isOneUi: Boolean by lazy {
+        Build.MANUFACTURER.equals("samsung", ignoreCase = true) &&
+            runCatching { Build.VERSION::class.java.getField("SEM_PLATFORM_INT").getInt(null) > 0 }.getOrDefault(true)
+    }
+
+    /**
+     * Вывод звука. В One UI открывается та же панель, что One UI открывает со своей музыкальной карточки
+     * (песня, «Этот телефон», наушники и их громкость); на других телефонах — панель громкости.
+     */
     fun openOutput(context: Context) {
+        if (isOneUi) {
+            val sent = runCatching {
+                context.sendBroadcast(Intent("com.android.systemui.action.OPEN_MEDIA_OUTPUT").setPackage("com.android.systemui"))
+            }.isSuccess
+            if (sent) { collapse(); return }
+        }
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             Intent(Settings.Panel.ACTION_VOLUME)
         } else {

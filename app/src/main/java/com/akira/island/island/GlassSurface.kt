@@ -62,6 +62,40 @@ internal fun Modifier.outsideSurfaceShadow(shape: Shape, elevation: Dp): Modifie
 }
 
 /**
+ * Матовое стекло: полупрозрачная заливка с мягким матовым слоем и тонкой кромкой,
+ * без бликов, линзы и реакции на наклон.
+ */
+fun Modifier.frostedSurface(
+    shape: Shape,
+    base: Color,
+    opacity: Float,
+): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val path = when (outline) {
+        is Outline.Generic -> outline.path
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+    }
+    val density = glassBodyDensity(opacity)
+    val body = base.copy(alpha = base.alpha * density)
+    val frost = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.08f * (1f - density * 0.45f)), Color.White.copy(alpha = 0.02f)),
+    )
+    val edge = Color.White.copy(alpha = 0.14f)
+    val stroke = Stroke(width = 0.75.dp.toPx())
+    onDrawWithContent {
+        if (size.width > 0f && size.height > 0f) {
+            clipPath(path) {
+                drawRect(body)
+                drawRect(frost)
+                drawOutline(outline, edge, style = stroke)
+            }
+        }
+        drawContent()
+    }
+}
+
+/**
  * A tinted optical surface: quiet center, a convex rim and coherent two-axis lighting.
  * This does not sample other apps' windows. All light is behind the content; it never
  * blurs text or washes out controls. The path also clips circles and the camera notch.

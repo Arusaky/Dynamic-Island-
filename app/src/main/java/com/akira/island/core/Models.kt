@@ -25,12 +25,17 @@ data class MediaInfo(
     /** «Нравится» и «Не нравится» из самого плеера (Яндекс Музыка, YouTube Music и др.), если он их даёт */
     val like: PlayerAction? = null,
     val dislike: PlayerAction? = null,
+    /** Цвет, который One UI взял бы для этой обложки (см. oneUiAccent); null, пока обложка не разобрана. */
+    val oneUiAccent: Color? = null,
 ) {
     fun positionAt(now: Long): Long {
         val p = if (playing) positionMs + ((now - positionTime) * speed).toLong() else positionMs
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 }
+
+/** Плеер, в котором что-то загружено, — для переключения между несколькими (YouTube, YouTube Music…). */
+data class MediaSourceInfo(val pkg: String, val title: String, val playing: Boolean)
 
 /** Своя кнопка плеера: что отправить ему и включена ли она уже (трек уже нравится). */
 data class PlayerAction(val action: String, val on: Boolean)

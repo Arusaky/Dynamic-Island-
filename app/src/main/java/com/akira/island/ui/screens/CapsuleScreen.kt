@@ -1,5 +1,20 @@
 package com.akira.island.ui.screens
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import com.akira.island.ui.HsvColorPickerDialog
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Title
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.ZoomOutMap
+import androidx.compose.material.icons.rounded.Brightness6
 import com.akira.island.island.PreviewScene
 import androidx.compose.runtime.saveable.rememberSaveable
 
@@ -64,9 +79,11 @@ import com.akira.island.core.Tints
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.Elasticity
+import com.akira.island.data.CompactTrackInfo
 import com.akira.island.data.ExpandStyle
 import com.akira.island.data.FxRate
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.PlayerStyle
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.ChoiceDialog
 import com.akira.island.ui.Group
@@ -140,6 +157,8 @@ fun LookScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     var card by rememberSaveable { mutableStateOf(false) }
     var scene by rememberSaveable { mutableStateOf(PreviewScene.MUSIC) }
+    var playerStyleDialog by remember { mutableStateOf(false) }
+    var trackInfoDialog by remember { mutableStateOf(false) }
     Page(tr("Размер и форма", "Size and shape"), onBack, preview = { SettingsPreview(card, scene, onScene = { scene = it }) }) {
         ChoiceStrip(listOf(false, true), card, { if (it) tr("Карточка", "Card") else tr("Капсула", "Capsule") }) { card = it }
         if (!card) {
@@ -152,6 +171,22 @@ fun LookScreen(onBack: () -> Unit) {
                 }
                 GroupSlider(Pos.Last, Icons.Rounded.SwapHoriz, tr("Добавить ширину", "Extra width"), s.activeWidth.toFloat(), 0f..200f, "+${s.activeWidth} dp", color = Tile.Blue) {
                     v -> SettingsRepo.update { copy(activeWidth = (v / 5).toInt() * 5) }
+                }
+            }
+            SectionHeader(tr("Плеер", "Player"))
+            Group {
+                GroupItem(if (s.compactTrackInfo != CompactTrackInfo.NONE) Pos.First else Pos.Single, Icons.Rounded.Title,
+                    tr("Песня в свёрнутом острове", "Song in the collapsed island"),
+                    s.compactTrackInfo.title, color = Tile.Pink, onClick = { scene = PreviewScene.MUSIC; trackInfoDialog = true })
+                if (s.compactTrackInfo != CompactTrackInfo.NONE) {
+                    GroupSlider(Pos.Last, Icons.Rounded.WidthNormal, tr("Макс. ширина с песней", "Max width with the song"),
+                        s.compactMediaMaxWidth.toFloat(), 0f..400f,
+                        if (s.compactMediaMaxWidth <= 0) tr("Авто", "Auto") else "${s.compactMediaMaxWidth} dp", color = Tile.Pink) { v ->
+                        scene = PreviewScene.MUSIC
+                        // Меньше 120 dp не помещается даже обложка — этот участок означает «авто»
+                        val w = (v / 10).toInt() * 10
+                        SettingsRepo.update { copy(compactMediaMaxWidth = if (w < 120) 0 else w) }
+                    }
                 }
             }
         } else {
@@ -169,6 +204,13 @@ fun LookScreen(onBack: () -> Unit) {
             }
             SettingsHint(tr("Ограничивает длинные карточки: внутри появится прокрутка. Короткие карточки не растягиваются.",
                 "Limits long cards, which scroll inside. Short cards are not stretched."))
+            // Где стоит раскрытый остров — рядом с его размерами, превью карточки сразу показывает сдвиг
+            GroupToggle(Pos.Single, Icons.Rounded.VerticalAlignBottom, tr("Под строкой состояния", "Below the status bar"),
+                tr("Раскрытый остров опускается и не закрывает время, заряд и значки", "The expanded island moves down and doesn't cover the time, battery and icons"),
+                s.expandBelowStatusBar, color = Tile.Blue) { v -> SettingsRepo.update { copy(expandBelowStatusBar = v) } }
+            SectionHeader(tr("Плеер", "Player"))
+            GroupItem(Pos.Single, Icons.Rounded.Style, tr("Стиль плеера", "Player style"),
+                s.playerStyle.title, color = Tile.Purple, onClick = { scene = PreviewScene.MUSIC; playerStyleDialog = true })
         }
         SectionHeader(tr("Скругление углов", "Rounded corners"))
         val radius = if (card) s.expandedCornerRadius else s.cornerRadius
@@ -183,6 +225,14 @@ fun LookScreen(onBack: () -> Unit) {
                 v -> SettingsRepo.update { copy(notchTopRadius = v.roundToInt()) }
             }
         }
+    }
+    if (trackInfoDialog) {
+        ChoiceDialog(tr("Песня в свёрнутом острове", "Song in the collapsed island"), CompactTrackInfo.entries, s.compactTrackInfo, { it.title },
+            { v -> SettingsRepo.update { copy(compactTrackInfo = v) } }) { trackInfoDialog = false }
+    }
+    if (playerStyleDialog) {
+        ChoiceDialog(tr("Стиль плеера", "Player style"), PlayerStyle.entries, s.playerStyle, { it.title },
+            { v -> SettingsRepo.update { copy(playerStyle = v) } }) { playerStyleDialog = false }
     }
 }
 
@@ -238,9 +288,46 @@ private fun effectsSummary(s: IslandSettings): String {
     return if (on.isEmpty()) tr("Все выключены", "All off") else on.joinToString(", ").replaceFirstChar { it.uppercase() }
 }
 
+/** Что сейчас делает «Следовать за голосом» и какое разрешение ему нужно. */
+private fun voiceHint(status: com.akira.island.service.VoiceStatus, on: Boolean, denied: Boolean): String {
+    val privacy = tr(
+        "Android выдаёт уровень звука, который сейчас играет, только с разрешением на запись аудио. Микрофон не используется, звук не сохраняется и никуда не отправляется. Голос выделяется по частотам, а не настоящим разделением дорожек.",
+        "Android only provides the level of the sound that's playing with the record audio permission. The microphone isn't used, and no audio is saved or sent anywhere. Vocals are picked out by frequency, not true track separation.",
+    )
+    val state = when {
+        denied -> tr("Без разрешения на звук остров не может следовать за музыкой.", "Without audio permission the island can't follow the music.")
+        !on -> null
+        status == com.akira.island.service.VoiceStatus.LISTENING -> tr("Слушает: свечение и полоски следуют за голосом.", "Listening: the glow and bars follow the vocals.")
+        status == com.akira.island.service.VoiceStatus.NO_SIGNAL -> tr("Музыка играет, но система не отдаёт её звук (бывает при некоторых плеерах или наушниках). Пока — обычные эффекты.",
+            "Music is playing but the system isn't sharing its sound (happens with some players or headphones). Regular effects for now.")
+        status == com.akira.island.service.VoiceStatus.UNAVAILABLE -> tr("На этом телефоне чтение звука недоступно.", "Reading the sound isn't available on this phone.")
+        status == com.akira.island.service.VoiceStatus.NO_PERMISSION -> tr("Нет разрешения на звук.", "No audio permission.")
+        else -> tr("Включится, когда заиграет музыка.", "Turns on when music plays.")
+    }
+    return listOfNotNull(state, privacy).joinToString(" ")
+}
+
+private fun glowSoftnessLabel(v: Int): String = when {
+    v < 34 -> tr("Плотное", "Tight")
+    v <= 66 -> tr("Ровное", "Even")
+    else -> tr("Рассеянное", "Diffuse")
+} + " · $v%"
+
+/** Краткое описание текущих настроек свечения для строки в «Эффектах». */
+private fun glowSummary(s: IslandSettings): String {
+    val parts = mutableListOf("${s.glowStrength}%")
+    when {
+        s.glowCustomColor -> parts += String.format(java.util.Locale.ROOT, "#%06X", s.glowColor and 0xFFFFFF)
+        s.glowAmbient -> parts += "Ambient"
+        else -> parts += tr("Цвет обложки", "Artwork color")
+    }
+    if (s.audioReactive) parts += tr("Следовать за голосом", "Follow the vocals")
+    return parts.joinToString(" · ")
+}
+
 /** «Эффекты»: каждый живой эффект острова включается и выключается отдельно. */
 @Composable
-fun EffectsScreen(onBack: () -> Unit) {
+fun EffectsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     var rateDialog by remember { mutableStateOf(false) }
     Page(tr("Эффекты", "Effects"), onBack, action = {
@@ -279,13 +366,17 @@ fun EffectsScreen(onBack: () -> Unit) {
 
         SectionHeader(tr("Свечение", "Glow"))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Flare, tr("Свечение обложки", "Artwork glow"),
-                tr("Мягкий ореол цвета обложки вокруг острова, пока играет музыка", "A soft halo in the artwork's color around the island while music plays"),
-                s.fxGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(fxGlow = v) } }
-            GroupToggle(Pos.Last, Icons.Rounded.Contactless, tr("Волны оплаты", "Payment waves"),
+            GroupToggle(Pos.First, Icons.Rounded.Contactless, tr("Волны оплаты", "Payment waves"),
                 tr("Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами на «Оплачено»",
                     "NFC waves around the island while waiting for the reader, and a burst of sparks on Paid"),
                 s.fxPay, color = Tile.Teal) { v -> SettingsRepo.update { copy(fxPay = v) } }
+            GroupToggle(if (s.fxGlow) Pos.Middle else Pos.Last, Icons.Rounded.Flare, tr("Свечение обложки", "Artwork glow"),
+                tr("Мягкий ореол цвета обложки вокруг острова, пока играет музыка", "A soft halo in the artwork's color around the island while music plays"),
+                s.fxGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(fxGlow = v) } }
+            if (s.fxGlow) {
+                GroupItem(Pos.Last, Icons.Rounded.Tune, tr("Настройка свечения", "Glow settings"), glowSummary(s),
+                    color = Tile.Purple, onClick = { open(Screen.GLOW) }) { Arrow() }
+            }
         }
 
         SectionHeader(tr("Батарея", "Battery"))
@@ -298,6 +389,89 @@ fun EffectsScreen(onBack: () -> Unit) {
     if (rateDialog) {
         ChoiceDialog(tr("Частота эквалайзера", "Equalizer frame rate"), FxRate.entries, s.fxRate, { it.title },
             { v -> SettingsRepo.update { copy(fxRate = v) } }) { rateDialog = false }
+    }
+}
+
+/** «Настройка свечения»: сила, дальность, мягкость, цвет и реакция на голос. */
+@Composable
+fun GlowScreen(onBack: () -> Unit) {
+    val s by SettingsRepo.state.collectAsState()
+    var glowColorDialog by remember { mutableStateOf(false) }
+    var glowPicker by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voiceStatus by com.akira.island.core.IslandBus.voiceStatus.collectAsState()
+    var permissionDenied by remember { mutableStateOf(false) }
+    // Разрешение спрашиваем, только когда включают пункт
+    val audioPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        permissionDenied = !granted
+        if (granted) SettingsRepo.update { copy(audioReactive = true) }
+    }
+    Page(tr("Настройка свечения", "Glow settings"), onBack, action = {
+        Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { SettingsRepo.resetGlow() })
+    }, preview = { SettingsPreview(scene = PreviewScene.MUSIC) }) {
+        Group {
+            GroupSlider(Pos.First, Icons.Rounded.Brightness6, tr("Сила", "Strength"), s.glowStrength.toFloat(), 10f..100f,
+                "${s.glowStrength}%", color = Tile.Purple) { v -> SettingsRepo.update { copy(glowStrength = v.roundToInt()) } }
+            GroupSlider(Pos.Middle, Icons.Rounded.ZoomOutMap, tr("Дальность", "Reach"), s.glowSpread.toFloat(), 4f..40f,
+                "${s.glowSpread} dp", color = Tile.Blue) { v -> SettingsRepo.update { copy(glowSpread = v.roundToInt()) } }
+            GroupSlider(Pos.Middle, Icons.Rounded.BlurOn, tr("Мягкость", "Softness"), s.glowSoftness.toFloat(), 0f..100f,
+                glowSoftnessLabel(s.glowSoftness), color = Tile.Indigo) { v -> SettingsRepo.update { copy(glowSoftness = v.roundToInt()) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.Favorite, tr("Дыхание", "Breathing"),
+                tr("Свечение медленно усиливается и затихает, пока играет музыка", "The glow slowly swells and fades while music plays"),
+                s.glowPulse, color = Tile.Pink) { v -> SettingsRepo.update { copy(glowPulse = v) } }
+            GroupItem(Pos.Last, Icons.Rounded.Palette, tr("Цвет свечения", "Glow color"),
+                when {
+                    s.glowCustomColor -> String.format(java.util.Locale.ROOT, "#%06X", s.glowColor and 0xFFFFFF)
+                    s.glowAmbient -> tr("Ambient: цвета по краям обложки", "Ambient: colors from the artwork's edges")
+                    else -> tr("Цвет обложки", "Artwork color")
+                },
+                color = Tile.Orange, onClick = { glowColorDialog = true }) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(if (s.glowCustomColor) Color(s.glowColor) else Ui.IconBg))
+            }
+        }
+
+        Group {
+            GroupToggle(if (s.audioReactive) Pos.First else Pos.Single, Icons.Rounded.RecordVoiceOver, tr("Следовать за голосом", "Follow the vocals"),
+                tr("Свечение и полоски следуют за громкостью голоса в песне",
+                    "The glow and the bars follow how loud the vocals are in the song"),
+                s.audioReactive, color = Tile.Pink) { v ->
+                if (!v) SettingsRepo.update { copy(audioReactive = false) }
+                else if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    SettingsRepo.update { copy(audioReactive = true) }
+                } else audioPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+            if (s.audioReactive) {
+                GroupSlider(Pos.Last, Icons.Rounded.GraphicEq, tr("Чувствительность", "Sensitivity"), s.audioSensitivity.toFloat(), 0f..100f,
+                    "${s.audioSensitivity}%", color = Tile.Pink) { v -> SettingsRepo.update { copy(audioSensitivity = v.roundToInt()) } }
+            }
+        }
+        if (s.audioReactive || permissionDenied) {
+            SettingsHint(voiceHint(voiceStatus, s.audioReactive, permissionDenied))
+        }
+    }
+
+    if (glowColorDialog) {
+        // 0 — цвет обложки, 1 — Ambient (как в YouTube), 2 — свой цвет
+        val mode = when { s.glowCustomColor -> 2; s.glowAmbient -> 1; else -> 0 }
+        ChoiceDialog(tr("Цвет свечения", "Glow color"), listOf(0, 1, 2), mode,
+            { when (it) {
+                1 -> tr("Ambient — цвета по краям обложки, как в YouTube", "Ambient — colors from the artwork's edges, like YouTube")
+                2 -> tr("Свой цвет…", "Custom color…")
+                else -> tr("Цвет обложки", "Artwork color")
+            } },
+            { picked -> when (picked) {
+                2 -> glowPicker = true
+                1 -> SettingsRepo.update { copy(glowCustomColor = false, glowAmbient = true) }
+                else -> SettingsRepo.update { copy(glowCustomColor = false, glowAmbient = false) }
+            } }) { glowColorDialog = false }
+    }
+    if (glowPicker) {
+        HsvColorPickerDialog(s.glowColor, { glowPicker = false }) { color ->
+            SettingsRepo.update { copy(glowCustomColor = true, glowAmbient = false, glowColor = color) }
+            glowPicker = false
+        }
     }
 }
 

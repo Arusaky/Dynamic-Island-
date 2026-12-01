@@ -24,7 +24,7 @@ internal fun backdropAllowed(requested: Boolean, enabled: Boolean, visible: Bool
 internal fun backdropTransmits(s: com.akira.island.data.IslandSettings, card: Boolean = true): Boolean {
     val color = if (card && s.expandedColorEnabled) s.expandedColor else s.color
     val alpha = ((color ushr 24) and 255).toFloat() / 255f
-    val density = if (s.liquidGlass) com.akira.island.core.glassBodyDensity(s.glassOpacity / 100f)
+    val density = if (s.usesBackdropBlur) com.akira.island.core.glassBodyDensity(s.glassOpacity / 100f)
         else s.islandOpacity.coerceIn(20, 100) / 100f
     return alpha * density < 1f
 }
@@ -51,12 +51,29 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
     private var listening = false
     private var corrections = 0
     private var appliedBlurRadius = -1
+    private var appliedCorner = -1f
+    private var content: View? = null
     private var positionBiasX = 0
     private var positionBiasY = 0
+    /** Стандартное размытие Android между окнами; на многих Samsung оно выключено. */
+    private val platformBlur: Boolean get() = Build.VERSION.SDK_INT >= 31 &&
+        runCatching { manager.isCrossWindowBlurEnabled }.getOrDefault(false)
     private fun setBlurRadius(window: android.view.Window, radius: Int) {
-        if (Build.VERSION.SDK_INT >= 31 && appliedBlurRadius != radius) {
-            window.setBackgroundBlurRadius(radius)
+        if (Build.VERSION.SDK_INT < 31) return
+        if (platformBlur) {
+            if (appliedBlurRadius != radius) {
+                window.setBackgroundBlurRadius(radius)
+                appliedBlurRadius = radius
+            }
+            return
+        }
+        // One UI: своё размытие в реальном времени, на вью во всё окно
+        val view = content ?: return
+        val cornerPx = maxOf(topCorner, corner)
+        if (appliedBlurRadius == radius && appliedCorner == cornerPx) return
+        if (SamsungBlur.apply(view, radius, cornerPx)) {
             appliedBlurRadius = radius
+            appliedCorner = cornerPx
         }
     }
     // WindowManager may apply a different parent/content origin to an accessibility sub-window.
@@ -87,7 +104,7 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
     private val attach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = render()
         override fun onViewDetachedFromWindow(v: View) {
-            runCatching { dialog?.dismiss() }; dialog = null
+            runCatching { dialog?.dismiss() }; dialog = null; content = null
         }
     }
 
@@ -100,8 +117,7 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         }
     }
 
-    val supported: Boolean get() = Build.VERSION.SDK_INT >= 31 && !failed &&
-        runCatching { manager.isCrossWindowBlurEnabled }.getOrDefault(false)
+    val supported: Boolean get() = Build.VERSION.SDK_INT >= 31 && !failed && (platformBlur || SamsungBlur.available)
     val showing: Boolean get() = dialog?.isShowing == true && dialog?.window?.decorView?.visibility == View.VISIBLE
 
     fun update(area: Rect, cornerPx: Float, enabled: Boolean, topCornerPx: Float = cornerPx, strengthPercent: Int = 50) {
@@ -127,6 +143,7 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         runCatching {
             val d = dialog ?: Dialog(context, R.style.IslandBackdrop).also {
                 appliedBlurRadius = -1
+                appliedCorner = -1f
                 val w = checkNotNull(it.window)
                 w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA)
                 w.setBackgroundDrawable(background)
@@ -146,7 +163,8 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
                     WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
-                it.setContentView(View(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS })
+                it.setContentView(View(context).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS }
+                    .also { view -> content = view })
                 w.decorView.viewTreeObserver.addOnPreDrawListener(align)
                 dialog = it
             }
@@ -173,7 +191,7 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         }.onFailure {
             failed = true
             rejection.value = true
-            runCatching { dialog?.dismiss() }; dialog = null
+            runCatching { dialog?.dismiss() }; dialog = null; content = null
         }
     }
 
@@ -184,6 +202,6 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         closed = true
         parent.removeOnAttachStateChangeListener(attach)
         if (Build.VERSION.SDK_INT >= 31 && listening) runCatching { manager.removeCrossWindowBlurEnabledListener(listener) }
-        runCatching { dialog?.dismiss() }; dialog = null
+        runCatching { dialog?.dismiss() }; dialog = null; content = null
     }
 }

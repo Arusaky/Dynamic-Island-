@@ -1,6 +1,12 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.akira.island.ui.screens
 
+import com.akira.island.ui.Group
+import androidx.compose.material.icons.rounded.OpenInFull
+import com.akira.island.ui.Tile
+import com.akira.island.ui.Pos
+import com.akira.island.ui.GroupToggle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,14 +100,30 @@ fun ColorsScreen(onBack: () -> Unit) {
             "Color, opacity and widths follow the capsule. If the capsule has no border, neither does the card."))
         if (s.borderMode(card) == BorderMode.CUSTOM) {
             if (!card) {
-                ChoiceStrip(listOf(false, true), s.outlineFromArt, { if (it) tr("Цвет активности", "Activity color") else tr("Свой цвет", "Custom color") }) {
-                    SettingsRepo.update { copy(outlineFromArt = it) }
+                // 0 — свой цвет, 1 — цвет активности, 2 — Ambient (каждая сторона — цвет своего края обложки)
+                val edgeMode = when { !s.outlineFromArt -> 0; s.outlineAmbient -> 2; else -> 1 }
+                ChoiceStrip(listOf(0, 1, 2), edgeMode, { when (it) {
+                    1 -> tr("Цвет активности", "Activity color")
+                    2 -> tr("Ambient — цвета по краям обложки, как в YouTube", "Ambient — colors from the artwork's edges, like YouTube")
+                    else -> tr("Свой цвет", "Custom color")
+                } }) { mode ->
+                    SettingsRepo.update { copy(outlineFromArt = mode != 0, outlineAmbient = mode == 2) }
                 }
             }
             if (card || !s.outlineFromArt) Swatches(lineColors, if (card) s.expandedOutlineColor else s.outlineColor) { color ->
                 SettingsRepo.update { if (card) copy(expandedOutlineColor = color) else copy(outlineColor = color) }
             }
-            else SettingsHint(tr("В примере показан цвет выбранной активности; при музыке он берётся из обложки.", "The preview uses the selected activity color; music uses its artwork color."))
+            else {
+                SettingsHint(if (s.outlineAmbient) tr("С музыкой каждая сторона рамки берёт цвет своего края обложки; у других активностей — их цвет.",
+                    "With music each side of the border takes the color of that edge of the artwork; other activities use their color.")
+                    else tr("В примере показан цвет выбранной активности; при музыке он берётся из обложки.", "The preview uses the selected activity color; music uses its artwork color."))
+                if (s.outlineAmbient) {
+                    GroupToggle(Pos.Single, Icons.Rounded.OpenInFull, tr("Ambient только в раскрытом", "Ambient only when expanded"),
+                        tr("В капсуле рамка остаётся цветом активности; цвета по краям обложки — только у раскрытого острова",
+                            "The capsule keeps the activity color; the artwork's edge colors appear only on the expanded island"),
+                        s.outlineAmbientExpandedOnly, color = Tile.Indigo) { v -> SettingsRepo.update { copy(outlineAmbientExpandedOnly = v) } }
+                }
+            }
             ChoiceStrip(BorderWidths.entries, s.borderWidths(card), { if (it == BorderWidths.UNIFORM) tr("Одинаковая толщина", "Uniform width") else tr("По сторонам", "Per edge") }) {
                 mode -> SettingsRepo.update { withBorderWidths(card, mode) }
             }
@@ -134,15 +156,15 @@ fun ColorsScreen(onBack: () -> Unit) {
 
         SectionHeader(tr("Материал и эффекты", "Material and effects"))
         SettingsHint(tr("Общие для капсулы и карточек. Пример сверху показывает выбранный вид.", "Shared by the capsule and cards. The preview above shows the selected appearance."))
-        ChoiceStrip(listOf(false, true), s.liquidGlass, { if (it) tr("Стекло", "Glass") else tr("Обычная заливка", "Plain fill") }) {
-            SettingsRepo.update { copy(liquidGlass = it) }
+        ChoiceStrip(IslandMaterial.entries, s.material, { it.title }) {
+            SettingsRepo.update { withMaterial(it) }
         }
-        GroupSlider(Pos.Single, Icons.Rounded.Opacity, if (s.liquidGlass) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
-            (if (s.liquidGlass) s.glassOpacity else s.islandOpacity).toFloat(), if (s.liquidGlass) 40f..100f else 20f..100f,
-            "${if (s.liquidGlass) s.glassOpacity else s.islandOpacity}%", color = Tile.Teal) { v ->
-            SettingsRepo.update { if (liquidGlass) copy(glassOpacity = v.toInt()) else copy(islandOpacity = v.toInt()) }
+        GroupSlider(Pos.Single, Icons.Rounded.Opacity, if (s.usesBackdropBlur) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
+            (if (s.usesBackdropBlur) s.glassOpacity else s.islandOpacity).toFloat(), if (s.usesBackdropBlur) 40f..100f else 20f..100f,
+            "${if (s.usesBackdropBlur) s.glassOpacity else s.islandOpacity}%", color = Tile.Teal) { v ->
+            SettingsRepo.update { if (usesBackdropBlur) copy(glassOpacity = v.toInt()) else copy(islandOpacity = v.toInt()) }
         }
-        if (s.liquidGlass) {
+        if (s.usesBackdropBlur) {
             Box(Modifier.testTag("glass-blur-strength")) {
                 GroupSlider(Pos.Single, Icons.Rounded.BlurOn, tr("Сила размытия", "Blur strength"),
                     s.glassBlurStrength.coerceIn(0,100).toFloat(),0f..100f,"${s.glassBlurStrength.coerceIn(0,100)}%",color=Tile.Teal) { value ->
@@ -157,7 +179,7 @@ fun ColorsScreen(onBack: () -> Unit) {
             v -> SettingsRepo.update { copy(bottomGradient = v.toInt()) }
         }
         SettingsHint(tr("Затемнение видно на светлой заливке. На чёрном цвете разницы не будет.", "Bottom shading is visible on light fills. It has no visible effect on black."))
-        if (s.liquidGlass) SettingsHint(when {
+        if (s.usesBackdropBlur) SettingsHint(when {
             s.reduceEffects -> tr("Размытие отключено режимом уменьшения эффектов; материал стекла сохранён.", "Blur is disabled by Reduce effects; the glass material is retained.")
             blurRejected || !blurAvailable -> tr("Системное размытие сейчас недоступно; прозрачность и блики стекла сохраняются.", "System blur is currently unavailable; glass transparency and reflections remain.")
             !islandRunning -> tr("Размытие встроено в стекло и появится после включения острова.", "Blur is part of the glass and appears when the island is running.")
@@ -165,8 +187,14 @@ fun ColorsScreen(onBack: () -> Unit) {
             else -> tr("Сила размытия меняет фон, плотность стекла — его заливку. Изменения применяются к острову и второму кружочку.",
                 "Blur strength changes the background; glass density changes its tint. Changes apply to the island and activity bubble.")
         })
-        GroupToggle(Pos.Single, Icons.Rounded.Tonality, tr("Тень", "Shadow"), tr("Заметна на светлом фоне; режим «Уменьшить эффекты» отключает её.", "Visible on light backgrounds; Reduce effects disables it."), s.shadow, color = Tile.Gray) {
-            v -> SettingsRepo.update { copy(shadow = v) }
+        Group {
+            GroupToggle(Pos.First, Icons.Rounded.Tonality, tr("Тень", "Shadow"), tr("Заметна на светлом фоне; режим «Уменьшить эффекты» отключает её.", "Visible on light backgrounds; Reduce effects disables it."), s.shadow, color = Tile.Gray) {
+                v -> SettingsRepo.update { copy(shadow = v) }
+            }
+            GroupToggle(Pos.Last, Icons.Rounded.Tune, tr("Выравнивать яркие цвета", "Balance vivid colors"),
+                tr("Очень яркие обложки (жёлтые, зелёные, голубые) обводятся и светятся мягче, особенно в капсуле",
+                    "Very bright covers (yellow, green, cyan) outline and glow more softly, especially in the capsule"),
+                s.glowBalance, color = Tile.Teal) { v -> SettingsRepo.update { copy(glowBalance = v) } }
         }
 
         SectionHeader(tr("Основные кнопки", "Main controls"))
@@ -197,7 +225,8 @@ private fun rememberBackdropAvailability(): Boolean {
             if (android.os.Build.VERSION.SDK_INT >= 31 && registered) runCatching { manager.removeCrossWindowBlurEnabledListener(listener) }
         }
     }
-    return available
+    // One UI выключает стандартное размытие, но тогда остров берёт размытие Samsung
+    return available || com.akira.island.service.SamsungBlur.available
 }
 
 @Composable

@@ -17,11 +17,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.scale
 import androidx.palette.graphics.Palette
+import com.akira.island.island.oneUiAccent
 import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
 import com.akira.island.core.Lyrics
 import com.akira.island.core.LyricsStatus
 import com.akira.island.core.MediaInfo
+import com.akira.island.core.MediaSourceInfo
 import com.akira.island.core.PlayerAction
 import com.akira.island.core.Tints
 import com.akira.island.data.SettingsRepo
@@ -58,12 +60,19 @@ class MediaMonitor(private val context: Context) {
     private var lyricsRetriedRequest: String? = null
     /** Отпечаток последней обложки (см. [artPrint]); null — обложки нет */
     private var lastArt: Long? = null
+    /** Отпечаток обложки, которая прямо сейчас показана на острове. */
+    private var shownArtPrint: Long? = null
     private var artJob: Job? = null
     private var lyricsJob: Job? = null
     private var hideJob: Job? = null
     private var hiddenKey: String? = null
     private var lyricsKey: String? = null
     private var pendingHideKey: String? = null
+
+    /** Плеер, выбранный пользователем: важнее играющего, пока другой не заиграет сам. */
+    private var picked: MediaSession.Token? = null
+    /** Играл ли каждый плеер при прошлой проверке — чтобы заметить, когда какой-то заиграл сам. */
+    private val wasPlaying = HashMap<MediaSession.Token, Boolean>()
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
         bind((list.orEmpty() + notificationSessions.values).distinctBy { it.sessionToken })
@@ -72,6 +81,7 @@ class MediaMonitor(private val context: Context) {
     fun start() {
         if (started) return
         started = true
+        Controls.mediaSwitcher = ::switchSource
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
             bind(manager?.getActiveSessions(component).orEmpty())
@@ -109,6 +119,9 @@ class MediaMonitor(private val context: Context) {
         runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
         unbindAll()
         scope.cancel()
+        Controls.mediaSwitcher = null
+        IslandBus.mediaSources.value = emptyList()
+        IslandBus.mediaSourceIndex.value = -1
         Controls.mediaController = null
         IslandBus.media.value = null
         IslandBus.lyrics.value = null
@@ -177,16 +190,48 @@ class MediaMonitor(private val context: Context) {
         return st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING
     }
 
+    /** Плееры, между которыми можно переключаться: те, в которых что-то загружено. */
+    private fun switchable(controllers: List<MediaController>): List<MediaController> =
+        controllers.filter { c ->
+            val m = c.metadata
+            !(m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)).isNullOrBlank()
+        }
+
+    private fun switchSource(step: Int) {
+        val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
+        val candidates = switchable(bound.map { it.first }.filterNot { it.packageName in recordingPackages })
+        if (candidates.size < 2) return
+        val index = candidates.indexOfFirst { it.sessionToken == current?.sessionToken }.coerceAtLeast(0)
+        picked = candidates[Math.floorMod(index + step, candidates.size)].sessionToken
+        refresh()
+    }
+
     private fun refresh() {
         val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
         val controllers = bound.map { it.first }.filterNot { it.packageName in recordingPackages }
+        // Плеер, заигравший сам (не выбранный), снова главный: выбор забывается
+        val pickedNow = picked?.let { t -> controllers.firstOrNull { it.sessionToken == t } }
+        if (pickedNow == null) picked = null
+        controllers.forEach { c ->
+            val now = isPlaying(c)
+            if (now && wasPlaying[c.sessionToken] == false && c.sessionToken != picked) picked = null
+            wasPlaying[c.sessionToken] = now
+        }
+        wasPlaying.keys.retainAll(controllers.map { it.sessionToken }.toSet())
         val previous = current?.let { cur -> controllers.firstOrNull { it.sessionToken == cur.sessionToken } }
-        val chosen = previous?.takeIf(::isPlaying)
+        val chosen = picked?.let { t -> controllers.firstOrNull { it.sessionToken == t } }
+            ?: previous?.takeIf(::isPlaying)
             ?: controllers.firstOrNull { isPlaying(it) }
             ?: previous
             ?: controllers.firstOrNull { it.metadata != null }
         current = chosen
         Controls.mediaController = chosen
+        val sources = switchable(controllers)
+        IslandBus.mediaSources.value = sources.map { c ->
+            val m = c.metadata
+            MediaSourceInfo(c.packageName, (m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)).orEmpty(), isPlaying(c))
+        }
+        IslandBus.mediaSourceIndex.value = sources.indexOfFirst { it.sessionToken == chosen?.sessionToken }
 
         val meta = chosen?.metadata
         val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
@@ -209,15 +254,30 @@ class MediaMonitor(private val context: Context) {
         val prev = IslandBus.media.value
         val sameTrack = prev?.key == key
 
-        val (like, dislike) = rates(state)
+        val (like, dislike) = rates(chosen.packageName, state)
+        val art = runCatching {
+            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+        }.getOrNull()
+        // Новый трек: старая обложка с её цветами остаётся, пока не придёт и не обработается новая,
+        // а потом они сменяются плавно. Раньше обложка пропадала — на миг серый квадрат и сиреневое свечение.
+        // Многие плееры (YouTube Music) сперва присылают название, а обложку — долей секунды позже:
+        // если новая не пришла за ART_GRACE_MS, старая убирается, чтобы не висела обложка другой песни.
+        val keepPrevious = sameTrack || art != null || prev?.art != null
+        if (!sameTrack) {
+            artGraceJob?.cancel()
+            if (art == null && prev?.art != null) scheduleArtGrace(key)
+        }
         val info = MediaInfo(
             key = key,
             pkg = chosen.packageName,
             title = title,
             artist = artist,
             album = album,
-            art = if (sameTrack) prev?.art else null,
-            accent = if (sameTrack && prev != null) prev.accent else Tints.Lavender,
+            art = if (keepPrevious) prev?.art else null,
+            accent = if (keepPrevious && prev != null) prev.accent else Tints.Lavender,
+            oneUiAccent = if (keepPrevious) prev?.oneUiAccent else null,
             durationMs = duration,
             positionMs = state?.position ?: 0,
             positionTime = state?.lastPositionUpdateTime?.takeIf { it in 1..SystemClock.elapsedRealtime() } ?: SystemClock.elapsedRealtime(),
@@ -254,35 +314,39 @@ class MediaMonitor(private val context: Context) {
         }
 
         publish(info)
-        val art = runCatching {
-            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }.getOrNull()
         // Плеер при каждой паузе и перемотке отдаёт обложку новым объектом, хотя картинка та же, — её не пересчитываем.
         // Сравниваем не по размеру, а по самой картинке: обложки треков обычно одного размера, а при смене трека
         // плеер часто сперва присылает новое название со старой обложкой и только следом — новую обложку
         val print = art?.let(::artPrint)
-        if (!sameTrack || print != lastArt) loadArt(key, art, print)
+        if (art != null && print == shownArtPrint) {
+            // Та же картинка, что уже на экране (плеер прислал старую обложку с новым названием
+            // или повторил её): берём как есть, без пересчёта. Стань она «новой» картинкой —
+            // остров анимировал бы несуществующую смену, и переход обложки дёргался бы.
+            lastArt = print
+            artLoadedKey = key
+            artGraceJob?.cancel()
+        } else if (!sameTrack || print != lastArt) loadArt(key, art, print)
         // Текст ищем один раз на трек, а не после каждого скрытия карточки на паузе
         if (key != lyricsKey) loadLyrics(info)
     }
 
     /**
-     * «Нравится» или «Не нравится» среди своих кнопок плеера: Яндекс Музыка, YouTube Music, Spotify кладут их
-     * в медиасессию рядом с паузой. Уже лайкнутый трек плеер подписывает «Убрать…», «Remove…», «Unlike».
+     * «Нравится» или «Не нравится» среди своих кнопок плеера и отмечены ли они уже (см. [PlayerRatings]):
+     * по подписи, на каком угодно языке, и по имени значка (залитый — отмечено).
      */
-    private fun rates(state: PlaybackState?): Pair<PlayerAction?, PlayerAction?> {
-        var like: PlayerAction? = null
-        var dislike: PlayerAction? = null
-        for (a in state?.customActions.orEmpty()) {
-            val t = "${a.action} ${a.name}".lowercase()
-            when {
-                DislikeWords.containsMatchIn(t) -> if (dislike == null) dislike = PlayerAction(a.action, UndoWords.containsMatchIn(t))
-                LikeWords.containsMatchIn(t) -> if (like == null) like = PlayerAction(a.action, UndoWords.containsMatchIn(t))
-            }
+    private fun rates(pkg: String, state: PlaybackState?): Pair<PlayerAction?, PlayerAction?> {
+        val actions = state?.customActions.orEmpty()
+        if (actions.isEmpty()) return null to null
+        return PlayerRatings.classify(actions.map { a -> PlayerRatings.Button(a.action, a.name?.toString().orEmpty(), iconName(pkg, a.icon)) })
+    }
+
+    /** Имя ресурса значка кнопки плеера («yt_fill_…_thumb_up»); ищется один раз на значок. */
+    private val iconNames = HashMap<String, String>()
+    private fun iconName(pkg: String, id: Int): String {
+        if (id == 0) return ""
+        return iconNames.getOrPut("$pkg/$id") {
+            runCatching { context.packageManager.getResourcesForApplication(pkg).getResourceEntryName(id) }.getOrDefault("")
         }
-        return like to dislike
     }
 
     private fun publish(info: MediaInfo?) {
@@ -299,6 +363,23 @@ class MediaMonitor(private val context: Context) {
         }
     }
 
+    private var artGraceJob: Job? = null
+
+    /** Если обложка [key] не успела обработаться, убирается старая (от другой песни). */
+    private fun scheduleArtGrace(key: String) {
+        if (artGraceJob?.isActive == true) return
+        artGraceJob = scope.launch {
+            delay(ART_GRACE_MS)
+            val now = IslandBus.media.value
+            if (now?.key == key && artLoadedKey != key) {
+                shownArtPrint = null
+                IslandBus.media.value = now.copy(art = null, accent = Tints.Lavender, oneUiAccent = null)
+            }
+        }
+    }
+    /** Трек, чья обложка уже обработана: на нём ожидание новой обложки заканчивается. */
+    private var artLoadedKey: String? = null
+
     private fun loadArt(key: String, art: Bitmap?, print: Long?) {
         lastArt = print
         artJob?.cancel()
@@ -310,13 +391,14 @@ class MediaMonitor(private val context: Context) {
                     // Hardware/recycled artwork and unusual aspect ratios must not crash the service.
                     val readable = if (art.config == Bitmap.Config.HARDWARE) art.copy(Bitmap.Config.ARGB_8888, false) else art
                     if (readable == null || readable.isRecycled) return@withContext null
+                    // Всегда своя копия: плеер освобождает свою картинку при смене трека
                     val small = if (readable.width > 300 || readable.height > 300) {
                         val scale = 300f / maxOf(readable.width, readable.height)
                         readable.scale((readable.width * scale).toInt().coerceAtLeast(1), (readable.height * scale).toInt().coerceAtLeast(1))
-                    } else readable
+                    } else readable.copy(Bitmap.Config.ARGB_8888, false) ?: return@withContext null
                     val palette = Palette.from(small).maximumColorCount(16).generate()
                     val rgb = palette.getVibrantColor(palette.getLightVibrantColor(palette.getDominantColor(0xFFC6C3F7.toInt())))
-                    small.asImageBitmap() to Color(rgb)
+                    Triple(small.asImageBitmap(), Color(rgb), oneUiAccent(small))
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -324,7 +406,16 @@ class MediaMonitor(private val context: Context) {
                 null
             }
             val m = IslandBus.media.value
-            if (m?.key == key && result != null) IslandBus.media.value = m.copy(art = result.first, accent = result.second)
+            if (m?.key == key && result != null) {
+                artLoadedKey = key
+                shownArtPrint = print
+                artGraceJob?.cancel()
+                IslandBus.media.value = m.copy(art = result.first, accent = result.second, oneUiAccent = result.third)
+            } else if (m?.key == key && artLoadedKey != key) {
+                // Прочитать не вышло (плеер её уже освободил): ждём следующую, а не очищаем;
+                // если не придёт, ожидание само уберёт обложку прошлого трека
+                scheduleArtGrace(key)
+            }
         }
     }
 
@@ -349,11 +440,26 @@ class MediaMonitor(private val context: Context) {
             }
             return true
         }
-        IslandBus.lyricsStatus.value = m.key to LyricsStatus.LOADING
+        // Недавно уже искали (вернулись к недавнему треку): сразу, без сети и промежуточных надписей
+        val hit = LyricsRepo.cached(m.title, m.artist, m.album, m.durationMs)
+        if (hit != null && hit.lyrics?.synced != false) {
+            publishLyrics(hit.lyrics)
+            return
+        }
+        // Пока треки быстро листают, ничего не ищем и не пишем «Ищу текст песни…»: строка остаётся
+        // пустой, а запрос уходит, только когда трек поиграл какое-то время
+        IslandBus.lyricsStatus.value = null
         lyricsJob = scope.launch {
+            delay(LYRICS_SETTLE_MS)
             // Телефон в кармане — текст никто не увидит: ищем, когда включат экран, и только для текущего трека
             if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            val found = LyricsRepo.find(m.title, m.artist, m.album, m.durationMs)
+            if (lyricsRequest != request) return@launch
+            // «Ищу текст песни…» — только если поиск затянулся; если ответ пришёл быстро, сразу показываем текст
+            val loadingNote = launch {
+                delay(LYRICS_LOADING_NOTE_MS)
+                if (lyricsRequest == request) IslandBus.lyricsStatus.value = m.key to LyricsStatus.LOADING
+            }
+            val found = try { LyricsRepo.find(m.title, m.artist, m.album, m.durationMs) } finally { loadingNote.cancel() }
             currentCoroutineContext().ensureActive()
             if (!publishLyrics(found) || found?.synced == true || lyricsRetriedRequest == request) return@launch
 
@@ -379,9 +485,10 @@ class MediaMonitor(private val context: Context) {
 
     private companion object {
         const val PAUSE_KEEP_MS = 45_000L
-        val DislikeWords = Regex("dislike|не нрав|thumbs?.?down|ban|block")
-        val LikeWords = Regex("like|нрав|favou?rite|heart|thumbs?.?up|любим|избран")
-        val UndoWords = Regex("unlike|un_like|undo|remove|убрать|удалить|отмен")
+        /** Сколько трек должен поиграть, прежде чем искать его текст в интернете. */
+        const val LYRICS_SETTLE_MS = 500L
+        /** Сколько поиск может длиться, прежде чем появится «Ищу текст песни…». */
+        const val LYRICS_LOADING_NOTE_MS = 600L
     }
 }
 
@@ -395,3 +502,6 @@ private fun artPrint(b: Bitmap): Long = runCatching {
     for (i in 1..5) for (j in 1..5) h = h * 31 + b.getPixel(b.width * i / 6, b.height * j / 6)
     h
 }.getOrDefault(System.nanoTime())
+
+/** Сколько ждать обложку нового трека, прежде чем убрать старую. */
+private const val ART_GRACE_MS = 1_500L

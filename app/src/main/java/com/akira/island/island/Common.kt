@@ -41,6 +41,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +57,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -140,6 +143,13 @@ fun animDurationMs(s: IslandSettings): Int = 160 + s.durationPercent.coerceIn(0,
 @Composable
 fun rememberNow(periodMs: Long, active: Boolean = true): Long = rememberNowState(periodMs, active).value
 
+/** «Следовать за голосом» для этого острова: живой уровень или null, если опция выключена или эффекты убраны. */
+@Composable
+internal fun rememberVoice(s: IslandSettings): State<com.akira.island.service.VoiceAnalyzer.Frame?>? {
+    val heard = IslandBus.voice.collectAsState()
+    return if (s.audioReactive && s.fxGlow && !s.reduceEffects) heard else null
+}
+
 /** Can be read in DrawScope, so progress does not recompose or remeasure the player. */
 @Composable
 fun rememberNowState(periodMs: Long, active: Boolean = true): State<Long> {
@@ -191,6 +201,10 @@ fun pingPong(t: Long, halfMs: Int): Float {
     val p = (t % (2L * halfMs)).toFloat() / halfMs
     return FastOutSlowInEasing.transform(if (p < 1f) p else 2f - p)
 }
+
+/** Плавная волна от 0 до 1 с периодом [periodMs]: скорость непрерывная, без резких разворотов. */
+fun smoothWave(t: Long, periodMs: Int): Float =
+    (0.5 - 0.5 * kotlin.math.cos(2 * Math.PI * (t % periodMs) / periodMs)).toFloat()
 
 /** То же для настенных часов (System.currentTimeMillis). */
 @Composable
@@ -245,24 +259,41 @@ fun rememberHaptic(): () -> Unit {
  * кадр анимации перерисовывает полоски, а не пересобирает остров.
  */
 @Composable
-fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5) {
+fun Equalizer(
+    color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5,
+    /** «Следовать за голосом»: если задано, полоски — настоящие полосы голоса, а не анимация */
+    voice: State<com.akira.island.service.VoiceAnalyzer.Frame?>? = null,
+) {
     val moving = playing && animate
-    val time = rememberFxClock(moving)
+    // Пауза, продолжение или смена трека больше не дёргают полоски: движение плавно затухает и нарастает,
+    // полоски опускаются и поднимаются, а цвет перетекает в цвет нового трека
+    val motion by animateFloatAsState(if (moving) 1f else 0f,
+        tween(if (moving) 520 else 380, easing = FastOutSlowInEasing), label = "eqMotion")
+    val level by animateFloatAsState(if (playing) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "eqLevel")
+    val tint by animateColorAsState(color, tween(420), label = "eqColor")
+    val time = rememberFxClock(moving || motion > 0.01f)
+    val shown = remember { FloatArray(bars) }
     Canvas(modifier) {
         // Промежуток в 1,6 раза шире полоски
         val w = size.width / (bars + (bars - 1) * 1.6f)
+        val heard = if (moving) voice?.value?.bands else null
+        val t = time.value // один кадр на тик часов эффектов
+        if (heard != null) {
+            com.akira.island.service.followBands(shown, FloatArray(bars) { heard[(it * heard.size / bars).coerceIn(0, heard.size - 1)] })
+        }
+        val m = motion
+        val l = level
         for (i in 0 until bars) {
-            val h = when {
-                moving -> {
-                    val t = time.value
-                    0.25f + 0.75f * (0.6f * pingPong(t, 420 + (i * 173) % 380) + 0.4f * pingPong(t + i * 211L, 700 + (i * 97) % 400))
-                }
-                playing -> 0.3f + 0.45f * ((i * 37) % 10) / 10f
-                else -> 0.15f
-            }
+            // Неподвижные: на паузе почти плоские, при игре без анимации — фиксированной высоты
+            val still = 0.15f + (0.3f + 0.45f * ((i * 37) % 10) / 10f - 0.15f) * l
+            // В движении: по две плавные волны (синус) на полоску с несовпадающими периодами — без резких изломов,
+            // как было у зигзагообразной анимации
+            val live = if (heard != null) 0.18f + 0.82f * shown[i]
+                else 0.25f + 0.75f * (0.6f * smoothWave(t, 840 + (i * 346) % 760) + 0.4f * smoothWave(t + i * 211L, 1400 + (i * 194) % 800))
+            val h = still + (live - still) * m
             val bh = (size.height * h).coerceAtLeast(w)
             drawRoundRect(
-                color = color,
+                color = tint,
                 topLeft = Offset(i * 2.6f * w, (size.height - bh) / 2),
                 size = Size(w, bh),
                 cornerRadius = CornerRadius(w / 2),
@@ -566,7 +597,11 @@ fun TurnArrow(turn: Turn, color: Color, modifier: Modifier = Modifier) {
  * corners with each radius reduced by its adjacent edge width, so corners have no rectangular seams.
  * Shape state is read at draw time; animated rounding does not rebuild the content.
  */
-fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, bottom: Dp, left: Dp): Modifier =
+fun Modifier.islandEdgeOutline(
+    shape: Shape, color: Color, top: Dp, right: Dp, bottom: Dp, left: Dp,
+    /** Если задана кисть, обводка рисуется ею (режим Ambient) с прозрачностью [color]. */
+    brush: ((Size) -> Brush?)? = null,
+): Modifier =
     drawWithCache {
         val t = top.toPx().coerceIn(0f, size.height / 2)
         val r = right.toPx().coerceIn(0f, size.width / 2)
@@ -601,8 +636,9 @@ fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, b
         onDrawWithContent {
             drawContent()
             if (t + r + b + l > 0f && color.alpha > 0f) {
-                if (hasInside) clipPath(inner, clipOp = ClipOp.Difference) { drawPath(outer, color) }
-                else drawPath(outer, color)
+                val paint = brush?.invoke(size)
+                fun stroke() = if (paint != null) drawPath(outer, paint, alpha = color.alpha) else drawPath(outer, color)
+                if (hasInside) clipPath(inner, clipOp = ClipOp.Difference) { stroke() } else stroke()
             }
         }
     }

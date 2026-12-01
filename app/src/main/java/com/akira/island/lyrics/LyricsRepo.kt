@@ -37,21 +37,33 @@ object LyricsRepo {
     )
     private val feat = Regex("""\s*[(\[]?\s*(feat\.?|ft\.?|при уч\.?)\s.*$""", RegexOption.IGNORE_CASE)
 
+    /** Очищенные название и исполнитель для поиска и ключ кэша. */
+    private fun lookup(title: String, artist: String, album: String?, durationMs: Long): Triple<String, String, String> {
+        var t = title
+        var a = artist
+        // У видео из браузера исполнитель часто сидит в названии: «Исполнитель - Песня»
+        if (a.isBlank() && " - " in t) {
+            a = t.substringBefore(" - ").trim()
+            t = t.substringAfter(" - ").trim()
+        }
+        t = t.replace(noise, "").replace(feat, "").trim()
+        // «Исполнитель 1, Исполнитель 2» и «A & B» — для поиска хватит первого
+        val mainArtist = a.split(",", "&", " x ", " feat", " ft.").first().trim()
+        return Triple(t, mainArtist, LyricTiming.identity(t, mainArtist, album, durationMs))
+    }
+
+    /**
+     * То, что уже лежит в кэше для этого трека, без сети: при возврате к недавнему треку текст
+     * появляется сразу. null — ещё не искали (или устарело); Entry с lyrics null — искали, текста нет.
+     */
+    internal fun cached(title: String, artist: String, album: String?, durationMs: Long): LyricsCache.Entry? =
+        cache.get(lookup(title, artist, album, durationMs).third)
+
     suspend fun find(title: String, artist: String, album: String?, durationMs: Long, refreshUnsynced: Boolean = false): FoundLyrics? =
         withContext(Dispatchers.IO) {
             val lookupContext = currentCoroutineContext()
             lookupContext.ensureActive()
-            var t = title
-            var a = artist
-            // У видео из браузера исполнитель часто сидит в названии: «Исполнитель - Песня»
-            if (a.isBlank() && " - " in t) {
-                a = t.substringBefore(" - ").trim()
-                t = t.substringAfter(" - ").trim()
-            }
-            t = t.replace(noise, "").replace(feat, "").trim()
-            // «Исполнитель 1, Исполнитель 2» и «A & B» — для поиска хватит первого
-            val mainArtist = a.split(",", "&", " x ", " feat", " ft.").first().trim()
-            val key = LyricTiming.identity(t, mainArtist, album, durationMs)
+            val (t, mainArtist, key) = lookup(title, artist, album, durationMs)
             cache.get(key, refreshUnsynced)?.let { return@withContext it.lyrics }
 
             var failed = false

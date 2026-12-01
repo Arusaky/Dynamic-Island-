@@ -111,7 +111,7 @@ fun UpdateCard(n: Notice, s: IslandSettings, wideWidth: Dp) {
         if (loading) IslandBus.noticeHold.value = true
         onDispose { if (loading) IslandBus.noticeHold.value = false }
     }
-    Column(Modifier.width(wideWidth).padding(start = 22.dp, end = 22.dp, top = cameraInset(s) + 8.dp, bottom = 18.dp)) {
+    Column(Modifier.width(wideWidth).padding(start = 22.dp, end = 22.dp, top = if (s.expandBelowStatusBar) expandedTopInset(s) else cameraInset(s) + 8.dp, bottom = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppMark(n, 48.dp)
             Spacer(Modifier.width(13.dp))

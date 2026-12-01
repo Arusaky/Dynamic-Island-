@@ -21,6 +21,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
+import com.akira.island.data.CompactTrackInfo
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -141,6 +144,9 @@ val Digits: TextStyle
 
 /** Высота капсулы, когда в ней что-то есть: чуть толще пустой, чтобы не выглядеть тонкой полоской. */
 fun activeHeight(s: IslandSettings): Dp = (s.height + s.activeExtra).dp
+
+/** На сколько капсула с активностью поднимается, чтобы расти от центра: половина добавленной высоты. */
+fun activeLift(s: IslandSettings): Dp = (s.activeExtra.dp / 2).coerceIn(0.dp, ISLAND_PAD_DP.dp)
 
 /** Свободное место над камерой посередине — содержимое туда не заходит. */
 fun compactGap(s: IslandSettings): Dp = s.cameraGap.dp.coerceAtLeast(8.dp)
@@ -406,14 +412,44 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
     val art = h * 0.58f
     val egg by IslandBus.egg.collectAsState()
     // Новый трек: обложка сменяется плавно, цвет эквалайзера перетекает в цвет новой обложки
-    val accent by animateColorAsState(m.accent, tween(400), label = "accent")
-    CompactRow(h, compactGap(s), sideMax(s),
-        left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
+    val accent by animateColorAsState(m.tone(s), tween(400), label = "accent")
+    // Название — у обложки слева от камеры, исполнитель — у полосок справа: капсула остаётся ровно над камерой
+    val info = s.compactTrackInfo
+    val text = info != CompactTrackInfo.NONE
+    // «Макс. ширина с песней»: текст каждой стороны помещается в то, что оставляют обложка, эквалайзер,
+    // края и камера; 0 — автоматически
+    val textMax = if (s.compactMediaMaxWidth <= 0) h * 2.6f
+    else ((s.compactMediaMaxWidth.dp - compactGap(s)) / 2 - h * 0.3f - maxOf(art, h * 0.6f) - 6.dp).coerceAtLeast(16.dp)
+    CompactRow(h, compactGap(s), if (text) art + 6.dp + textMax else sideMax(s), shrink = !text,
+        left = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) }
+                if (text) {
+                    Spacer(Modifier.width(6.dp))
+                    CompactTrackText(m.title, Color.White, h, textMax)
+                }
+            }
+        },
         right = {
-            // Пасхалка: вместо эквалайзера бьётся душа
-            if (egg) SoulHeart(Modifier.size(h * 0.5f)) else Equalizer(accent, m.playing, s.liveEqualizer, Modifier.size(h * 0.6f, h * 0.42f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (info == CompactTrackInfo.TITLE_ARTIST && m.artist.isNotBlank()) {
+                    CompactTrackText(m.artist, Color.White.copy(alpha = 0.6f), h, textMax)
+                    Spacer(Modifier.width(6.dp))
+                }
+                // Пасхалка: вместо эквалайзера бьётся душа
+                if (egg) SoulHeart(Modifier.size(h * 0.5f)) else Equalizer(accent, m.playing, s.liveEqualizer, Modifier.size(h * 0.6f, h * 0.42f), voice = rememberVoice(s))
+            }
         },
     )
+}
+
+/** Строка о песне в капсуле: не шире [max], длинная — бежит. */
+@Composable
+private fun CompactTrackText(text: String, color: Color, h: Dp, max: Dp) {
+    val fit = rememberMarqueeOverflow(text)
+    Text(text, color = color, fontSize = (h.value * 0.39f).sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
+        overflow = TextOverflow.Clip, onTextLayout = fit.onTextLayout,
+        modifier = Modifier.widthIn(max = max).marqueeFade(fit).basicMarquee(iterations = Int.MAX_VALUE))
 }
 
 /**
@@ -850,13 +886,24 @@ fun messageWidth(s: IslandSettings): Dp {
  */
 @Composable
 fun messageTop(s: IslandSettings): Dp {
+    if (s.expandBelowStatusBar) return s.height.dp + 4.dp
     val status = statusBarHeight()
     return maxOf(s.height.dp + 6.dp, status + 24.dp - s.topOffset.dp)
 }
 
+/**
+ * На сколько опускается раскрытый остров с «Под строкой состояния»: верх карточки — чуть ниже
+ * строки состояния, с учётом того, на сколько остров уже опущен в настройках.
+ */
+@Composable
+internal fun expandDrop(s: IslandSettings): Dp = (statusBarHeight() + 4.dp - s.topOffset.dp).coerceAtLeast(0.dp)
+
+/** Отступ содержимого раскрытого острова сверху: под камерой или, если остров опущен, как снизу. */
+internal fun expandedTopInset(s: IslandSettings): Dp = if (s.expandBelowStatusBar) 18.dp else cameraInset(s)
+
 /** Высота строки состояния — из ресурсов системы: окну острова отступы строки состояния не приходят. */
 @Composable
-private fun statusBarHeight(): Dp {
+internal fun statusBarHeight(): Dp {
     val res = LocalContext.current.resources
     val density = LocalDensity.current
     return remember(res, density) {
