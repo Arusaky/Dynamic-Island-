@@ -1,6 +1,9 @@
 package com.akira.island.core
 
 import com.akira.island.service.CallMonitor
+import com.akira.island.service.SPOTIFY_PACKAGE
+import com.akira.island.service.spotifySavedState
+import com.akira.island.service.trackMetadata
 import com.akira.island.data.LauncherVisibility
 
 import android.app.ActivityOptions
@@ -46,13 +49,39 @@ object Controls {
         val current = IslandBus.media.value ?: return
         if (current.key != track.key || action !in listOf(current.like, current.dislike)) return
         val controller = mediaController?.takeIf { it.packageName == track.pkg } ?: return
+        if (track.pkg == SPOTIFY_PACKAGE) {
+            if (IslandBus.locked.value || track.sessionToken != controller.sessionToken) return
+            val liveKey = runCatching { controller.metadata?.trackMetadata()?.key(track.pkg) }.getOrNull()
+            if (liveKey != track.key) return
+
+            val intent = action.notificationIntent
+            val dispatched = if (intent != null) {
+                intent.creatorPackage == SPOTIFY_PACKAGE && send(context, intent)
+            } else runCatching {
+                val custom = controller.playbackState?.customActions?.firstOrNull {
+                    it.action == action.action && spotifySavedState(it.action, it.name) == action.on
+                } ?: return@runCatching false
+                controller.transportControls.sendCustomAction(custom, custom.extras)
+                true
+            }.getOrDefault(false)
+            if (!dispatched) openSpotifyForSaving(context, track)
+            return
+        }
+
         val pendingIntent = action.notificationIntent
         if (pendingIntent != null) {
             send(context, pendingIntent)
         } else runCatching {
             val customAction = controller.playbackState?.customActions?.firstOrNull { it.action == action.action } ?: return
-            controller.transportControls.sendCustomAction(customAction, if (track.pkg == com.akira.island.service.SPOTIFY_PACKAGE) customAction.extras else null)
+            controller.transportControls.sendCustomAction(customAction, null)
         }
+    }
+
+    internal fun openSpotifyForSaving(context: Context, track: MediaInfo) {
+        if (track.pkg != SPOTIFY_PACKAGE || IslandBus.media.value?.key != track.key || IslandBus.locked.value) return
+        val activity = mediaController?.takeIf { it.packageName == track.pkg && it.sessionToken == track.sessionToken }?.sessionActivity
+            ?.takeIf { it.creatorPackage == track.pkg }
+        if (send(context, activity)) collapse() else openApp(context, track.pkg)
     }
 
     fun playPause(pkg: String? = null) {

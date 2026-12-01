@@ -41,6 +41,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupToggle
@@ -78,7 +79,7 @@ fun EventsScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.Bolt, tr("Зарядка", "Charging"),
                 tr("Начало и окончание зарядки", "When charging starts or stops"),
-                s.evCharging, color = Tile.Green) { set { copy(evCharging = it) } }
+                s.evCharging, color = Tile.Green, newFeature = NewFeature.CHARGING_EVENT) { set { copy(evCharging = it) } }
             GroupToggle(Pos.Last, Icons.Rounded.BatteryAlert, tr("Низкий заряд", "Low battery"),
                 tr("Когда заряд батареи падает до 5%", "When the battery drops to 5%"),
                 s.evLowBattery, color = Tile.Red) { set { copy(evLowBattery = it) } }
@@ -87,13 +88,13 @@ fun EventsScreen(onBack: () -> Unit) {
         SectionHeader(tr("Подключения", "Connections"))
         Group {
             GroupToggle(Pos.First, Icons.Rounded.Wifi, "Wi-Fi", tr("Подключение и отключение", "Connection and disconnection"),
-                s.evWifi, color = Tile.Blue) { set { copy(evWifi = it) } }
+                s.evWifi, color = Tile.Blue, newFeature = NewFeature.WIFI_EVENT) { set { copy(evWifi = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.BluetoothConnected, tr("Наушники Bluetooth", "Bluetooth headphones"),
                 tr("Подключение и отключение. На карточке виден заряд, если его передают наушники",
                     "Connection and disconnection. Shows battery level when reported by the headphones"),
-                s.evHeadset, color = Tile.Indigo) { set { copy(evHeadset = it) } }
+                s.evHeadset, color = Tile.Indigo, newFeature = NewFeature.HEADSET_EVENT) { set { copy(evHeadset = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.Usb, tr("USB-устройства", "USB devices"), tr("Подключение и отключение", "Connection and disconnection"),
-                s.evUsb, color = Tile.Teal) { set { copy(evUsb = it) } }
+                s.evUsb, color = Tile.Teal, newFeature = NewFeature.USB_EVENT) { set { copy(evUsb = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.VpnKey, "VPN", tr("Плашка при подключении и отключении", "Banner when connecting or disconnecting"),
                 s.evVpn, color = Tile.Blue) { on -> set { copy(evVpn = on) } }
             GroupToggle(Pos.Last, Icons.Rounded.WifiTethering, tr("Точка доступа", "Hotspot"), tr("Карточка видна, пока точка доступа включена", "Card stays visible while the hotspot is on"),
@@ -112,7 +113,7 @@ fun EventsScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, tr("Режим полёта", "Airplane mode"),
                 tr("Включение и выключение", "When turned on or off"),
-                s.evAirplane, color = Tile.Orange) { set { copy(evAirplane = it) } }
+                s.evAirplane, color = Tile.Orange, newFeature = NewFeature.AIRPLANE_EVENT) { set { copy(evAirplane = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.DoNotDisturbOn, tr("Не беспокоить", "Do Not Disturb"),
                 tr("Луна и состояние при переключении", "A moon and the state when it changes"),
                 s.evDnd, color = Tile.Indigo) { set { copy(evDnd = it) } }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
+import com.akira.island.service.SPOTIFY_PACKAGE
 import com.akira.island.service.NotifListener
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -359,12 +360,20 @@ private fun MediaControls(media: MediaInfo, gradient: Boolean) {
     val context = LocalContext.current
     val pause = media.playing || media.loading
     val controlDim = if (gradient) Color.White.copy(alpha = 0.78f) else Dim
+    val spotify = media.pkg == SPOTIFY_PACKAGE
+    val spotifyLocked = spotify && IslandBus.locked.collectAsState().value
     val ratings: @Composable () -> Unit = {
-        media.like?.let { a ->
+        media.like?.takeUnless { spotifyLocked }?.let { a ->
             RoundButton(if (a.on) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, size = 30.dp, bg = Color.Transparent,
                 fg = if (a.on) Tints.Red else controlDim, iconScale = 0.66f,
                 label = if (a.on) tr("Убрать отметку «Нравится»", "Unlike") else tr("Нравится", "Like")) {
                 Controls.playerAction(context, a, media)
+            }
+        }
+        if (spotify && !spotifyLocked && media.like == null) {
+            RoundButton(Icons.Rounded.FavoriteBorder, size = 30.dp, bg = Color.Transparent, fg = controlDim,
+                iconScale = 0.66f, label = tr("Открыть Spotify, чтобы сохранить трек", "Open Spotify to save the track")) {
+                Controls.openSpotifyForSaving(context, media)
             }
         }
         media.dislike?.let { a ->

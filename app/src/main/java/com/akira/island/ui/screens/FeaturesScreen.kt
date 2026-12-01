@@ -62,6 +62,7 @@ import com.akira.island.data.LockScreenMode
 import com.akira.island.data.MessageIconMode
 import com.akira.island.data.MessageStyle
 import com.akira.island.data.AppLanguage
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.ChoiceDialog
 import com.akira.island.ui.Group
@@ -101,13 +102,13 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.Dashboard, tr("Динамические карточки", "Dynamic cards"),
                 tr("Музыка, звонки, таймеры, фонарик, навигация", "Music, calls, timers, flashlight, navigation"),
-                color = Tile.Purple, onClick = { open(Screen.CARDS) }) { Arrow() }
+                color = Tile.Purple, newFeatures = NewFeature.cards, onClick = { open(Screen.CARDS) }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.ChatBubble, tr("Уведомления", "Notifications"),
                 tr("Сообщения приложений с ответом прямо в острове", "App messages with replies right in the island"),
                 color = Tile.Blue, onClick = { open(Screen.NOTIFICATIONS) }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.NotificationsActive, tr("События", "Events"),
                 tr("Зарядка, Wi-Fi, наушники, оплата, будильник", "Charging, Wi-Fi, headphones, payments, alarm"),
-                color = Tile.Orange, onClick = { open(Screen.EVENTS) }) { Arrow() }
+                color = Tile.Orange, newFeatures = NewFeature.events, onClick = { open(Screen.EVENTS) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
                 tr("Синхронный текст в раскрытом плеере", "Synced lyrics in the expanded player"),
                 color = Tile.Pink, onClick = { open(Screen.LYRICS) }) { Arrow() }
@@ -132,7 +133,7 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
         Group {
             // Значок глобуса и «Language» рядом — язык найдётся, даже если сейчас он непонятен
             GroupItem(Pos.First, Icons.Rounded.Language, languageTitle(), s.language.title,
-                color = Tile.Blue, onClick = { languageDialog = true }) { Arrow() }
+                color = Tile.Blue, newFeatures = setOf(NewFeature.TURKISH), onClick = { languageDialog = true }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.Restore, tr("Сбросить все настройки", "Reset all settings"),
                 tr("Вернуть всё как было после установки", "Back to how it was after installing"),
                 onClick = { confirmReset = true }, color = Tile.Gray)
@@ -141,7 +142,9 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
 
     if (languageDialog) {
         ChoiceDialog(languageTitle(), AppLanguage.entries, s.language, { it.title },
-            { v -> SettingsRepo.update { copy(language = v) } }) { languageDialog = false }
+            { v -> SettingsRepo.update { copy(language = v) } },
+            optionFeature = { language -> NewFeature.TURKISH.takeIf { language == AppLanguage.TR } },
+        ) { languageDialog = false }
     }
 
     if (confirmReset) {

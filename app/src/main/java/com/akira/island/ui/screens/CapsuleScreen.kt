@@ -67,6 +67,7 @@ import com.akira.island.data.Elasticity
 import com.akira.island.data.ExpandStyle
 import com.akira.island.data.FxRate
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.ChoiceDialog
 import com.akira.island.ui.Group
@@ -94,7 +95,7 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.OpenWith, tr("Положение и размер", "Position and size"),
                 trf("Капсула {0}×{1} dp — подогнать под камеру", "Capsule {0}×{1} dp — fit it to the camera", com.akira.island.ui.formatDp(s.widthDp), com.akira.island.ui.formatDp(s.heightDp)),
-                color = Tile.Indigo, onClick = { open(Screen.SIZE) }) { Arrow() }
+                color = Tile.Indigo, newFeatures = NewFeature.placement, onClick = { open(Screen.SIZE) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.SwapHoriz, tr("Размер и форма", "Size and shape"),
                 trf(
                     "С активностью, раскрытый остров и уведомления: ширина {0}%, текст {1}%",
@@ -106,7 +107,7 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
         SectionHeader(tr("Цвет и материал", "Color and material"))
         GroupItem(Pos.Single, Icons.Rounded.FormatColorFill, tr("Цвет и рамка", "Color and border"),
             tr("Капсула и карточки: заливка, рамка, стекло и кнопки", "Capsule and cards: fill, border, glass and controls"),
-            color = Tile.Orange, onClick = { open(Screen.COLORS) }) { Arrow() }
+            color = Tile.Orange, newFeatures = setOf(NewFeature.PLAYER_GRADIENT), onClick = { open(Screen.COLORS) }) { Arrow() }
 
         SectionHeader(tr("Шрифт", "Font"))
         GroupItem(Pos.Single, Icons.Rounded.FontDownload, tr("Шрифт острова", "Island font"),
@@ -116,9 +117,9 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Раскрытие острова", "Island expansion"),
                 "${s.expandStyle.title} · ${s.durationPercent}%",
-                color = Tile.Blue, onClick = { open(Screen.ANIM) }) { Arrow() }
+                color = Tile.Blue, newFeatures = NewFeature.expansion, onClick = { open(Screen.ANIM) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.AutoAwesome, tr("Эффекты", "Effects"), effectsSummary(s),
-                color = Tile.Purple, onClick = { open(Screen.EFFECTS) }) { Arrow() }
+                color = Tile.Purple, newFeatures = setOf(NewFeature.TRACK_RHYTHM), onClick = { open(Screen.EFFECTS) }) { Arrow() }
         }
     }
 }
@@ -190,6 +191,7 @@ fun LookScreen(onBack: () -> Unit) {
 @Composable
 fun AnimScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
+    val workInProgress = tr("В работе", "Work in progress")
     var styleDialog by remember { mutableStateOf(false) }
     var previewOpen by remember { mutableStateOf(false) }
     LaunchedEffect(s.expandStyle, s.durationPercent, s.elasticity, s.liquidExpand, s.reduceEffects) {
@@ -203,6 +205,7 @@ fun AnimScreen(onBack: () -> Unit) {
     }, preview = { SettingsPreview(previewOpen, onExpand = { previewOpen = !previewOpen }) }) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
+                badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT }, newFeatures = NewFeature.expansion,
                 onClick = { styleDialog = true })
             GroupSlider(
                 Pos.Middle, Icons.Rounded.Speed, tr("Длительность", "Duration"),
@@ -221,7 +224,16 @@ fun AnimScreen(onBack: () -> Unit) {
 
     if (styleDialog) {
         ChoiceDialog(tr("Стиль раскрытия", "Expansion style"), ExpandStyle.entries, s.expandStyle, { it.title },
-            { v -> SettingsRepo.update { copy(expandStyle = v) } }) { styleDialog = false }
+            { v -> SettingsRepo.update { copy(expandStyle = v) } },
+            optionFeature = { style ->
+                when (style) {
+                    ExpandStyle.SOFT -> NewFeature.SOFT_EXPANSION
+                    ExpandStyle.HYPEROS -> NewFeature.HYPEROS_EXPANSION
+                    else -> null
+                }
+            },
+            optionBadge = { style -> workInProgress.takeIf { style == ExpandStyle.SOFT } },
+        ) { styleDialog = false }
     }
 }
 
@@ -267,7 +279,7 @@ fun EffectsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Rounded.GraphicEq, tr("Ритм трека из каталога", "Track rhythm from catalog"),
                 tr("MusicBrainz ищет запись по названию, исполнителю, альбому и длительности. AcousticBrainz даёт метки ударов для найденных записей из своего каталога.",
                     "MusicBrainz matches the title, artist, album, and duration. AcousticBrainz provides beat timings for recordings in its catalog."),
-                s.trackRhythmEqualizer, color = Tile.Teal, badge = tr("Экспериментально", "Experimental")) { enabled ->
+                s.trackRhythmEqualizer, color = Tile.Teal, badge = tr("Экспериментально", "Experimental"), newFeature = NewFeature.TRACK_RHYTHM) { enabled ->
                 SettingsRepo.update { copy(trackRhythmEqualizer = enabled) }
             }
             // Раскрытие и смена содержимого всегда идут с частотой экрана — это только для того, что движется постоянно

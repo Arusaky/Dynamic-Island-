@@ -552,12 +552,14 @@ object SettingsRepo {
     private val _state = MutableStateFlow(IslandSettings())
     val state: StateFlow<IslandSettings> = _state.asStateFlow()
     val current: IslandSettings get() = _state.value
+    internal val featureDiscovery = FeatureDiscovery()
     val setupPending: Boolean get() = prefs?.getBoolean(SETUP_PENDING, false) == true
 
     fun init(context: Context) {
         if (prefs != null) return
         val p = context.applicationContext.getSharedPreferences("island", Context.MODE_PRIVATE)
         prefs = p
+        featureDiscovery.load(p)
         hadSavedSettings = p.contains(KEY)
         if (!hadSavedSettings) p.edit().putBoolean(SETUP_PENDING, true).apply()
         p.getString(KEY, null)?.let { raw ->

@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import com.akira.island.R
 import com.akira.island.core.LangScope
 import com.akira.island.core.tr
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.LauncherVisibility
 import com.akira.island.ui.screens.AnimScreen
@@ -281,6 +282,16 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             ) {
                 Box(Modifier.size(width = 56.dp, height = 32.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
                     Icon(icons[i], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(24.dp))
+                    val features = when (i) {
+                        1 -> NewFeature.functions
+                        2 -> NewFeature.appearance
+                        else -> emptySet()
+                    }
+                    NewFeatureDot(
+                        features,
+                        Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp),
+                        color = if (on) Ui.OnPrimary else Tile.Orange,
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 TabLabel(title, if (on) Ui.Text else Ui.Sub, on)

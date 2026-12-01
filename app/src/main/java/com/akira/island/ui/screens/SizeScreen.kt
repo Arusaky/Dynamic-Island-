@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.rememberHaptic
 import com.akira.island.ui.Group
@@ -94,11 +95,12 @@ fun SizeScreen(onBack: () -> Unit) {
                 // Камера слева или справа — сдвиньте капсулу к ней; широкие плашки всё равно остаются на экране
                 GroupStepSlider(
                     Pos.First, Icons.Rounded.SwapHoriz, tr("По горизонтали", "Horizontal"), s.fineOffsetX ?: s.offsetX * 10, -2000..2000,
-                    action = tr("Центр", "Center") to { set { copy(offsetX = 0, fineOffsetX = null) } }, color = Tile.Blue,
+                    action = tr("Центр", "Center") to { set { copy(offsetX = 0, fineOffsetX = null) } },
+                    color = Tile.Blue, newFeature = NewFeature.FINE_POSITION,
                 ) { v -> set { copy(offsetX = v / 10, fineOffsetX = v) } }
                 GroupStepSlider(Pos.Middle, Icons.Rounded.SwapVert, tr("Отступ сверху", "Top offset"),
                     if (s.notch) s.fineNotchOffsetY ?: s.notchOffsetY * 10 else s.fineOffsetY ?: s.offsetY * 10,
-                    if (s.notch) -100..300 else -100..1200, color = Tile.Indigo) { v ->
+                    if (s.notch) -100..300 else -100..1200, color = Tile.Indigo, newFeature = NewFeature.FINE_POSITION) { v ->
                     set { if (notch) copy(notchOffsetY = v / 10, fineNotchOffsetY = v) else copy(offsetY = v / 10, fineOffsetY = v) }
                 }
                 GroupToggle(
@@ -110,10 +112,11 @@ fun SizeScreen(onBack: () -> Unit) {
             }
             Spacer(Modifier.height(16.dp))
             Group {
-                GroupStepSlider(Pos.First, Icons.Rounded.Straighten, tr("Ширина", "Width"), s.fineWidth ?: s.width * 10, 500..4000, color = Tile.Purple) { v ->
+                GroupStepSlider(Pos.First, Icons.Rounded.Straighten, tr("Ширина", "Width"), s.fineWidth ?: s.width * 10, 500..4000,
+                    color = Tile.Purple, newFeature = NewFeature.FINE_SIZE) { v ->
                     set { copy(width = v / 10, fineWidth = v) }
                 }
-                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink) { v ->
+                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
                     set { copy(height = v / 10, fineHeight = v) }
                 }
             }

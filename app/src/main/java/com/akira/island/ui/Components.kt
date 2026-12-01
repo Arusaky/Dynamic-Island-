@@ -43,6 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -55,6 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.tr
+import com.akira.island.data.NewFeature
+import com.akira.island.data.SettingsRepo
 
 @Composable
 fun IslandSwitch(checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
@@ -254,6 +260,7 @@ fun GroupItem(
     subtitle: String? = null,
     color: Color? = null,
     badge: String? = null,
+    newFeatures: Set<NewFeature> = emptySet(),
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -274,6 +281,7 @@ fun GroupItem(
                 Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp,
                     modifier = Modifier.align(Alignment.CenterVertically))
                 if (badge != null) Badge(badge, Modifier.align(Alignment.CenterVertically))
+                NewFeatureDot(newFeatures, Modifier.align(Alignment.CenterVertically))
             }
             if (subtitle != null) Text(subtitle, color = Ui.Sub, fontSize = 15.sp, lineHeight = 19.sp)
         }
@@ -320,21 +328,42 @@ fun GroupToggle(
     checked: Boolean,
     color: Color? = null,
     badge: String? = null,
+    newFeature: NewFeature? = null,
+    newFeatures: Set<NewFeature> = setOfNotNull(newFeature),
     onChange: (Boolean) -> Unit,
 ) {
-    GroupItem(pos, icon, title, subtitle, color = color, badge = badge, onClick = { onChange(!checked) }) { IslandSwitch(checked, onChange) }
+    val change: (Boolean) -> Unit = {
+        newFeature?.let(SettingsRepo.featureDiscovery::acknowledge)
+        onChange(it)
+    }
+    GroupItem(pos, icon, title, subtitle, color = color, badge = badge, newFeatures = newFeatures,
+        onClick = { change(!checked) }) { IslandSwitch(checked, change) }
+}
+
+@Composable
+internal fun NewFeatureDot(
+    features: Set<NewFeature>,
+    modifier: Modifier = Modifier,
+    color: Color = Tile.Orange,
+) {
+    if (features.isEmpty()) return
+    val seen by SettingsRepo.featureDiscovery.seen.collectAsState()
+    if (features.any { it.name !in seen }) {
+        val label = tr("Новое", "New")
+        Box(modifier.size(7.dp).background(color, CircleShape).semantics { contentDescription = label })
+    }
 }
 
 /** Маленькая метка рядом с названием, например «Экспериментальный». */
 @Composable
-fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tile.Orange) {
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tile.Orange, maxLines: Int = 1) {
     Text(
         text,
         color = color,
         fontSize = 11.sp,
         fontWeight = FontWeight.SemiBold,
         lineHeight = 14.sp,
-        maxLines = 1,
+        maxLines = maxLines,
         modifier = modifier.clip(CircleShape).background(color.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
@@ -399,10 +428,18 @@ fun GroupStepSlider(
     range: IntRange,
     action: Pair<String, () -> Unit>? = null,
     color: Color? = null,
+    newFeature: NewFeature? = null,
     onChange: (Int) -> Unit,
 ) {
     val view = androidx.compose.ui.platform.LocalView.current
     fun tick() = view.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    fun acknowledge() {
+        newFeature?.let(SettingsRepo.featureDiscovery::acknowledge)
+    }
+    fun change(value: Int) {
+        acknowledge()
+        onChange(value)
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -410,14 +447,15 @@ fun GroupStepSlider(
             .background(Ui.Card)
             .padding(start = 20.dp, end = 14.dp, top = 16.dp, bottom = 8.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             ItemIcon(icon, color)
             Spacer(Modifier.width(if (color != null) 16.dp else 22.dp))
             Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            NewFeatureDot(setOfNotNull(newFeature), Modifier.padding(horizontal = 8.dp))
             if (action != null) {
                 Text(
                     action.first, color = Ui.Primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(CircleShape).clickable { tick(); action.second() }.padding(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier.clip(CircleShape).clickable { tick(); acknowledge(); action.second() }.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 Spacer(Modifier.width(4.dp))
             }
@@ -428,13 +466,13 @@ fun GroupStepSlider(
         Row(verticalAlignment = Alignment.CenterVertically) {
             StepButton(Icons.Rounded.Remove) {
                 tick()
-                onChange((value - 1).coerceAtLeast(range.first))
+                change((value - 1).coerceAtLeast(range.first))
             }
             Slider(
                 value = value.toFloat().coerceIn(range.first.toFloat(), range.last.toFloat()),
                 onValueChange = { v ->
                     val next = Math.round(v)
-                    if (next != value) onChange(next)
+                    if (next != value) change(next)
                 },
                 valueRange = range.first.toFloat()..range.last.toFloat(),
                 colors = SliderDefaults.colors(
@@ -446,7 +484,7 @@ fun GroupStepSlider(
             )
             StepButton(Icons.Rounded.Add) {
                 tick()
-                onChange((value + 1).coerceAtMost(range.last))
+                change((value + 1).coerceAtMost(range.last))
             }
         }
     }
@@ -469,6 +507,8 @@ fun <T> ChoiceDialog(
     selected: T,
     label: (T) -> String,
     onPick: (T) -> Unit,
+    optionFeature: (T) -> NewFeature? = { null },
+    optionBadge: (T) -> String? = { null },
     onDismiss: () -> Unit,
 ) {
     AlertDialog(
@@ -477,13 +517,15 @@ fun <T> ChoiceDialog(
         titleContentColor = Ui.Text,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { o ->
+                    val feature = optionFeature(o)
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
                             .clickable {
+                                feature?.let(SettingsRepo.featureDiscovery::acknowledge)
                                 onPick(o)
                                 onDismiss()
                             }
@@ -496,7 +538,11 @@ fun <T> ChoiceDialog(
                             colors = RadioButtonDefaults.colors(selectedColor = Ui.Primary, unselectedColor = Ui.Outline),
                         )
                         Spacer(Modifier.width(12.dp))
-                        Text(label(o), color = Ui.Text, fontSize = 16.sp)
+                        Column(Modifier.weight(1f)) {
+                            Text(label(o), color = Ui.Text, fontSize = 16.sp)
+                            optionBadge(o)?.let { Badge(it, maxLines = Int.MAX_VALUE) }
+                        }
+                        NewFeatureDot(setOfNotNull(feature), Modifier.padding(horizontal = 8.dp))
                     }
                 }
             }

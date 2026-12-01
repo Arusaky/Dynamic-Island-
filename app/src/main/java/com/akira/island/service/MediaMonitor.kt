@@ -47,6 +47,31 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class MediaTrackMetadata(
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val duration: Long,
+    val mediaId: String,
+) {
+    fun key(pkg: String): String = "$pkg|$mediaId|$title|$artist|${album.orEmpty()}|$duration"
+}
+
+internal fun MediaMetadata.trackMetadata(): MediaTrackMetadata? {
+    val title = getString(MediaMetadata.METADATA_KEY_TITLE)
+        ?: getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+    if (title.isNullOrBlank()) return null
+    val artist = getString(MediaMetadata.METADATA_KEY_ARTIST)
+        ?: getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+        ?: getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
+        ?: ""
+    return MediaTrackMetadata(
+        title, artist, getString(MediaMetadata.METADATA_KEY_ALBUM),
+        getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0),
+        getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty(),
+    )
+}
+
 /** Следит за системными медиасессиями (любой плеер) и выбирает ту, что играет. */
 class MediaMonitor(private val context: Context) {
     private val manager = context.getSystemService(MediaSessionManager::class.java)
@@ -232,9 +257,8 @@ class MediaMonitor(private val context: Context) {
         Controls.mediaController = chosen
 
         val meta = chosen?.metadata
-        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)
-            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
-        if (chosen == null || meta == null || title.isNullOrBlank()) {
+        val track = meta?.trackMetadata()
+        if (chosen == null || meta == null || track == null) {
             if (sameSession && !metadataGraceExpired && IslandBus.media.value != null) {
                 if (missingMetadataJob?.isActive != true) missingMetadataJob = scope.launch {
                     delay(450L)
@@ -247,17 +271,11 @@ class MediaMonitor(private val context: Context) {
         }
 
         missingMetadataJob?.cancel()
-        val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST)
-            ?: meta.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-            ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)
-            ?: ""
+        val (title, artist, album, duration) = track
         val state = chosen.playbackState
         val loading = isPlaybackLoading(state?.state)
         val playing = state?.state == PlaybackState.STATE_PLAYING
-        val album = meta.getString(MediaMetadata.METADATA_KEY_ALBUM)
-        val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION).coerceAtLeast(0)
-        val mediaId = meta.getString(MediaMetadata.METADATA_KEY_MEDIA_ID).orEmpty()
-        val key = "${chosen.packageName}|$mediaId|$title|$artist|${album.orEmpty()}|$duration"
+        val key = track.key(chosen.packageName)
         val prev = IslandBus.media.value
         val sameTrack = prev?.key == key
 
@@ -275,9 +293,11 @@ class MediaMonitor(private val context: Context) {
             ?: now
 
         val (like, dislike) = if (chosen.packageName == SPOTIFY_PACKAGE) {
+            // Bind the notification now, even when the session action takes precedence.
+            val notificationAction = spotifyNoticeAction(chosen.sessionToken, key, title, artist, album)
             val action = state?.customActions.orEmpty().firstNotNullOfOrNull { a ->
                 spotifySavedState(a.action, a.name)?.let { PlayerAction(a.action, it) }
-            } ?: spotifyNoticeAction(chosen.sessionToken, key, title, artist)
+            } ?: notificationAction
             action to null
         } else rates(state)
         val info = MediaInfo(
@@ -298,6 +318,7 @@ class MediaMonitor(private val context: Context) {
             dislike = dislike,
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
+            sessionToken = chosen.sessionToken.takeIf { chosen.packageName == SPOTIFY_PACKAGE },
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
@@ -374,10 +395,16 @@ class MediaMonitor(private val context: Context) {
         spotifyNotices[sbn.key] = if (previous != null && previous.copy(trackKey = null) == next) previous else next
     }
 
-    private fun spotifyNoticeAction(session: MediaSession.Token, key: String, title: String, artist: String): PlayerAction? {
+    private fun spotifyNoticeAction(
+        session: MediaSession.Token,
+        key: String,
+        title: String,
+        artist: String,
+        album: String?,
+    ): PlayerAction? {
         return spotifyNotices.values.toList().asReversed().firstNotNullOfOrNull { notice ->
-            if (notice.session != session || !notice.title.equals(title.trim(), ignoreCase = true) ||
-                !notice.artist.equals(artist.trim(), ignoreCase = true) || notice.trackKey?.let { it != key } == true
+            if (notice.session != session || notice.trackKey?.let { it != key } == true ||
+                !spotifyNotificationMatches(notice.title, notice.artist, title, artist, album)
             ) return@firstNotNullOfOrNull null
             notice.trackKey = key
             notice.action

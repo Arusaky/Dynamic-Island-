@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.AppPicker
 import com.akira.island.ui.Group
@@ -46,15 +47,19 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Outlined.PlayCircle, tr("Управление проигрывателем", "Player controls"),
                 tr("Когда играет музыка и плеер свёрнут", "When music is playing and the player is in the background"),
-                s.cardMedia, color = Tile.Pink) { set { copy(cardMedia = it) } }
+                s.cardMedia, color = Tile.Pink, newFeatures = if (s.cardMedia) emptySet() else setOf(NewFeature.MEDIA_FILTER),
+            ) { set { copy(cardMedia = it) } }
             if (s.cardMedia) {
                 GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Только выбранные плееры", "Only selected media apps"),
                     tr("Показывать музыку только из выбранных приложений", "Show playback only from selected apps"),
-                    s.mediaOnlySelectedApps, color = Tile.Pink) { set { copy(mediaOnlySelectedApps = it) } }
+                    s.mediaOnlySelectedApps, color = Tile.Pink, newFeature = NewFeature.MEDIA_FILTER) { set { copy(mediaOnlySelectedApps = it) } }
                 if (s.mediaOnlySelectedApps) {
                     GroupItem(Pos.Middle, Icons.Outlined.PlayCircle, tr("Приложения для плеера", "Media apps"),
                         "${s.mediaAllowedApps.size} · " + tr("Выбрать приложения", "Choose apps"),
-                        color = Tile.Pink, onClick = { pickMediaApps = true })
+                        color = Tile.Pink, onClick = {
+                            SettingsRepo.featureDiscovery.acknowledge(NewFeature.MEDIA_FILTER)
+                            pickMediaApps = true
+                        })
                 }
             }
             GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Виниловая обложка", "Vinyl artwork"),
@@ -116,7 +121,7 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
         GroupToggle(Pos.Single, Icons.Rounded.Downloading, tr("Скорость сети в пустой капсуле", "Network speed in idle capsule"),
             tr("Показывать ↓ и ↑ вместо часов и батареи, пока нет активностей",
                 "Show download and upload rates instead of clock and battery while idle"),
-            s.idleNetworkRate, color = Tile.Teal) { set { copy(idleNetworkRate = it) } }
+            s.idleNetworkRate, color = Tile.Teal, newFeature = NewFeature.IDLE_NETWORK_RATE) { set { copy(idleNetworkRate = it) } }
 
         if (s.cardProgress) {
             GroupToggle(Pos.Single, Icons.Rounded.Downloading, tr("Общая скорость сети", "Total network speed"),

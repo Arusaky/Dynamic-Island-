@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.tr
 import com.akira.island.data.*
+import com.akira.island.data.NewFeature
 import com.akira.island.island.PreviewScene
 import com.akira.island.ui.*
 
@@ -172,7 +173,7 @@ fun ColorsScreen(onBack: () -> Unit) {
         SectionHeader(tr("Плеер", "Player"))
         GroupToggle(Pos.Single, Icons.Rounded.Gradient, tr("Градиент плеера", "Player gradient"),
             tr("Цвета обложки и свет, который следует за касанием", "Artwork colors with a glow that follows your touch"),
-            s.playerGradient, color = Tile.Purple) { enabled ->
+            s.playerGradient, color = Tile.Purple, newFeature = NewFeature.PLAYER_GRADIENT) { enabled ->
             card = true
             scene = PreviewScene.MUSIC
             SettingsRepo.update { copy(playerGradient = enabled) }

@@ -1,5 +1,6 @@
 package com.akira.island.core
 
+import android.media.session.MediaSession
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.media.session.PlaybackState
@@ -28,6 +29,7 @@ data class MediaInfo(
     val dislike: PlayerAction? = null,
     val artworkSecondaryAccent: Color? = null,
     val loading: Boolean = false,
+    val sessionToken: MediaSession.Token? = null,
 ) {
     internal val hasPlaybackPosition: Boolean get() = positionMs >= 0L
 

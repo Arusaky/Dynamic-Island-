@@ -129,7 +129,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
             "Forecast by Open-Meteo (CC BY 4.0). Your selected city and coordinates are sent to Open-Meteo. Refreshes every 15 minutes while the screen is on; no location permission is requested."), color = Ui.Sub, modifier = Modifier.padding(vertical = 12.dp))
     }
     if (clockStyle) ChoiceDialog(tr("Стиль часов", "Clock style"), BriefClockStyle.entries.toList(), s.briefClockStyle,
-        { it.title }, { style -> ExtrasRepo.update { copy(briefClockStyle = style) } }, { clockStyle = false })
+        { it.title }, { style -> ExtrasRepo.update { copy(briefClockStyle = style) } }) { clockStyle = false }
     if (pickApps) AppPicker(
         tr("Выберите до шести приложений", "Choose up to six apps"), s.apps.toSet(),
         onDismiss = { pickApps = false },
