@@ -64,8 +64,18 @@ fun GesturesScreen(onBack: () -> Unit) {
     when (dialog) {
         Which.TAP -> ChoiceDialog(tr("Одиночное нажатие", "Single tap"), TapAction.entries, s.tapAction, { it.title },
             { v -> SettingsRepo.update { copy(tapAction = v) } }) { dialog = null }
-        Which.DOUBLE -> ChoiceDialog(tr("Двойное нажатие", "Double tap"), TapAction.entries, s.doubleTapAction, { it.title },
-            { v -> SettingsRepo.update { copy(doubleTapAction = v) } }) { dialog = null }
+        Which.DOUBLE -> ChoiceDialog(
+            tr("Двойное нажатие", "Double tap"),
+            TapAction.entries,
+            s.doubleTapAction,
+            { it.title },
+            { v -> SettingsRepo.update { copy(doubleTapAction = v) } },
+            onDismiss = { dialog = null },
+            hint = tr(
+                "Если включить двойное нажатие, одиночное будет срабатывать чуть позже — остров ждёт второе касание.",
+                "Enabling double tap adds a brief pause to single taps while waiting for a second tap.",
+            ),
+        )
         Which.LONG -> ChoiceDialog(tr("Долгое нажатие", "Long press"), TapAction.entries, s.longPressAction, { it.title },
             { v -> SettingsRepo.update { copy(longPressAction = v) } }) { dialog = null }
         null -> Unit

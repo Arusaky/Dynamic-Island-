@@ -266,23 +266,29 @@ fun Equalizer(
 ) {
     val moving = playing && animate
     // Пауза, продолжение или смена трека больше не дёргают полоски: движение плавно затухает и нарастает,
-    // полоски опускаются и поднимаются, а цвет перетекает в цвет нового трека
-    val motion by animateFloatAsState(if (moving) 1f else 0f,
+    // полоски опускаются и поднимаются, а цвет перетекает в цвет нового трека. Значения читаются в Canvas
+    val motionState = animateFloatAsState(if (moving) 1f else 0f,
         tween(if (moving) 520 else 380, easing = FastOutSlowInEasing), label = "eqMotion")
-    val level by animateFloatAsState(if (playing) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "eqLevel")
-    val tint by animateColorAsState(color, tween(420), label = "eqColor")
-    val time = rememberFxClock(moving || motion > 0.01f)
-    val shown = remember { FloatArray(bars) }
+    val levelState = animateFloatAsState(if (playing) 1f else 0f, tween(380, easing = FastOutSlowInEasing), label = "eqLevel")
+    val tintState = animateColorAsState(color, tween(420), label = "eqColor")
+    val clockActive = remember { androidx.compose.runtime.derivedStateOf { moving || motionState.value > 0.01f } }
+    val time = rememberFxClock(clockActive.value)
+    val shown = remember(bars) { FloatArray(bars) }
+    val voiceScratch = remember(bars) { FloatArray(bars) }
     Canvas(modifier) {
         // Промежуток в 1,6 раза шире полоски
         val w = size.width / (bars + (bars - 1) * 1.6f)
         val heard = if (moving) voice?.value?.bands else null
         val t = time.value // один кадр на тик часов эффектов
         if (heard != null) {
-            com.akira.island.service.followBands(shown, FloatArray(bars) { heard[(it * heard.size / bars).coerceIn(0, heard.size - 1)] })
+            for (i in 0 until bars) {
+                voiceScratch[i] = heard[(i * heard.size / bars).coerceIn(0, heard.size - 1)]
+            }
+            com.akira.island.service.followBands(shown, voiceScratch)
         }
-        val m = motion
-        val l = level
+        val m = motionState.value
+        val l = levelState.value
+        val c = tintState.value
         for (i in 0 until bars) {
             // Неподвижные: на паузе почти плоские, при игре без анимации — фиксированной высоты
             val still = 0.15f + (0.3f + 0.45f * ((i * 37) % 10) / 10f - 0.15f) * l
@@ -293,7 +299,7 @@ fun Equalizer(
             val h = still + (live - still) * m
             val bh = (size.height * h).coerceAtLeast(w)
             drawRoundRect(
-                color = tint,
+                color = c,
                 topLeft = Offset(i * 2.6f * w, (size.height - bh) / 2),
                 size = Size(w, bh),
                 cornerRadius = CornerRadius(w / 2),
@@ -608,6 +614,27 @@ fun Modifier.islandEdgeOutline(
         val b = bottom.toPx().coerceIn(0f, size.height / 2)
         val l = left.toPx().coerceIn(0f, size.width / 2)
         val outline = shape.createOutline(size, layoutDirection, this)
+        // Uniform rounded outline can be drawn in a single stroke without Path allocation or ClipOp.Difference.
+        val uniform = t > 0f && t == r && r == b && b == l
+        if (uniform && outline is Outline.Rounded) {
+            val rr = outline.roundRect
+            val cr = rr.topLeftCornerRadius
+            if (cr == rr.topRightCornerRadius && cr == rr.bottomRightCornerRadius && cr == rr.bottomLeftCornerRadius) {
+                val half = t * 0.5f
+                val stroke = Stroke(width = t)
+                val topLeft = Offset(half, half)
+                val rectSize = Size((size.width - t).coerceAtLeast(0f), (size.height - t).coerceAtLeast(0f))
+                val radius = CornerRadius((cr.x - half).coerceAtLeast(0f), (cr.y - half).coerceAtLeast(0f))
+                return@drawWithCache onDrawWithContent {
+                    drawContent()
+                    if (color.alpha > 0f && rectSize.width > 0f && rectSize.height > 0f) {
+                        val paint = brush?.invoke(size)
+                        if (paint != null) drawRoundRect(paint, topLeft, rectSize, radius, alpha = color.alpha, style = stroke)
+                        else drawRoundRect(color, topLeft, rectSize, radius, style = stroke)
+                    }
+                }
+            }
+        }
         val outer = Path()
         val inner = Path()
         val hasInside = size.width > l + r && size.height > t + b

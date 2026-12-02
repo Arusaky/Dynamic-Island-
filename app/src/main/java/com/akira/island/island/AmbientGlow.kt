@@ -2,11 +2,15 @@ package com.akira.island.island
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
 import android.graphics.Shader
+import android.os.Build
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
@@ -16,6 +20,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -57,6 +62,27 @@ internal fun ambientColors(art: ImageBitmap): IntArray? = runCatching {
     }
     out
 }.getOrNull()
+
+/**
+ * Мягкая сетка AMBIENT_GRID × AMBIENT_GRID вокруг одного базового цвета — для активностей без обложки
+ * (зарядка, таймер, погода, звонок, фонарик и т. д.), чтобы рамка Ambient переливалась и для них.
+ */
+internal fun ambientColorsFromTint(argb: Int): IntArray {
+    val base = FloatArray(3)
+    android.graphics.Color.colorToHSV(argb, base)
+    val out = IntArray(AMBIENT_GRID * AMBIENT_GRID)
+    val hsv = FloatArray(3)
+    val max = (AMBIENT_GRID - 1).toFloat()
+    for (gy in 0 until AMBIENT_GRID) for (gx in 0 until AMBIENT_GRID) {
+        val nx = gx / max - 0.5f
+        val ny = gy / max - 0.5f
+        hsv[0] = (base[0] + nx * 24f - ny * 16f + 360f) % 360f
+        hsv[1] = (base[1] * (0.88f + 0.24f * (0.5f - ny))).coerceIn(0f, 1f)
+        hsv[2] = (0.45f + 0.55f * base[2] * (0.85f + 0.25f * (0.5f - nx))).coerceIn(0.42f, 1f)
+        out[gy * AMBIENT_GRID + gx] = android.graphics.Color.HSVToColor(hsv)
+    }
+    return out
+}
 
 /** Цвета, которые видны сейчас, и переход к цветам новой песни ([progress] от 0 до 1). */
 @Stable
@@ -107,14 +133,38 @@ class AmbientGlow {
         }
     }
 
+    // Переиспользуем обёртки кистей, чтобы не создавать их на каждом кадре
+    private val glowBrush = object : ShaderBrush() {
+        override fun createShader(size: Size): Shader = shader
+    }
+    private val rimBrush = object : ShaderBrush() {
+        override fun createShader(size: Size): Shader = edgeShader
+    }
+    internal val scratchPath = Path()
+    private val outerPaint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG)
+    private var lastBlurPx = -1f
+
+    internal fun outerGlowPaint(size: Size, reach: Float, blurPx: Float, alpha: Float): AndroidPaint {
+        refresh()
+        matrix.setScale((size.width + 2 * reach) / AMBIENT_GRID, (size.height + 2 * reach) / AMBIENT_GRID)
+        matrix.postTranslate(-reach, -reach)
+        shader.setLocalMatrix(matrix)
+        outerPaint.shader = shader
+        outerPaint.alpha = (alpha * 255f).roundToInt().coerceIn(0, 255)
+        val qBlur = blurPx.roundToInt().coerceAtLeast(1).toFloat()
+        if (qBlur != lastBlurPx) {
+            lastBlurPx = qBlur
+            outerPaint.maskFilter = BlurMaskFilter(qBlur, BlurMaskFilter.Blur.OUTER)
+        }
+        return outerPaint
+    }
+
     /** Кисть рамки: обложка, растянутая ровно по острову, каждая сторона — цветом своего края. */
     fun edgeBrush(size: Size): ShaderBrush {
         refresh()
         edgeMatrix.setScale(size.width / AMBIENT_GRID, size.height / AMBIENT_GRID)
         edgeShader.setLocalMatrix(edgeMatrix)
-        return object : ShaderBrush() {
-            override fun createShader(size: Size): Shader = edgeShader
-        }
+        return rimBrush
     }
 
     /** Кисть, растягивающая сетку на область свечения (от -reach до размера + reach). */
@@ -123,9 +173,7 @@ class AmbientGlow {
         matrix.setScale((size.width + 2 * reach) / AMBIENT_GRID, (size.height + 2 * reach) / AMBIENT_GRID)
         matrix.postTranslate(-reach, -reach)
         shader.setLocalMatrix(matrix)
-        return object : ShaderBrush() {
-            override fun createShader(size: Size): Shader = shader
-        }
+        return glowBrush
     }
 }
 
@@ -144,30 +192,37 @@ internal fun DrawScope.ambientIslandGlow(
 ) {
     val reach = spread.toPx()
     if (reach <= 0f || alpha <= 0f || strength <= 0f || !glow.ready) return
-    val rings = (spread.value / 1.25f).roundToInt().coerceIn(10, 32)
     val peak = (1f - 0.94f.pow(20f * strength.coerceIn(0f, 1f))) * alpha.coerceIn(0f, 1f)
+    // На Android 9+ рисуем внешнее свечение одним аппаратным проходом вместо десятков колец
+    if (!notch && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val canvas = drawContext.canvas.nativeCanvas
+        if (canvas.isHardwareAccelerated) {
+            val softFactor = 0.55f + 0.45f * (softness.coerceIn(0, 100) / 100f)
+            val blurPx = (reach * softFactor).coerceAtLeast(1f)
+            val r = corner.coerceIn(0f, minOf(size.width, size.height) * 0.5f)
+            val paint = glow.outerGlowPaint(size, reach, blurPx, (peak * 1.15f).coerceAtMost(1f))
+            canvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint)
+            return
+        }
+    }
+    val rings = (spread.value / 1.25f).roundToInt().coerceIn(10, 32)
     val falloff = 2f.pow((50 - softness.coerceIn(0, 100)) / 25f)
     fun target(k: Int) = if (k > rings) 0f else peak * (1f - (k - 1f) / rings).pow(falloff)
     val brush = glow.brush(size, reach)
+    val path = glow.scratchPath
     for (k in 1..rings) {
         val ring = 1f - (1f - target(k)) / (1f - target(k + 1))
         if (ring <= 0.001f) continue
         val d = reach * k / rings
-        drawPath(islandPathAt(Offset(-d, -d), Size(size.width + 2 * d, size.height + 2 * d), corner + d, notch), brush, alpha = ring)
-    }
-}
-
-/** Форма острова как контур в абсолютных координатах (кисть не сдвигается с каждым кольцом). */
-private fun DrawScope.islandPathAt(topLeft: Offset, size: Size, corner: Float, notch: Boolean): Path {
-    val outline = islandShape(corner.coerceAtLeast(0f).toDp(), notch).createOutline(size, layoutDirection, this)
-    return Path().apply {
-        when (outline) {
-            is Outline.Rounded -> addRoundRect(outline.roundRect.translate(topLeft))
-            is Outline.Rectangle -> addRect(outline.rect.translate(topLeft))
-            is Outline.Generic -> { addPath(outline.path, topLeft) }
+        val w = size.width + 2 * d
+        val h = size.height + 2 * d
+        val r = (corner + d).coerceIn(0f, minOf(w, h) * 0.5f)
+        if (!notch) {
+            drawRoundRect(brush, topLeft = Offset(-d, -d), size = Size(w, h), cornerRadius = CornerRadius(r, r), alpha = ring)
+        } else {
+            path.rewind()
+            path.addRoundRect(RoundRect(-d, -d, -d + w, -d + h, CornerRadius.Zero, CornerRadius.Zero, CornerRadius(r, r), CornerRadius(r, r)))
+            drawPath(path, brush, alpha = ring)
         }
     }
 }
-
-private fun RoundRect.translate(o: Offset) = RoundRect(left + o.x, top + o.y, right + o.x, bottom + o.y,
-    topLeftCornerRadius, topRightCornerRadius, bottomRightCornerRadius, bottomLeftCornerRadius)

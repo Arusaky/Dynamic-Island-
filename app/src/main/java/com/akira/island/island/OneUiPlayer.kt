@@ -2,6 +2,7 @@
 
 package com.akira.island.island
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.graphics.BlurMaskFilter
@@ -512,15 +513,18 @@ private fun paddedTime(ms: Long): String {
  * Куда идёт звук, как показывает One UI: для Bluetooth — имя, заданное в телефоне,
  * иначе название устройства. null — сам телефон.
  */
+@SuppressLint("MissingPermission")
 private fun currentOutputName(context: Context): String? {
     val audio = context.getSystemService(AudioManager::class.java) ?: return null
     val bluetooth = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLE_HEADSET, AudioDeviceInfo.TYPE_BLE_SPEAKER)
-    runCatching {
-        val device = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in bluetooth && it.address.isNotBlank() }
-            ?: return@runCatching null
-        val remote = context.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(device.address)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) remote?.alias else remote?.name
-    }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        runCatching {
+            val device = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in bluetooth && it.address.isNotBlank() }
+                ?: return@runCatching null
+            val remote = context.getSystemService(BluetoothManager::class.java)?.adapter?.getRemoteDevice(device.address)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) remote?.alias else remote?.name
+        }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+    }
     val external = bluetooth + setOf(AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_USB_HEADSET)
     return runCatching {
         audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.type in external }?.productName?.toString()?.takeIf { it.isNotBlank() }

@@ -28,6 +28,8 @@ object IslandBus {
     val expanded = MutableStateFlow(false)
     /** id активности, которую пользователь выбрал (например, кликом по пузырю) */
     val focus = MutableStateFlow<String?>(null)
+    /** id активности, закреплённой пользователем в основной капсуле (жестом из пузыря или смахиванием). */
+    val pinned = MutableStateFlow<String?>(null)
 
     val media = MutableStateFlow<MediaInfo?>(null)
     val lyrics = MutableStateFlow<Lyrics?>(null)
@@ -106,12 +108,12 @@ object IslandBus {
     @Volatile var expandedSince = 0L
     /** Только что раскрыт: ещё растёт или только раскрылся, и палец может попасть рядом с кнопкой. */
     fun justExpanded(graceMs: Long = EXPAND_GRACE_MS): Boolean = android.os.SystemClock.uptimeMillis() - expandedSince < graceMs
-    const val EXPAND_GRACE_MS = 450L
+    const val EXPAND_GRACE_MS = 160L
     /**
      * Вне карточки ожидание короче: область касания и так ровно то, что видно, поэтому касание снаружи — это
      * снаружи; прощается только пока карточка ещё выходит из капсулы (палец шёл к кнопке).
      */
-    const val OUTSIDE_GRACE_MS = 200L
+    const val OUTSIDE_GRACE_MS = 120L
     var wakeProgress by androidx.compose.runtime.mutableFloatStateOf(1f)
     /** Играет та самая песня — остров празднует (пасхалка, Egg.kt) */
     val egg = MutableStateFlow(false)

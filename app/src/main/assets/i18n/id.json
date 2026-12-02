@@ -1008,5 +1008,6 @@
   "Player": "Pemutar",
   "Glow settings": "Pengaturan cahaya",
   "Frosted glass": "Kaca buram",
-  "Liquid Glass": "Liquid Glass"
+  "Liquid Glass": "Liquid Glass",
+  "Enabling double tap adds a brief pause to single taps while waiting for a second tap.": "Jika ketuk dua kali diaktifkan, ketuk sekali akan sedikit tertunda karena menunggu ketukan kedua."
 }

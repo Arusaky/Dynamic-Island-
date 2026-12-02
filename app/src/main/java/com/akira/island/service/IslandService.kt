@@ -98,6 +98,8 @@ class IslandService : AccessibilityService() {
     private var backdropPending = false
     private var backdropSampler: (() -> Unit)? = null
     private var backdropClosed = false
+    /** Идёт сворачивание карточки: не возвращаем размытие, пока капсула не вернётся к компактной высоте. */
+    private var backdropCollapsing = false
     private val backdropUpdate = Runnable {
         if (backdropPending && !backdropClosed) {
             backdropPending = false
@@ -147,6 +149,7 @@ class IslandService : AccessibilityService() {
     private var visible = true
     private var body = Rect.Zero
     private var bubble = Rect.Zero
+    private val screenOrigin = IntArray(2)
     /** С какого момента (uptimeMillis) окно касаний ждёт перекладки; 0 — не ждёт */
     private var touchSince = 0L
     private val touchUpdate = Runnable {
@@ -298,13 +301,20 @@ class IslandService : AccessibilityService() {
         scope.launch { IslandBus.locked.collect { if (it) { IslandBus.reply.value = null; scrollToTop?.cancel() } } }
         scope.launch { IslandBus.keyguard.collect { if (it) scrollToTop?.cancel() } }
 
-        // При раскрытии окно касаний сразу занимает всю зону острова: если ждать конца анимации,
-        // нажатие на уже видимую кнопку попало бы «мимо» и закрыло остров
+        // При раскрытии окно касаний сразу занимает всю зону острова; при сворачивании сразу прячем
+        // размытие раскрытой карточки, пока капсула не сожмётся обратно — иначе след висит под ней
         scope.launch {
             IslandBus.expanded.collect { open ->
-                if (!open) return@collect
-                IslandBus.expandedSince = SystemClock.uptimeMillis()
-                growTouchForExpansion()
+                if (open) {
+                    backdropCollapsing = false
+                    IslandBus.expandedSince = SystemClock.uptimeMillis()
+                    growTouchForExpansion()
+                } else {
+                    if (backdrop?.isInline != true) {
+                        backdropCollapsing = true
+                        backdrop?.hide()
+                    }
+                }
             }
         }
 
@@ -550,6 +560,12 @@ class IslandService : AccessibilityService() {
         val view = display ?: return
         val geometry = backdropGeometry
         if (geometry != null && backdropTransmits(s, geometry.card) && !body.isEmpty && !geometry.area.isEmpty) {
+            if (backdropCollapsing) {
+                // Пока карточка сжимается обратно к капсуле, не показываем её старое размытие поверх экрана
+                val compactLimitPx = dp(s.height + s.activeExtra + 24)
+                if (geometry.area.height <= compactLimitPx) backdropCollapsing = false
+                else { backdrop?.hide(); return }
+            }
             val layer = backdrop ?: IslandBackdropBlur(this, view).also { backdrop = it }
             layer.update(android.graphics.Rect(ceil(geometry.area.left).toInt(), ceil(geometry.area.top).toInt(),
                 floor(geometry.area.right).toInt(), floor(geometry.area.bottom).toInt()), geometry.bottomRadius, true,
@@ -677,10 +693,9 @@ class IslandService : AccessibilityService() {
             )
         }
         val usable = visible && !area.isEmpty
-        val origin = IntArray(2)
-        display?.getLocationOnScreen(origin)
-        val x = if (usable) origin[0] + floor(area.left).toInt() else -10
-        val y = if (usable) origin[1] + floor(area.top).toInt() else -10
+        display?.getLocationOnScreen(screenOrigin)
+        val x = if (usable) screenOrigin[0] + floor(area.left).toInt() else -10
+        val y = if (usable) screenOrigin[1] + floor(area.top).toInt() else -10
         val w = if (usable) ceil(area.width).toInt().coerceAtLeast(1) else 1
         val h = if (usable) ceil(area.height).toInt().coerceAtLeast(1) else 1
         val flags = if (usable) touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -730,10 +745,9 @@ class IslandService : AccessibilityService() {
         val view = touch ?: return
         val d = display ?: return
         if (!visible || d.width <= 0 || d.height <= 0) return
-        val origin = IntArray(2)
-        d.getLocationOnScreen(origin)
-        touchParams.x = origin[0]
-        touchParams.y = origin[1]
+        d.getLocationOnScreen(screenOrigin)
+        touchParams.x = screenOrigin[0]
+        touchParams.y = screenOrigin[1]
         touchParams.width = d.width
         touchParams.height = d.height
         touchParams.flags = touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()

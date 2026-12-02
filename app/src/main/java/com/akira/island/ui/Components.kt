@@ -187,14 +187,14 @@ fun ToggleCard(
         Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(28.dp))
+            .clip(ShapeSingle)
             .background(Ui.Card)
             .clickable(enabled = enabled) { onChange(!checked) }
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(color ?: Ui.IconBg),
+            Modifier.size(48.dp).clip(ShapeToggleIcon).background(color ?: Ui.IconBg),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, null, tint = if (color != null) Color.White else Ui.Text, modifier = Modifier.size(if (color != null) 28.dp else 24.dp))
@@ -220,11 +220,17 @@ fun posOf(index: Int, count: Int): Pos = when {
     else -> Pos.Middle
 }
 
+private val ShapeSingle = RoundedCornerShape(28.dp)
+private val ShapeFirst = RoundedCornerShape(28.dp, 28.dp, 6.dp, 6.dp)
+private val ShapeMiddle = RoundedCornerShape(6.dp)
+private val ShapeLast = RoundedCornerShape(6.dp, 6.dp, 28.dp, 28.dp)
+private val ShapeToggleIcon = RoundedCornerShape(16.dp)
+
 private fun Pos.shape(): Shape = when (this) {
-    Pos.Single -> RoundedCornerShape(28.dp)
-    Pos.First -> RoundedCornerShape(28.dp, 28.dp, 6.dp, 6.dp)
-    Pos.Middle -> RoundedCornerShape(6.dp)
-    Pos.Last -> RoundedCornerShape(6.dp, 6.dp, 28.dp, 28.dp)
+    Pos.Single -> ShapeSingle
+    Pos.First -> ShapeFirst
+    Pos.Middle -> ShapeMiddle
+    Pos.Last -> ShapeLast
 }
 
 /** Склеенные строки настроек: одна карточка со скруглением сверху и снизу. */
@@ -269,11 +275,15 @@ fun GroupItem(
         ItemIcon(icon, color)
         Spacer(Modifier.width(if (color != null) 16.dp else 22.dp))
         Column(Modifier.weight(1f)) {
-            // Метка переносится на следующую строку целиком, а название не разрывается
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp,
-                    modifier = Modifier.align(Alignment.CenterVertically))
-                if (badge != null) Badge(badge, Modifier.align(Alignment.CenterVertically))
+            if (badge == null) {
+                Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
+            } else {
+                // Метка переносится на следующую строку целиком, а название не разрывается
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp,
+                        modifier = Modifier.align(Alignment.CenterVertically))
+                    Badge(badge, Modifier.align(Alignment.CenterVertically))
+                }
             }
             if (subtitle != null) Text(subtitle, color = Ui.Sub, fontSize = 15.sp, lineHeight = 19.sp)
         }
@@ -471,6 +481,17 @@ fun <T> ChoiceDialog(
     label: (T) -> String,
     onPick: (T) -> Unit,
     onDismiss: () -> Unit,
+) = ChoiceDialog(title, options, selected, label, onPick, hint = null, onDismiss = onDismiss)
+
+@Composable
+fun <T> ChoiceDialog(
+    title: String,
+    options: List<T>,
+    selected: T,
+    label: (T) -> String,
+    onPick: (T) -> Unit,
+    hint: String?,
+    onDismiss: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -479,6 +500,10 @@ fun <T> ChoiceDialog(
         title = { Text(title) },
         text = {
             Column {
+                if (hint != null) {
+                    Text(hint, color = Ui.Sub, fontSize = 13.sp, lineHeight = 18.sp)
+                    Spacer(Modifier.height(10.dp))
+                }
                 options.forEach { o ->
                     Row(
                         Modifier

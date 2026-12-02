@@ -1008,5 +1008,6 @@
   "Player": "Lecteur",
   "Glow settings": "Réglages du halo",
   "Frosted glass": "Verre dépoli",
-  "Liquid Glass": "Liquid Glass"
+  "Liquid Glass": "Liquid Glass",
+  "Enabling double tap adds a brief pause to single taps while waiting for a second tap.": "Si vous activez le double appui, l’appui simple réagira un peu plus tard en attendant le second appui."
 }

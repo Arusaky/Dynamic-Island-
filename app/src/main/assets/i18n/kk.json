@@ -1008,5 +1008,6 @@
   "Player": "Плеер",
   "Glow settings": "Жарқырау баптаулары",
   "Frosted glass": "Күңгірт әйнек",
-  "Liquid Glass": "Liquid Glass"
+  "Liquid Glass": "Liquid Glass",
+  "Enabling double tap adds a brief pause to single taps while waiting for a second tap.": "Қос түрту қосулы болса, бір түрту сәл кешігіп іске қосылады — арал екінші түртуді күтеді."
 }

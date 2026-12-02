@@ -620,7 +620,9 @@ private fun Modifier.swipeDownToDismiss(
 internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress("UNUSED_PARAMETER") wideWidth: Dp, detail: Boolean = false, preview: Boolean = false) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
-    val iconSize = 40.dp
+    val iconSize = 42.dp
+    val sidePad = 20.dp
+    val belowBar = s.expandBelowStatusBar
     val reply by IslandBus.reply.collectAsState()
     val locked by IslandBus.locked.collectAsState()
     // На заблокированном телефоне — как в шторке: без кнопок, а скрытые уведомления без имени и текста
@@ -631,7 +633,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
     val replyAction = reply?.takeIf { it.noticeId == n.id && !locked }?.action
     val accent = rememberAccent(s, m.accent)
     var open by remember(n.id) { mutableStateOf(false) }
-    val dim = Color.White.copy(alpha = 0.55f)
+    val dim = Color.White.copy(alpha = 0.60f)
     val scrollState = rememberScrollState()
     val dismissible = !locked && NotifListener.canDismiss(m.key)
 
@@ -659,22 +661,23 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
             .width(messageWidth(s))
             .heightIn(max = s.expandedMaxHeight.dp)
             .then(if (detail) Modifier.verticalScroll(scrollState) else Modifier)
-            .padding(bottom = 12.dp),
+            .padding(bottom = 16.dp),
     ) {
-        // Шапка на уровне камеры: слева приложение, справа время — как боковые части острова iPhone
+        // Под строкой состояния камеры в карточке нет — шапка компактная и с ровными полями; над камерой — по бокам от неё
         Row(
-            Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = 18.dp),
+            if (belowBar) Modifier.fillMaxWidth().padding(start = sidePad, end = sidePad, top = 14.dp)
+            else Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = sidePad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 if (m.appIcon != null && s.messageIconMode != MessageIconMode.NONE) {
-                    Image(m.appIcon, null, Modifier.size(15.dp).clip(RoundedCornerShape(4.dp)))
-                    Spacer(Modifier.width(6.dp))
+                    Image(m.appIcon, null, Modifier.size(16.dp).clip(RoundedCornerShape(4.dp)))
+                    Spacer(Modifier.width(7.dp))
                 }
-                Text(m.appName, color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(m.appName, color = dim, fontSize = 12.sp, fontWeight = FontWeight.Medium.island, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.width(compactGap(s)))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(if (belowBar) 12.dp else compactGap(s)))
+            Row(if (belowBar) Modifier else Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("сейчас", "now"), color = dim, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 Spacer(Modifier.width(4.dp))
                 if (s.messageIconMode != MessageIconMode.NONE) Icon(Ios.bell, null, tint = dim, modifier = Modifier.size(12.dp))
@@ -687,7 +690,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 }
             }
         }
-        Spacer(Modifier.height((messageTop(s) - s.height.dp).coerceAtLeast(4.dp)))
+        Spacer(Modifier.height(if (belowBar) 10.dp else (messageTop(s) - s.height.dp).coerceAtLeast(6.dp)))
         // Ниже шапки — крупнее или мельче по «Размеру содержимого»; шапка у камеры остаётся как есть
         Scaled(s.contentScale) {
             Column {
@@ -696,13 +699,16 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                         NotifIcon(iconMessage, n, iconSize, Color(s.color))
                     }
                 }
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+                Row(
+                    Modifier.padding(horizontal = sidePad),
+                    verticalAlignment = if (detail || open) Alignment.Top else Alignment.CenterVertically,
+                ) {
                     if (showIcon && iconPosition == MessageIconPosition.LEFT) {
                         NotifIcon(iconMessage, n, iconSize, Color(s.color))
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(13.dp))
                     }
                     Column(Modifier.weight(1f)) {
-                        Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 if (hidden) m.appName else n.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold.island, maxLines = if (detail) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
@@ -715,6 +721,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(2.dp))
                         if (hidden) {
                             Text(tr("Содержимое скрыто", "Content hidden"), color = dim, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 1)
                         } else if ((open || detail) && m.history.size > 1) {
@@ -727,19 +734,19 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                             }
                         } else if (m.text.isNotEmpty()) {
                             Text(
-                                m.text, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 8),
+                                m.text, color = Color.White.copy(alpha = 0.86f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 8),
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
                     if (showIcon && iconPosition == MessageIconPosition.RIGHT) {
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(13.dp))
                         NotifIcon(iconMessage, n, iconSize, Color(s.color))
                     }
                 }
                 if (replyAction != null) {
                     // Строка ответа стоит под текстом, как кнопки, — на одной линии с ним
-                    Box(Modifier.padding(start = 16.dp + (if (showIcon && iconPosition == MessageIconPosition.LEFT) iconSize + 12.dp else 0.dp), end = 16.dp)) {
+                    Box(Modifier.padding(start = sidePad, end = sidePad, top = 10.dp)) {
                         ReplyField(replyAction, accent) { text ->
                             if (text.isBlank()) return@ReplyField
                             if (Controls.sendReply(context, replyAction, text)) {
@@ -763,18 +770,19 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                         }
                     }
                 } else if (preview && s.msgActions) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        TextAction(tr("Ответить", "Reply"), accent) {}
-                        TextAction(tr("Пометить прочитанным", "Mark as read"), accent) {}
+                    Row(Modifier.fillMaxWidth().padding(start = sidePad, end = sidePad, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextAction(tr("Ответить", "Reply"), accent, size = 13.sp) {}
+                        TextAction(tr("Пометить прочитанным", "Mark as read"), accent, size = 13.sp) {}
                     }
                 } else if (m.actions.isNotEmpty() && !locked) {
-                    // Полные подписи; при крупном шрифте следующая кнопка переходит на новую строку.
+                    // Полные подписи в аккуратных капсулах; при крупном шрифте следующая кнопка переходит на новую строку.
                     FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        Modifier.fillMaxWidth().padding(start = sidePad, end = sidePad, top = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         m.actions.forEach { a ->
-                            TextAction(a.title, accent, size = 14.sp) {
+                            TextAction(a.title, accent, size = 13.sp) {
                                 if (a.isReply) {
                                     IslandBus.reply.value = ReplyState(n.id, a)
                                 } else {
@@ -801,30 +809,33 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
     val iconPosition = s.notificationIconPosition
     val showIcon = s.messageIconMode != MessageIconMode.NONE
     val dim = Color.White.copy(alpha = 0.6f)
-    Column(Modifier.width(messageWidth(s)).padding(bottom = 10.dp)) {
+    val belowBar = s.expandBelowStatusBar
+    val sidePad = 18.dp
+    Column(Modifier.width(messageWidth(s)).padding(bottom = 12.dp)) {
         Row(
-            Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = 14.dp),
+            if (belowBar) Modifier.fillMaxWidth().padding(start = sidePad, end = sidePad, top = 12.dp)
+            else Modifier.fillMaxWidth().height(s.height.dp).padding(horizontal = sidePad),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 val face = if (hidden || s.messageIconMode == MessageIconMode.APP) m.appIcon else m.avatar ?: m.appIcon
                 if (face != null && showIcon && iconPosition == MessageIconPosition.LEFT) {
                     Image(face, null, Modifier.size(20.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(7.dp))
                 }
                 Text(
                     if (hidden) m.appName else n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold.island,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(Modifier.width(compactGap(s)))
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(if (belowBar) 10.dp else compactGap(s)))
+            Row(if (belowBar) Modifier else Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Text(m.appName, color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 if (showIcon && iconPosition == MessageIconPosition.RIGHT) {
                     val icon = if (hidden || s.messageIconMode == MessageIconMode.APP) m.appIcon else m.avatar ?: m.appIcon
                     if (icon != null) {
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(6.dp))
                         Image(icon, null, Modifier.size(18.dp).clip(CircleShape))
                     }
                 }
@@ -833,15 +844,15 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
         Scaled(s.contentScale) {
             Column {
                 if (showIcon && iconPosition == MessageIconPosition.CENTER) {
-                    Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                         NotifIcon(if (hidden || s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
                             n, 24.dp, Color(s.color))
                     }
                 }
                 Text(
                     if (hidden) tr("Содержимое скрыто", "Content hidden") else m.text.ifEmpty { m.appName },
-                    color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp),
+                    color = Color.White.copy(alpha = 0.86f), fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = sidePad, end = sidePad, top = if (belowBar) 6.dp else 2.dp),
                 )
             }
         }
@@ -948,24 +959,26 @@ private fun CountPill(count: Int, open: Boolean, accent: Color, onClick: () -> U
     }
 }
 
-/** Кнопка под текстом: просто жирная подпись цвета [accent], чуть тускнеет под пальцем. */
+/** Кнопка под текстом: аккуратная капсула с лёгкой подложкой, чуть подсвечивается под пальцем. */
 @Composable
-private fun TextAction(title: String, accent: Color, modifier: Modifier = Modifier, size: TextUnit = 16.sp, onClick: () -> Unit) {
+private fun TextAction(title: String, accent: Color, modifier: Modifier = Modifier, size: TextUnit = 14.sp, onClick: () -> Unit) {
     val haptic = rememberHaptic()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier
-            .heightIn(min = 40.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .heightIn(min = 34.dp)
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = if (pressed) 0.18f else 0.10f))
             .clickable(interaction, indication = null) {
                 haptic()
                 onClick()
-            },
+            }
+            .padding(horizontal = 14.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            title, color = accent.copy(alpha = if (pressed) 0.55f else 1f), fontSize = size, fontWeight = FontWeight.SemiBold.island,
+            title, color = accent.copy(alpha = if (pressed) 0.75f else 1f), fontSize = size, fontWeight = FontWeight.SemiBold.island,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

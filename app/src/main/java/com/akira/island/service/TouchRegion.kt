@@ -3,7 +3,6 @@ package com.akira.island.service
 import android.graphics.Region
 import android.os.Build
 import android.view.View
-import androidx.annotation.RequiresApi
 
 /**
  * Окно, которое рисует остров, отвечает на касания только там, где остров виден в этом кадре.
@@ -16,13 +15,13 @@ import androidx.annotation.RequiresApi
  *
  * В Android 13 и ниже такого нет: служба по-прежнему ловит касания отдельным окном.
  */
-@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 internal class TouchRegion(private val view: View) {
     private val next = Region()
     private var applied: Region? = null
 
     /** [fill] заполняет сенсорную область в координатах окна; пустая — окно касаний не получает. */
     fun update(fill: (Region) -> Unit) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
         next.setEmpty()
         fill(next)
         if (applied == next) return

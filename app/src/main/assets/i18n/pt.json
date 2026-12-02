@@ -1008,5 +1008,6 @@
   "Player": "Player",
   "Glow settings": "Ajustes do brilho",
   "Frosted glass": "Vidro fosco",
-  "Liquid Glass": "Liquid Glass"
+  "Liquid Glass": "Liquid Glass",
+  "Enabling double tap adds a brief pause to single taps while waiting for a second tap.": "Se ativar o toque duplo, o toque simples demora um instante a mais enquanto aguarda o segundo toque."
 }

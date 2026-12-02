@@ -2,6 +2,7 @@ package com.akira.island.ui
 
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.service.quicksettings.TileService
 import androidx.activity.ComponentActivity
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -117,7 +119,20 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        requestHighRefreshRate()
         setContent { IslandTheme { AppRoot(launcherSettingsRequest) } }
+    }
+
+    /** Запрашивает максимальную частоту обновления экрана для текущего разрешения. */
+    private fun requestHighRefreshRate() {
+        val disp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val cur = disp?.mode ?: return
+        val best = disp.supportedModes
+            .filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+            .maxByOrNull { it.refreshRate } ?: return
+        if (best.modeId != cur.modeId || window.attributes.preferredDisplayModeId != best.modeId) {
+            window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -147,13 +162,17 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     var stack by remember { mutableStateOf(listOf<Screen>()) }
     var forward by remember { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    val open: (Screen) -> Unit = {
-        forward = true
-        stack = stack + it
+    val open: (Screen) -> Unit = remember {
+        {
+            forward = true
+            stack = stack + it
+        }
     }
-    val back: () -> Unit = {
-        forward = false
-        stack = stack.dropLast(1)
+    val back: () -> Unit = remember {
+        {
+            forward = false
+            stack = stack.dropLast(1)
+        }
     }
     BackHandler(enabled = stack.isNotEmpty(), onBack = back)
     LaunchedEffect(launcherSettingsRequest) {
@@ -239,12 +258,16 @@ private fun tabTitles() = listOf(tr("Главная", "Home"), tr("Функци�
 
 @Composable
 private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
-    val icons = listOf(
-        ImageVector.vectorResource(R.drawable.ic_tab_island),
-        Icons.Rounded.Widgets,
-        Icons.Rounded.Palette,
-        Icons.Rounded.Info,
-    )
+    val islandIcon = ImageVector.vectorResource(R.drawable.ic_tab_island)
+    val icons = remember(islandIcon) {
+        listOf(
+            islandIcon,
+            Icons.Rounded.Widgets,
+            Icons.Rounded.Palette,
+            Icons.Rounded.Info,
+        )
+    }
+    val titles = tabTitles()
     Row(
         Modifier
             .navigationBarsPadding()
@@ -257,9 +280,9 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
             .padding(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabTitles().forEachIndexed { i, title ->
+        titles.forEachIndexed { i, title ->
             val on = i == selected
-            val pill by animateColorAsState(if (on) Ui.Primary else Ui.Nav, tween(200), label = "tab")
+            val pill = animateColorAsState(if (on) Ui.Primary else Ui.Nav, tween(200), label = "tab")
             Column(
                 Modifier
                     .weight(1f)
@@ -268,7 +291,7 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(width = 56.dp, height = 32.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(width = 56.dp, height = 32.dp).clip(CircleShape).drawBehind { drawRect(pill.value) }, contentAlignment = Alignment.Center) {
                     Icon(icons[i], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.height(4.dp))
