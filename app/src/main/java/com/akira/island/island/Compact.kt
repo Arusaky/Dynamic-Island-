@@ -2,6 +2,9 @@
 
 package com.akira.island.island
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.basicMarquee
+import com.akira.island.data.CompactTrackInfo
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -50,6 +53,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -172,12 +176,12 @@ private fun IdleNetworkText(arrow: String, bytesPerSecond: Double?, color: Color
 fun cameraInset(s: IslandSettings): Dp = s.heightDp.dp * 0.5f + 11.5.dp
 
 @Composable
-fun CompactContent(act: Act, s: IslandSettings, wideWidth: Dp) {
-    IslandTextTheme(s) { CompactContentBody(act, s, wideWidth) }
+fun CompactContent(act: Act, s: IslandSettings, wideWidth: Dp, belowStatusBar: Boolean = false) {
+    IslandTextTheme(s) { CompactContentBody(act, s, wideWidth, belowStatusBar) }
 }
 
 @Composable
-private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
+private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, belowStatusBar: Boolean) {
     val h = activeHeight(s)
     val gap = compactGap(s)
     val side = sideMax(s)
@@ -342,7 +346,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp) {
 
         is Act.AlarmA -> AlarmCompact(act.a, s)
 
-        is Act.NoticeA -> NoticeCompact(act.n, s, wideWidth)
+        is Act.NoticeA -> NoticeCompact(act.n, s, wideWidth, belowStatusBar)
 
         is Act.PayA -> PayReady(tr("Оплата", "Pay"), tr("К терминалу", "Hold near reader"), act.p.icon, s, wideWidth)
 
@@ -388,12 +392,13 @@ fun CompactRow(
     left: @Composable BoxScope.() -> Unit,
     right: @Composable BoxScope.() -> Unit,
     shrink: Boolean = true,
+    restrictWidth: Boolean = false,
 ) {
     // Капсула с активностью шире спокойной на «Ширину с активностью»; длинный текст раздвинет её сам
     val st = SettingsRepo.state.collectAsState().value
     val baseWidth = st.widthDp.dp + st.activeWidth.dp
     val density = LocalDensity.current
-    SubcomposeLayout { _ ->
+    SubcomposeLayout { constraints ->
         val hPx = h.roundToPx()
         val pad = (h * 0.3f).roundToPx()
         val gapPx = gap.roundToPx()
@@ -416,7 +421,7 @@ fun CompactRow(
             }.first().measure(loose)
         }
         val needed = 2 * (pad + maxOf(l.width, r.width)) + gapPx
-        val w = maxOf(needed, base)
+        val w = maxOf(needed, base).let { if (restrictWidth) it.coerceAtMost(constraints.maxWidth) else it }
         layout(w, hPx) {
             l.place(pad, (hPx - l.height) / 2)
             r.place(w - pad - r.width, (hPx - r.height) / 2)
@@ -428,12 +433,57 @@ fun CompactRow(
 private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
     val h = activeHeight(s)
     val art = h * 0.58f
-    // Новый трек: обложка сменяется плавно, цвет эквалайзера перетекает в цвет новой обложки
     val accent by animateColorAsState(m.accent, tween(400), label = "accent")
-    CompactRow(h, compactGap(s), sideMax(s),
-        left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
-        right = { PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent) },
-    )
+    val info = s.compactTrackInfo
+    if (info == CompactTrackInfo.NONE) {
+        CompactRow(h, compactGap(s), sideMax(s),
+            left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
+            right = { PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent) },
+        )
+        return
+    }
+
+    val gap = compactGap(s)
+    val scroll = !s.reduceEffects && (LocalIslandPreview.current || IslandBus.screenOn.collectAsState().value)
+    BoxWithConstraints {
+        val artworkAndGap = gap + h * 1.8f
+        val minimum = maxOf(artworkAndGap, s.widthDp.dp + s.activeWidth.dp)
+        val requested = if (s.compactMediaMaxWidth > 0) s.compactMediaMaxWidth.dp else artworkAndGap + (6.dp + h * 2.6f) * 2
+        val limit = maxOf(requested, minimum).coerceAtMost(maxWidth)
+        val side = ((limit - gap) / 2 - h * 0.3f).coerceAtLeast(1.dp)
+        val textMax = (side - maxOf(art, h * 0.6f) - 6.dp).coerceIn(0.dp, h * 2.6f)
+        CompactRow(h, gap, side, shrink = false, restrictWidth = true,
+            left = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) }
+                    if (textMax > 0.dp) {
+                        Spacer(Modifier.width(6.dp))
+                        CompactTrackText(m.title, Color.White, h, textMax, scroll)
+                    }
+                }
+            },
+            right = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (textMax > 0.dp && info == CompactTrackInfo.TITLE_ARTIST && m.artist.isNotBlank()) {
+                        CompactTrackText(m.artist, Color.White.copy(alpha = 0.6f), h, textMax, scroll)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent)
+                }
+            },
+        )
+    }
+}
+
+/** Строка о песне в капсуле: не шире [max], длинная — бежит. */
+@Composable
+private fun CompactTrackText(text: String, color: Color, h: Dp, max: Dp, scroll: Boolean) {
+    val fit = if (scroll) rememberMarqueeOverflow(text) else null
+    val width = Modifier.widthIn(max = max)
+    Text(text, color = color, fontSize = (h.value * 0.39f).sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
+        overflow = if (fit == null) TextOverflow.Ellipsis else TextOverflow.Clip,
+        onTextLayout = fit?.onTextLayout ?: {},
+        modifier = if (fit == null) width else width.marqueeFade(fit).basicMarquee(iterations = Int.MAX_VALUE))
 }
 
 /**
@@ -442,15 +492,15 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
  * переключение (режим звука), значок качается. Сообщение — аватар, имя и текст.
  */
 @Composable
-private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp) {
+private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp, belowStatusBar: Boolean) {
     val requestedDetail by IslandBus.messageDetail.collectAsState()
     val preview = LocalIslandPreview.current
     val detail = requestedDetail && !preview
     when {
-        n.message != null && detail -> MessageCard(n, n.message, s, wideWidth, detail = true, preview = preview)
+        n.message != null && detail -> MessageCard(n, n.message, s, wideWidth, detail = true, preview = preview, belowStatusBar = belowStatusBar)
         n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.ICON -> MessageIcon(n.message, s)
         n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.PILL -> MessagePill(n, n.message, s)
-        n.style == NoticeStyle.MESSAGE && n.message != null -> MessageCard(n, n.message, s, wideWidth, preview = preview)
+        n.style == NoticeStyle.MESSAGE && n.message != null -> MessageCard(n, n.message, s, wideWidth, preview = preview, belowStatusBar = belowStatusBar)
         n.style == NoticeStyle.PAY_DONE -> PayDone(n, s, wideWidth)
         n.style == NoticeStyle.LIVE && n.live != null -> LiveBanner(n, n.live, s, wideWidth)
         n.style == NoticeStyle.ALARM && n.alarm != null -> AlarmBanner(n, n.alarm, s, wideWidth)
@@ -601,7 +651,7 @@ private fun Modifier.swipeDownToDismiss(
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress("UNUSED_PARAMETER") wideWidth: Dp, detail: Boolean = false, preview: Boolean = false) {
+internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress("UNUSED_PARAMETER") wideWidth: Dp, detail: Boolean = false, preview: Boolean = false, belowStatusBar: Boolean = false) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
     val iconSize = 40.dp
@@ -674,7 +724,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 }
                 Text(m.appName, color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Spacer(Modifier.width(compactGap(s)))
+            if (!belowStatusBar) Spacer(Modifier.width(compactGap(s)))
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("сейчас", "now"), color = dim, fontSize = 12.sp, maxLines = 1, softWrap = false)
                 Spacer(Modifier.width(4.dp))
@@ -688,7 +738,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 }
             }
         }
-        Spacer(Modifier.height((messageTop(s) - s.heightDp.dp).coerceAtLeast(4.dp)))
+        Spacer(Modifier.height(if (belowStatusBar) 4.dp else (messageTop(s) - s.heightDp.dp).coerceAtLeast(4.dp)))
         // Ниже шапки — крупнее или мельче по «Размеру содержимого»; шапка у камеры остаётся как есть
         Scaled(s.contentScale) {
             Column {
@@ -907,7 +957,7 @@ fun messageTop(s: IslandSettings): Dp {
 
 /** Высота строки состояния — из ресурсов системы: окну острова отступы строки состояния не приходят. */
 @Composable
-private fun statusBarHeight(): Dp {
+internal fun statusBarHeight(): Dp {
     val res = LocalContext.current.resources
     val density = LocalDensity.current
     return remember(res, density) {

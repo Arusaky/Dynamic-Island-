@@ -1,6 +1,9 @@
 package com.akira.island.island
 
+import com.akira.island.data.IslandSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class IslandPlacementTest {
@@ -22,5 +25,26 @@ class IslandPlacementTest {
         assertEquals(12, left.bubbleX)
         assertEquals(islandPlacement(400, 360, 120, 32, 0, 12, 0, true),
             islandPlacement(400, 360, 120, 32, -7, 12, 0, true))
+    }
+    @Test fun reservedBubbleSpaceKeepsLongTrackLabelsAndBothBubblePositionsOnScreen() {
+        val width = 360
+        val pad = 12
+        val bubble = 37
+        val slot = bubble + 6
+        val body = islandBodyWidthLimit(width, pad, slot)
+        for (left in listOf(false, true)) {
+            val result = islandPlacement(width, body, body, bubble, slot, pad, 0, left)
+            assertEquals(width / 2, result.bodyX + body / 2)
+            assertTrue(result.bubbleX >= pad)
+            assertTrue(result.bubbleX + bubble <= width - pad)
+        }
+    }
+
+    @Test fun expandedPlacementIsOptInAndLeavesCompactIdleAtTheCamera() {
+        val normal = IslandSettings()
+        val below = normal.copy(expandBelowStatusBar = true)
+        assertFalse(shouldDropBelowStatusBar(Act.Idle, true, normal))
+        assertFalse(shouldDropBelowStatusBar(Act.Idle, false, below))
+        assertTrue(shouldDropBelowStatusBar(Act.Idle, true, below))
     }
 }

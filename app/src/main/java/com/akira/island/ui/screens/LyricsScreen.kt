@@ -28,9 +28,13 @@ fun LyricsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     Page(tr("Текст песен", "Lyrics"), onBack) {
         Group {
-            GroupToggle(Pos.Single, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
+            GroupToggle(if (s.lyricsEnabled) Pos.First else Pos.Single, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
                 tr("Строка песни в раскрытом плеере заливается белым по мере пения", "The current line in the expanded player fills with white as it's sung"),
                 s.lyricsEnabled, color = Tile.Pink) { v -> SettingsRepo.update { copy(lyricsEnabled = v) } }
+            if (s.lyricsEnabled) GroupToggle(Pos.Last, Icons.Rounded.LibraryMusic,
+                tr("Прокрутка длинных строк", "Scroll long lines"),
+                tr("Длинные строки караоке идут в одну строку", "Keep long karaoke lyrics on one scrolling line"),
+                s.lyricsScroll, color = Tile.Pink) { value -> SettingsRepo.update { copy(lyricsScroll = value) } }
         }
         Text(
             tr(

@@ -27,6 +27,48 @@ enum class FxRate(val fps: Int, private val ru: String, private val en: String) 
     val title: String get() = tr(ru, en)
 }
 
+/** Что видно о песне в свёрнутом острове, кроме обложки и полосок. */
+@Serializable
+enum class CompactTrackInfo(private val ru: String, private val en: String) {
+    NONE("Только обложка", "Artwork only"),
+    TITLE("Название", "Title"),
+    TITLE_ARTIST("Название и исполнитель", "Title and artist"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Какой «винил» у обложки: вращается сама обложка или рисуется настоящая пластинка. */
+@Serializable
+enum class VinylStyle(private val ru: String, private val en: String) {
+    CLASSIC("Вращающаяся обложка", "Spinning artwork"),
+    RECORD("Виниловая пластинка", "Vinyl record"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Как выглядит раскрытый плеер. */
+@Serializable
+enum class PlayerStyle(private val ru: String, private val en: String) {
+    IOS("Как на iPhone", "Like iPhone"),
+    WAVES("Волны", "Waves"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Материал острова: обычная заливка, матовое стекло (размытие без бликов) или Liquid Glass. */
+@Serializable
+enum class IslandMaterial(private val ru: String, private val en: String) {
+    PLAIN("Обычная заливка", "Plain fill"),
+    FROSTED("Матовое стекло", "Frosted glass"),
+    GLASS("Liquid Glass", "Liquid Glass"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
 @Serializable
 enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
@@ -299,6 +341,7 @@ data class IslandSettings(
 
     // Liquid Glass: полупрозрачное стекло с бликами вместо чёрной заливки. По умолчанию выключено
     val liquidGlass: Boolean = false,
+    val frostedGlass: Boolean = false,
     val glassOpacity: Int = 68,
     val glassBlurStrength: Int = 50,
     val backdropBlur: Boolean = false,
@@ -327,6 +370,16 @@ data class IslandSettings(
     val fxRate: FxRate = FxRate.SMOOTH,
     /** Мягкое свечение цвета обложки вокруг острова, пока играет музыка */
     val fxGlow: Boolean = false,
+    val glowStrength: Int = 50,
+    val glowSpread: Int = 10,
+    val glowSoftness: Int = 50,
+    val glowPulse: Boolean = false,
+    val glowCustomColor: Boolean = false,
+    val glowAmbient: Boolean = false,
+    val glowColor: Long = 0xFFBF5AF2,
+    val glowBalance: Boolean = false,
+    val outlineAmbient: Boolean = false,
+    val outlineAmbientExpandedOnly: Boolean = false,
     /** Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами, когда оплата прошла */
     val fxPay: Boolean = true,
     /** Капсула вздрагивает при смене режима звука, колокольчик звонящего таймера качается */
@@ -343,6 +396,7 @@ data class IslandSettings(
 
     // Текст песен
     val lyricsEnabled: Boolean = true,
+    val lyricsScroll: Boolean = false,
 
     // Поведение
     val hideIdle: Boolean = false,
@@ -425,6 +479,12 @@ data class IslandSettings(
     val showPlayerBattery: Boolean = false,
     val swipeActivities: Boolean = false,
     val vinylArt: Boolean = false,
+    val vinylStyle: VinylStyle = VinylStyle.CLASSIC,
+    val playerStyle: PlayerStyle = PlayerStyle.IOS,
+    val compactTrackInfo: CompactTrackInfo = CompactTrackInfo.NONE,
+    val compactMediaMaxWidth: Int = 0,
+    val expandBelowStatusBar: Boolean = false,
+    val bubbleGestures: Boolean = false,
     val hideWhenSourceOpen: Boolean = false,
     val collapseOnShade: Boolean = false,
     val hideOnAod: Boolean = false,
@@ -474,6 +534,8 @@ data class IslandSettings(
     // Tenths of a dp. Null preserves the whole-dp values saved by earlier versions.
     val fineWidth: Int? = null,
     val fineHeight: Int? = null,
+    val keepSizeCenter: Boolean = false,
+    val sizeCenterRemainder: Int = 0,
     val fineOffsetX: Int? = null,
     val fineOffsetY: Int? = null,
     val fineNotchOffsetY: Int? = null,
@@ -507,6 +569,21 @@ data class IslandSettings(
         fineOffsetY?.coerceIn(-100, 1200)?.div(10f) ?: offsetY.toFloat()
     }
     val topOffset: Int get() = kotlin.math.round(topOffsetDp).toInt()
+
+    /** Выбранный материал острова: обычная заливка, матовое стекло или Liquid Glass. */
+    val material: IslandMaterial get() = when {
+        liquidGlass -> IslandMaterial.GLASS
+        frostedGlass -> IslandMaterial.FROSTED
+        else -> IslandMaterial.PLAIN
+    }
+
+    /** Есть ли у материала живое размытие фона (матовое стекло или Liquid Glass). */
+    val usesBackdropBlur: Boolean get() = liquidGlass || frostedGlass
+
+    fun withMaterial(m: IslandMaterial): IslandSettings = copy(
+        liquidGlass = m == IslandMaterial.GLASS,
+        frostedGlass = m == IslandMaterial.FROSTED,
+    )
 
     /** Пляшет ли эквалайзер */
     val liveEqualizer: Boolean get() = fxEqualizer && !reduceEffects
@@ -637,6 +714,22 @@ object SettingsRepo {
         copy(
             fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, trackRhythmEqualizer = d.trackRhythmEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
             fxShake = d.fxShake, batterySaver = d.batterySaver, backdropBlur = d.backdropBlur,
+            glowStrength = d.glowStrength, glowSpread = d.glowSpread, glowSoftness = d.glowSoftness,
+            glowPulse = d.glowPulse, glowCustomColor = d.glowCustomColor, glowAmbient = d.glowAmbient,
+            glowBalance = d.glowBalance, glowColor = d.glowColor,
         )
     }
+}
+
+/** Preserve the capsule center in half-tenths, including when height changes by an odd number of steps. */
+internal fun IslandSettings.withCalibrationHeight(value: Int): IslandSettings {
+    val next = value.coerceIn(180, 900)
+    val resized = copy(height = next / 10, fineHeight = next)
+    if (!keepSizeCenter || notch) return resized.copy(sizeCenterRemainder = 0)
+    val previousTop = (fineOffsetY ?: offsetY * 10).coerceIn(-100, 1200)
+    val previousHeight = (fineHeight ?: height * 10).coerceIn(180, 900)
+    val twiceTop = 2 * previousTop + previousHeight - next + sizeCenterRemainder.coerceIn(0, 1)
+    val target = Math.floorDiv(twiceTop, 2)
+    val top = target.coerceIn(-100, 1200)
+    return resized.copy(offsetY = top / 10, fineOffsetY = top, sizeCenterRemainder = if (top == target) twiceTop - 2 * top else 0)
 }

@@ -2,6 +2,9 @@
 
 package com.akira.island.island
 
+import androidx.compose.ui.layout.onSizeChanged
+import com.akira.island.data.VinylStyle
+import com.akira.island.data.PlayerStyle
 import androidx.compose.ui.platform.testTag
 
 import android.content.Context
@@ -282,8 +285,9 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                         .clickable(onClickLabel = tr("Открыть плеер", "Open player")) { Controls.openApp(context, m.pkg) })
                     Spacer(Modifier.width(if (narrow) 8.dp else 14.dp))
                     Column(Modifier.weight(1f)) {
+                        val titleFit = rememberMarqueeOverflow(m.title)
                         Text(m.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
-                            modifier = Modifier.marqueeFade().basicMarquee(iterations = Int.MAX_VALUE))
+                            onTextLayout = titleFit.onTextLayout, modifier = Modifier.marqueeFade(titleFit).basicMarquee(iterations = Int.MAX_VALUE))
                         if (m.artist.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
                             Text(m.artist, color = secondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -310,7 +314,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
 private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, secondaryText: Color) {
     val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100, active = m.playing)
     MediaLyrics(m, s, lyrics, clock)
-    if (m.durationMs > 0) MediaSeek(m, clock, secondaryText)
+    if (m.durationMs > 0) MediaSeek(m, clock, secondaryText, s)
 }
 
 @Composable
@@ -328,7 +332,9 @@ private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock:
 }
 
 @Composable
-private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color) {
+private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color, s: IslandSettings) {
+    val waves = s.playerStyle == PlayerStyle.WAVES
+    val waveTime = rememberFxClock(waves && m.playing && !s.reduceEffects)
     val pos = m.positionAt(rememberNow(1_000, active = m.playing))
     // Время по краям полосы, как на iPhone и в ролике
     Spacer(Modifier.height(14.dp))
@@ -338,8 +344,9 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color) {
         SeekBar(
             fraction = { m.positionAt(clock.value).toFloat() / m.durationMs },
             accessibleFraction = (pos.toFloat() / m.durationMs).coerceIn(0f, 1f),
-            color = Color.White,
+            color = if (waves) androidx.compose.ui.graphics.lerp(m.accent, Color.White, 0.4f) else Color.White,
             enabled = m.canSeek,
+            waveTime = if (waves) waveTime else null,
             onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg) },
             modifier = Modifier.weight(1f),
         )
@@ -484,6 +491,7 @@ private fun SeekBar(
     enabled: Boolean,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    waveTime: State<Long>? = null,
 ) {
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
@@ -521,10 +529,14 @@ private fun SeekBar(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Box(Modifier.fillMaxWidth().height(thick).drawBehind {
+        Box(Modifier.fillMaxWidth().height(if (waveTime != null) 16.dp else thick).drawBehind {
+            val shown = (drag ?: fraction()).coerceIn(0f, 1f)
+            if (waveTime != null) {
+                drawPlayerWave(shown, if (enabled) color else color.copy(alpha = 0.55f), dragging, waveTime.value)
+                return@drawBehind
+            }
             val radius = CornerRadius(size.height / 2)
             drawRoundRect(Color.White.copy(alpha = 0.2f), cornerRadius = radius)
-            val shown = (drag ?: fraction()).coerceIn(0f, 1f)
             if (shown > 0f) drawRoundRect(if (enabled) color else color.copy(alpha = 0.6f),
                 size = Size(size.width * shown, size.height), cornerRadius = radius)
         })
@@ -1069,6 +1081,12 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
 /** Disc rotation uses the shared screen-aware effects clock and stops on pause/reduced effects. */
 @Composable
 private fun PlayerArt(m: MediaInfo, s: IslandSettings, modifier: Modifier = Modifier) {
+    if (s.vinylArt && s.vinylStyle == VinylStyle.RECORD) {
+        BoxWithConstraints(modifier.size(60.dp), contentAlignment = Alignment.Center) {
+            VinylRecord(m, s, minOf(maxWidth, maxHeight))
+        }
+        return
+    }
     val rotating = s.vinylArt && m.playing && !s.reduceEffects
     val clock = rememberFxClock(rotating)
     Box(modifier.size(60.dp), contentAlignment = Alignment.Center) {
@@ -1078,9 +1096,33 @@ private fun PlayerArt(m: MediaInfo, s: IslandSettings, modifier: Modifier = Modi
     }
 }
 
-private fun Modifier.marqueeFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+/**
+ * Помещается ли текст с basicMarquee: [full] — его полная ширина (basicMarquee меряет без ограничения),
+ * [box] — видимая ширина. Читается только при отрисовке, поэтому не вызывает рекомпозиции.
+ */
+@androidx.compose.runtime.Stable
+internal class MarqueeOverflow {
+    var full by androidx.compose.runtime.mutableIntStateOf(0)
+    var box by androidx.compose.runtime.mutableIntStateOf(0)
+    val overflowing: Boolean get() = box > 0 && full > box + 1
+    val onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { full = it.size.width }
+}
+
+/** Один на текст; сбрасывается при смене текста. */
+@Composable
+internal fun rememberMarqueeOverflow(text: String): MarqueeOverflow = remember(text) { MarqueeOverflow() }
+
+/**
+ * Растворяющиеся края — только когда текст не помещается и бежит строкой: название, которое помещается
+ * целиком, видно чётко от края до края. Стоит перед basicMarquee, чтобы мерить видимую ширину.
+ */
+internal fun Modifier.marqueeFade(overflow: MarqueeOverflow): Modifier = this
+    .onSizeChanged { overflow.box = it.width }
+    .graphicsLayer { compositingStrategy = if (overflow.overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
     .drawWithContent {
         drawContent()
-        drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
-            0.96f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        if (overflow.overflowing) {
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
+                0.96f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        }
     }

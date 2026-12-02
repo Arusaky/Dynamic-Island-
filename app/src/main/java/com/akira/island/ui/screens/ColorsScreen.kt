@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.akira.island.ui.screens
 
+import com.akira.island.data.IslandMaterial
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -133,17 +134,29 @@ fun ColorsScreen(onBack: () -> Unit) {
             }
         }
 
+        if (s.outlineFromArt) {
+            GroupToggle(Pos.Single, Icons.Rounded.Gradient, tr("Переливающаяся рамка", "Ambient border"),
+                tr("Берёт несколько цветов из обложки или значка", "Uses several colors from the artwork or icon"),
+                s.outlineAmbient, color = Tile.Purple) { value -> SettingsRepo.update { copy(outlineAmbient = value) } }
+            if (s.outlineAmbient) GroupToggle(Pos.Single, Icons.Rounded.Gradient,
+                tr("Перелив только на карточке", "Ambient border on cards only"),
+                tr("У компактной капсулы остаётся однотонная рамка", "Keeps the compact capsule border a single color"),
+                s.outlineAmbientExpandedOnly, color = Tile.Purple) { value ->
+                SettingsRepo.update { copy(outlineAmbientExpandedOnly = value) }
+            }
+        }
+
         SectionHeader(tr("Материал и эффекты", "Material and effects"))
         SettingsHint(tr("Общие для капсулы и карточек. Пример сверху показывает выбранный вид.", "Shared by the capsule and cards. The preview above shows the selected appearance."))
-        ChoiceStrip(listOf(false, true), s.liquidGlass, { if (it) tr("Стекло", "Glass") else tr("Обычная заливка", "Plain fill") }) {
-            SettingsRepo.update { copy(liquidGlass = it) }
+        ChoiceStrip(IslandMaterial.entries, s.material, { it.title }) { material ->
+            SettingsRepo.update { withMaterial(material) }
         }
-        GroupSlider(Pos.Single, Icons.Rounded.Opacity, if (s.liquidGlass) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
-            (if (s.liquidGlass) s.glassOpacity else s.islandOpacity).toFloat(), if (s.liquidGlass) 40f..100f else 20f..100f,
-            "${if (s.liquidGlass) s.glassOpacity else s.islandOpacity}%", color = Tile.Teal) { v ->
-            SettingsRepo.update { if (liquidGlass) copy(glassOpacity = v.toInt()) else copy(islandOpacity = v.toInt()) }
+        GroupSlider(Pos.Single, Icons.Rounded.Opacity, if (s.usesBackdropBlur) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
+            (if (s.usesBackdropBlur) s.glassOpacity else s.islandOpacity).toFloat(), if (s.usesBackdropBlur) 40f..100f else 20f..100f,
+            "${if (s.usesBackdropBlur) s.glassOpacity else s.islandOpacity}%", color = Tile.Teal) { v ->
+            SettingsRepo.update { if (usesBackdropBlur) copy(glassOpacity = v.toInt()) else copy(islandOpacity = v.toInt()) }
         }
-        if (s.liquidGlass) {
+        if (s.usesBackdropBlur) {
             Box(Modifier.testTag("glass-blur-strength")) {
                 GroupSlider(Pos.Single, Icons.Rounded.BlurOn, tr("Сила размытия", "Blur strength"),
                     s.glassBlurStrength.coerceIn(0,100).toFloat(),0f..100f,"${s.glassBlurStrength.coerceIn(0,100)}%",color=Tile.Teal) { value ->
@@ -158,7 +171,7 @@ fun ColorsScreen(onBack: () -> Unit) {
             v -> SettingsRepo.update { copy(bottomGradient = v.toInt()) }
         }
         SettingsHint(tr("Затемнение видно на светлой заливке. На чёрном цвете разницы не будет.", "Bottom shading is visible on light fills. It has no visible effect on black."))
-        if (s.liquidGlass) SettingsHint(when {
+        if (s.usesBackdropBlur) SettingsHint(when {
             s.reduceEffects -> tr("Размытие отключено режимом уменьшения эффектов; материал стекла сохранён.", "Blur is disabled by Reduce effects; the glass material is retained.")
             blurRejected || !blurAvailable -> tr("Системное размытие сейчас недоступно; прозрачность и блики стекла сохраняются.", "System blur is currently unavailable; glass transparency and reflections remain.")
             !islandRunning -> tr("Размытие встроено в стекло и появится после включения острова.", "Blur is part of the glass and appears when the island is running.")

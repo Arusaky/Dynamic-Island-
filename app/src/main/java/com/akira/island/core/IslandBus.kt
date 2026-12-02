@@ -28,6 +28,7 @@ object IslandBus {
     val expanded = MutableStateFlow(false)
     /** id активности, которую пользователь выбрал (например, кликом по пузырю) */
     val focus = MutableStateFlow<String?>(null)
+    val pinnedActivity = MutableStateFlow<String?>(null)
 
     val media = MutableStateFlow<MediaInfo?>(null)
     internal val overlayVisible = MutableStateFlow(false)

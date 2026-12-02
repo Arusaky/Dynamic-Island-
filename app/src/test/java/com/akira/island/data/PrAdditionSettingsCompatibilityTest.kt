@@ -35,4 +35,33 @@ class PrAdditionSettingsCompatibilityTest {
         assertTrue(restored.fxEqualizer)
         assertFalse(restored.trackRhythmEqualizer)
     }
+    @Test fun previousGlassAndPlayerPreferencesKeepTheirBehavior() {
+        val existing = json.decodeFromString<IslandSettings>("""{"liquidGlass":true,"vinylArt":true,"lyricsEnabled":true}""")
+        assertEquals(IslandMaterial.GLASS, existing.material)
+        assertEquals(PlayerStyle.IOS, existing.playerStyle)
+        assertEquals(VinylStyle.CLASSIC, existing.vinylStyle)
+        assertEquals(CompactTrackInfo.NONE, existing.compactTrackInfo)
+        assertFalse(existing.lyricsScroll)
+        assertFalse(existing.expandBelowStatusBar)
+        assertFalse(existing.bubbleGestures)
+        val matte = existing.withMaterial(IslandMaterial.FROSTED)
+        assertTrue(matte.usesBackdropBlur)
+        assertFalse(matte.liquidGlass)
+        assertEquals(matte, json.decodeFromString<IslandSettings>(json.encodeToString(matte)))
+        assertFalse(matte.withMaterial(IslandMaterial.PLAIN).usesBackdropBlur)
+    }
+
+    @Test fun resizingAroundCenterDoesNotDriftAcrossFineSteps() {
+        val settings = IslandSettings(keepSizeCenter = true, fineOffsetY = 100, fineHeight = 300)
+        val resized = (301..320).fold(settings) { value, height -> value.withCalibrationHeight(height) }
+        assertEquals(90, resized.fineOffsetY)
+        assertEquals(0, resized.sizeCenterRemainder)
+        assertEquals(100, resized.withCalibrationHeight(300).fineOffsetY)
+    }
+
+    @Test fun centeringKeepsNotchAndClampsTheTop() {
+        val settings = IslandSettings(keepSizeCenter = true, fineOffsetY = -95, fineHeight = 300)
+        assertEquals(-100, settings.withCalibrationHeight(800).fineOffsetY)
+        assertEquals(-95, settings.copy(notch = true).withCalibrationHeight(800).fineOffsetY)
+    }
 }

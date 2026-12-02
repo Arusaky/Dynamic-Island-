@@ -1,5 +1,6 @@
 package com.akira.island.ui.setup
 
+import com.akira.island.data.IslandMaterial
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Height
@@ -26,12 +27,16 @@ import com.akira.island.ui.screens.Swatches
 internal fun MaterialPicker(s: IslandSettings) {
     SectionHeader(tr("Материал острова", "Island material"))
     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        listOf(false, true).forEachIndexed { index, glass ->
+        IslandMaterial.entries.forEachIndexed { index, material ->
             SegmentedButton(
-                selected = s.liquidGlass == glass,
-                onClick = { SettingsRepo.update { copy(liquidGlass = glass) } },
-                shape = SegmentedButtonDefaults.itemShape(index, count = 2),
-                label = { Text(if (glass) tr("Стекло", "Glass") else tr("Обычный", "Solid")) },
+                selected = s.material == material,
+                onClick = { SettingsRepo.update { withMaterial(material) } },
+                shape = SegmentedButtonDefaults.itemShape(index, count = IslandMaterial.entries.size),
+                label = { Text(when (material) {
+                    IslandMaterial.PLAIN -> tr("Обычный", "Solid")
+                    IslandMaterial.FROSTED -> tr("Матовое", "Frosted")
+                    IslandMaterial.GLASS -> tr("Стекло", "Glass")
+                }) },
             )
         }
     }

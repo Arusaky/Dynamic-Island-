@@ -1,5 +1,14 @@
 package com.akira.island.island
 
+import com.akira.island.data.resolveOutline
+import com.akira.island.data.CompactTrackInfo
+import com.akira.island.data.PlayerStyle
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.toArgb
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.pow
 import android.content.Context
 import android.os.Build
 import android.os.SystemClock
@@ -203,6 +212,7 @@ fun IslandOverlay(
     val foreground by IslandBus.foregroundPackage.collectAsState()
     val expanded by IslandBus.expanded.collectAsState()
     val focus by IslandBus.focus.collectAsState()
+    val pinned by IslandBus.pinnedActivity.collectAsState()
     val calibrating by IslandBus.calibrating.collectAsState()
     val nextAlarm by IslandBus.nextAlarm.collectAsState()
     val egg by IslandBus.egg.collectAsState()
@@ -352,7 +362,8 @@ fun IslandOverlay(
 
         // Выбранная активность выходит вперёд, но звонящий таймер всегда главный
         val ringing = (persistent.firstOrNull() as? Act.TimerA)?.t?.ringing == true || call?.incoming == true
-        val i = persistent.indexOfFirst { it.id == focus }
+        val selected = focus ?: pinned.takeIf { s.bubble && s.bubbleGestures }
+        val i = persistent.indexOfFirst { it.id == selected }
         if (i > 0 && !ringing) persistent.add(0, persistent.removeAt(i))
         addAll(persistent)
     }
@@ -391,6 +402,11 @@ fun IslandOverlay(
     val bubbleVisible = secondary != null && !showExpanded
     // Место под пузырь читается при измерении: кадр анимации не пересобирает остров
     val slot = animateDpAsState(if (bubbleVisible) activeHeight(s) + 6.dp else 0.dp, islandSpec(s), label = "slot")
+
+    val pinAvailable = pinned != null && acts.any { it.id == pinned && !it.transient }
+    LaunchedEffect(pinned, pinAvailable, s.bubble, s.bubbleGestures) {
+        if (pinned != null && (!pinAvailable || !s.bubble || !s.bubbleGestures)) IslandBus.pinnedActivity.value = null
+    }
 
     // Раскрытая активность пропала (музыку закрыли, таймер отменили) — сворачиваемся, а не показываем часы
     val focusGone = expanded && focus != null && focus != Act.Idle.id && acts.none { it.id == focus }
@@ -534,32 +550,66 @@ internal fun IslandRow(
     val compactWidth = remember { mutableIntStateOf(0) }
     val wrapPreview = LocalIslandPreview.current && !fixedViewport
     val left = s.bubbleSide == BubbleSide.LEFT
+    val detail by IslandBus.messageDetail.collectAsState()
+    val landscape = !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value
+    val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
+        shouldDropBelowStatusBar(primary, showExpanded, s, detail && !LocalIslandPreview.current)
+    val below = if (moveBelow) (statusBarHeight() + 4.dp - s.topOffsetDp.dp).coerceAtLeast(0.dp) else 0.dp
+    val drop = animateDpAsState(below, if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "belowStatusBar")
     val reportCompactWidth: (Int) -> Unit = remember { { compactWidth.intValue = it } }
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
             BubbleSlot(bubbleVisible, bubbleAct, s, onBubbleBounds, left)
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
-                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation)
+                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow)
         },
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
         val offset = s.offsetXDp.dp.roundToPx()
+        val bubbleSpace = if (primary is Act.MediaA && !showExpanded && bubbleVisible &&
+            s.compactTrackInfo != CompactTrackInfo.NONE) (activeHeight(s) + 6.dp).roundToPx() else 0
         val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
-            else (constraints.maxWidth - 2 * pad).coerceAtLeast(0)
+            else islandBodyWidthLimit(constraints.maxWidth, pad, bubbleSpace)
         val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
-        val body = children[1].measure(loose)
+        val dy = drop.value.roundToPx().coerceAtLeast(0)
+        val bodyMaxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - dy).coerceAtLeast(0) else Constraints.Infinity
+        val body = children[1].measure(loose.copy(maxHeight = bodyMaxHeight))
         val bubble = children[0].measure(loose)
         val width = if (constraints.hasBoundedWidth && !wrapPreview) constraints.maxWidth
             else (body.width + 2 * (bubble.width + pad)).coerceIn(constraints.minWidth, constraints.maxWidth)
-        layout(width, maxOf(body.height, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+        layout(width, maxOf(body.height + dy, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
                 slot.value.roundToPx(), pad, offset, left)
             bubble.place(placement.bubbleX, 0)
-            body.place(placement.bodyX, 0)
+            body.place(placement.bodyX, dy)
         }
     }
 }
+
+/** Нужно ли опускать остров под строку состояния: всё, что шире/выше компактной капсулы у камеры. */
+internal fun shouldDropBelowStatusBar(primary: Act, showExpanded: Boolean, s: IslandSettings, detail: Boolean = false): Boolean {
+    if (!s.expandBelowStatusBar) return false
+    if (showExpanded) return true
+    return when (primary) {
+        is Act.CallA -> primary.c.incoming
+        is Act.PayA -> true
+        is Act.NoticeA -> {
+            val n = primary.n
+            when {
+                n.message != null && detail -> true
+                n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.ICON -> false
+                n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.PILL -> false
+                n.style == NoticeStyle.PILL || (n.title.isBlank() && n.state == null) -> false
+                else -> true
+            }
+        }
+        else -> false
+    }
+}
+
+internal fun islandBodyWidthLimit(viewportWidth: Int, padding: Int, bubbleSpace: Int): Int =
+    (viewportWidth - 2 * (padding + bubbleSpace)).coerceAtLeast(0)
 
 internal data class IslandPlacement(val bodyX: Int, val bubbleX: Int)
 
@@ -622,6 +672,7 @@ internal fun IslandBody(
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onCompactWidth: ((Int) -> Unit)? = null,
     rotation: Int = 0,
+    belowStatusBar: Boolean = false,
 ) {
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
@@ -666,7 +717,11 @@ internal fun IslandBody(
     val playerTouch = remember(playerLightActive) { mutableStateOf(PlayerLightTouch()) }
     val cardRotation = if (s.expandStyle == ExpandStyle.SOFT &&
         (frames.currentState.expanded || frames.targetState.expanded)) rotation else 0
-    val playerBackdrop = playerGradient(gradientMedia, s.liquidGlass, animated = !s.reduceEffects, rotation = cardRotation)
+    val waveArtwork = (primary as? Act.MediaA)?.m?.art?.takeIf {
+        expanded && !calibrating && s.playerStyle == PlayerStyle.WAVES
+    }
+    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = !s.reduceEffects, rotation = cardRotation)
+        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = cardRotation))
     val playerHighlight = if (gradientMedia != null)
         Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
@@ -675,8 +730,24 @@ internal fun IslandBody(
     val lastArt = remember { arrayOf(Color.White) }
     if (playingArt != null) lastArt[0] = playingArt
     val glowOn = s.fxGlow && !s.reduceEffects && !calibrating && playingArt != null
-    val glowAlpha by animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
-    val glowTint by animateColorAsState(lastArt[0], tween(500), label = "glowTint")
+    val glowAlpha = animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
+    val glowTint = animateColorAsState(if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
+    val glowClock = rememberFxClock(glowOn && s.glowPulse)
+    val ambientOn = glowOn && s.glowAmbient && !s.glowCustomColor
+    val outline = remember(s, large) { s.resolveOutline(large) }
+    val ambientEdge = !calibrating && s.outlineAmbient && outline.visible && outline.fromActivity &&
+        (!s.outlineAmbientExpandedOnly || large)
+    val ambient = if (ambientOn || ambientEdge) remember { AmbientGlow() } else null
+    val ambientBitmap = if (ambient != null) primary.ambientBitmap() else null
+    val ambientFallback = accent ?: Color(outline.color)
+    LaunchedEffect(ambient, ambientBitmap, ambientFallback, s.reduceEffects) {
+        if (ambient == null) return@LaunchedEffect
+        val colors = ambientBitmap?.let { withContext(Dispatchers.Default) { ambientColors(it) } }
+        val first = !ambient.ready
+        ambient.retarget(colors ?: ambientColorsFromTint(ambientFallback.toArgb()))
+        if (first || s.reduceEffects) ambient.progress = 1f
+        else animate(0f, 1f, animationSpec = tween(500, easing = FastOutSlowInEasing)) { value, _ -> ambient.progress = value }
+    }
 
     // «Как фрукт»: при раскрытии остров сплющивается и отпружинивает
     val jellyX = remember { Animatable(1f) }
@@ -739,7 +810,7 @@ internal fun IslandBody(
     val backdropCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val backdropDensity = LocalDensity.current
     fun reportBackdrop() {
-        if (s.liquidGlass && !preview && onBackdropShape != null) {
+        if (s.usesBackdropBlur && !preview && onBackdropShape != null) {
             val c = backdropCoordinates[0]?.takeIf { it.isAttached && it.size.width > 0 && it.size.height > 0 } ?: return
             val origin = c.localToWindow(Offset.Zero)
             val x = c.localToWindow(Offset(c.size.width.toFloat(), 0f))
@@ -755,7 +826,7 @@ internal fun IslandBody(
             }
         }
     }
-    DisposableEffect(onBackdropSampler, s.liquidGlass, s.notch, s.notchTopRadius, large, calibrating, egg, preview, backdropDensity) {
+    DisposableEffect(onBackdropSampler, s.usesBackdropBlur, s.notch, s.notchTopRadius, large, calibrating, egg, preview, backdropDensity) {
         onBackdropSampler?.invoke { reportBackdrop() }
         onDispose { onBackdropSampler?.invoke(null) }
     }
@@ -771,16 +842,29 @@ internal fun IslandBody(
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
             .onGloballyPositioned { backdropCoordinates[0] = it; reportBackdrop() }
-            .then(if (s.liquidGlass && !preview && onBackdropShape != null) Modifier.drawWithContent {
+            .then(if (s.usesBackdropBlur && !preview && onBackdropShape != null) Modifier.drawWithContent {
                 reportBackdrop()
                 drawContent()
             } else Modifier)
-            .then(if (glowAlpha > 0f) Modifier.drawBehind { islandGlow(glowTint, glowAlpha, corner.value.coerceAtLeast(0.dp).toPx(), s.notch) } else Modifier)
+            .then(if (s.fxGlow && !s.reduceEffects && !calibrating) Modifier.drawBehind {
+                val opacity = glowAlpha.value
+                if (opacity <= 0f) return@drawBehind
+                val radiusPx = corner.value.coerceAtLeast(0.dp).toPx()
+                val breath = if (s.glowPulse) glowBreath(glowClock.value) else 1f
+                val balance = if (s.glowBalance) glowBalance(glowTint.value, compact = !large) else 1f
+                val alpha = (opacity * breath * balance).coerceAtMost(1f)
+                if (ambientOn && ambient?.ready == true) {
+                    ambientIslandGlow(ambient, alpha, radiusPx, s.notch, s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
+                } else {
+                    islandGlow(glowTint.value, alpha, radiusPx, s.notch, s.glowStrength, s.glowSpread, s.glowSoftness)
+                }
+            } else Modifier)
             .then(
                 if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
                 else Modifier.islandSurface(s, large, shape, accent,
                     tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value },
-                    artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation),
+                    artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation,
+                    ambient = ambient.takeIf { ambientEdge }),
             )
             .then(
                 if (egg && !calibrating) {
@@ -942,8 +1026,8 @@ internal fun IslandBody(
                     ).verticalScroll(scroll, enabled = scroll.maxValue > 0)) {
                         ExpandedContent(act, s, lyrics, battery, expandedWidth, sideCamera = true)
                     }
-                } else if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth)
-                else CompactContent(act, s, expandedWidth)
+                } else if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth, sideCamera = belowStatusBar)
+                else CompactContent(act, s, expandedWidth, belowStatusBar)
             }
         }
     }
@@ -1156,6 +1240,21 @@ private fun Act.surfaceAccent(): Color? = when (this) {
     else -> null
 }
 
+private fun glowBreath(timeMs: Long): Float =
+    0.85f + 0.15f * kotlin.math.sin(2 * Math.PI * (timeMs % 3_200L) / 3_200.0).toFloat()
+
+private fun Act.ambientBitmap(): androidx.compose.ui.graphics.ImageBitmap? = when (this) {
+    is Act.MediaA -> m.art
+    is Act.NoticeA -> n.message?.avatar ?: n.message?.appIcon ?: n.appIcon
+    is Act.InboxA -> items.firstOrNull()?.let { it.avatar ?: it.appIcon }
+    is Act.CallA -> c.avatar
+    is Act.LiveA -> l.art ?: l.icon
+    is Act.ProgressA -> p.icon
+    is Act.ChronoA -> c.icon
+    is Act.PayA -> p.icon
+    else -> null
+}
+
 @Composable
 private fun Bubble(act: Act, s: IslandSettings) {
     IslandTextTheme(s) { BubbleContent(act, s) }
@@ -1168,12 +1267,44 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
     val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
+    val currentAct by rememberUpdatedState(act)
+    val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
+    val gestures = s.bubbleGestures && !LocalIslandPreview.current
     val wave = (act as? Act.ChargingA)?.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
     Box(
         Modifier
             .size(h)
             .islandSurface(s, false, CircleShape, act.surfaceAccent(), tilt = { previewTilt ?: tilt.value })
             .then(wave)
+            .then(if (gestures) Modifier.pointerInput(Unit) {
+                val down = 36.dp.toPx()
+                val inward = 18.dp.toPx()
+                var dx = 0f
+                var dy = 0f
+                detectDragGestures(
+                    onDragStart = { dx = 0f; dy = 0f },
+                    onDragEnd = {
+                        val target = currentAct
+                        val towardCenter = if (isLeft) dx else -dx
+                        when {
+                            abs(dx) >= abs(dy) && towardCenter > inward &&
+                                !target.transient && target !is Act.AlarmA && target.expansionTarget == target.id -> {
+                                haptic()
+                                IslandBus.pinnedActivity.value = target.id
+                                if (!IslandBus.expanded.value) IslandBus.focus.value = null
+                            }
+                            dy > down && dy > abs(dx) -> {
+                                haptic()
+                                Controls.expand(target.expansionTarget)
+                            }
+                        }
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    dx += amount.x
+                    dy += amount.y
+                }
+            } else Modifier)
             .clickable {
                 haptic()
                 Controls.expand(act.expansionTarget)
@@ -1229,11 +1360,16 @@ private fun BubbleContent(act: Act, s: IslandSettings) {
  * Свечение вокруг острова: десять колец, всё прозрачнее наружу, — мягкий ореол без размытия, в запасе окна.
  * У «Как вырез» верх прямой, как у самого острова.
  */
-fun DrawScope.islandGlow(color: Color, alpha: Float, corner: Float, notch: Boolean = false) {
-    val spread = 10.dp.toPx()
+fun DrawScope.islandGlow(color: Color, alpha: Float, corner: Float, notch: Boolean = false,
+    strength: Int = 50, spreadDp: Int = 10, softness: Int = 50,
+) {
+    if (strength <= 0 || spreadDp <= 0) return
+    val spread = spreadDp.dp.toPx()
     for (i in 1..10) {
         val d = spread * i / 10f
-        drawIslandRect(color, Offset(-d, -d), Size(size.width + 2 * d, size.height + 2 * d), corner + d, notch, alpha = 0.06f * alpha)
+        val falloff = if (softness == 50) 1f else (1f - (i - 1) / 10f).pow((50 - softness) / 50f)
+        val opacity = (0.06f * alpha * strength / 50f * falloff).coerceAtMost(0.35f)
+        drawIslandRect(color, Offset(-d, -d), Size(size.width + 2 * d, size.height + 2 * d), corner + d, notch, alpha = opacity)
     }
 }
 

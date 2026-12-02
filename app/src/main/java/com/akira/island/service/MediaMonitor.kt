@@ -526,7 +526,13 @@ class MediaMonitor(private val context: Context) {
             }
             return true
         }
-        IslandBus.lyricsStatus.value = m.key to LyricsStatus.LOADING
+        val cached = LyricsRepo.cached(m.title, m.artist, m.album, m.durationMs)
+        if (cached != null) {
+            publishLyrics(cached.lyrics)
+            if (cached.lyrics?.synced == true) return
+        } else {
+            IslandBus.lyricsStatus.value = m.key to LyricsStatus.LOADING
+        }
         lyricsJob = scope.launch {
             // Телефон в кармане — текст никто не увидит: ищем, когда включат экран, и только для текущего трека
             if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }

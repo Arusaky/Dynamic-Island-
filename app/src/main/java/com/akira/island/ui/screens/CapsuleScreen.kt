@@ -266,6 +266,9 @@ fun EffectsScreen(onBack: () -> Unit) {
             )
         }
 
+        GroupToggle(Pos.Single, Icons.Rounded.Height, tr("Карточки под строкой состояния", "Cards below the status bar"),
+            tr("В портретной ориентации опускает широкие карточки ниже выреза", "Move wide cards below the cutout in portrait"),
+            s.expandBelowStatusBar, color = Tile.Blue) { SettingsRepo.update { copy(expandBelowStatusBar = it) } }
         SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupToggle(Pos.First, Icons.Rounded.BlurCircular, tr("Размытие при смене", "Blur on change"),
@@ -300,6 +303,28 @@ fun EffectsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Flare, tr("Свечение обложки", "Artwork glow"),
                 tr("Мягкий ореол цвета обложки вокруг острова, пока играет музыка", "A soft halo in the artwork's color around the island while music plays"),
                 s.fxGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(fxGlow = v) } }
+            if (s.fxGlow) {
+                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Сила", "Intensity"), s.glowStrength.toFloat(), 0f..100f,
+                    "${s.glowStrength}%", color = Tile.Purple) { SettingsRepo.update { copy(glowStrength = it.toInt()) } }
+                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Дальность", "Spread"), s.glowSpread.toFloat(), 0f..32f,
+                    "${s.glowSpread} dp", color = Tile.Purple) { SettingsRepo.update { copy(glowSpread = it.toInt()) } }
+                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Мягкость", "Softness"), s.glowSoftness.toFloat(), 0f..100f,
+                    "${s.glowSoftness}%", color = Tile.Purple) { SettingsRepo.update { copy(glowSoftness = it.toInt()) } }
+                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Пульсация", "Pulse"),
+                    tr("Свечение плавно усиливается и затихает", "The glow slowly brightens and fades"),
+                    s.glowPulse, color = Tile.Purple) { SettingsRepo.update { copy(glowPulse = it) } }
+                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Баланс яркости", "Brightness balance"),
+                    tr("Снижает яркость насыщенных цветов свечения и рамки", "Dims intense glow and border colors"),
+                    s.glowBalance, color = Tile.Purple) { SettingsRepo.update { copy(glowBalance = it) } }
+                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Свой цвет свечения", "Custom glow color"),
+                    tr("Использовать выбранный цвет для всех обложек", "Use the chosen color for all artwork"),
+                    s.glowCustomColor, color = Tile.Purple) { SettingsRepo.update { copy(glowCustomColor = it) } }
+                if (s.glowCustomColor) Swatches(listOf(0xFFBF5AF2, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF375F, 0xFFFFFFFF), s.glowColor) { value ->
+                    SettingsRepo.update { copy(glowColor = value) }
+                } else GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Переливающееся свечение", "Ambient glow"),
+                    tr("Несколько цветов обложки перетекают друг в друга", "Blend several colors from the cover"),
+                    s.glowAmbient, color = Tile.Purple) { SettingsRepo.update { copy(glowAmbient = it) } }
+            }
             GroupToggle(Pos.Last, Icons.Rounded.Contactless, tr("Волны оплаты", "Payment waves"),
                 tr("Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами на «Оплачено»",
                     "NFC waves around the island while waiting for the reader, and a burst of sparks on Paid"),

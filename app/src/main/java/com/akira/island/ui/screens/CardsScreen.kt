@@ -1,5 +1,10 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.ui.ChoiceDialog
+import com.akira.island.data.PlayerStyle
+import com.akira.island.data.CompactTrackInfo
+import com.akira.island.data.VinylStyle
+import com.akira.island.ui.GroupSlider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -38,8 +43,18 @@ import com.akira.island.ui.Tile
 @Composable
 fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
+    var playerStyleDialog by rememberSaveable { mutableStateOf(false) }
+    var compactInfoDialog by rememberSaveable { mutableStateOf(false) }
+    var vinylDialog by rememberSaveable { mutableStateOf(false) }
     var pickMediaApps by rememberSaveable { mutableStateOf(false) }
     fun set(block: IslandSettings.() -> IslandSettings) = SettingsRepo.update(block)
+
+    if (playerStyleDialog) ChoiceDialog(tr("Стиль плеера", "Player style"), PlayerStyle.entries, s.playerStyle, { it.title },
+        { value -> set { copy(playerStyle = value) } }) { playerStyleDialog = false }
+    if (compactInfoDialog) ChoiceDialog(tr("Песня в капсуле", "Song in the capsule"), CompactTrackInfo.entries, s.compactTrackInfo, { it.title },
+        { value -> set { copy(compactTrackInfo = value) } }) { compactInfoDialog = false }
+    if (vinylDialog) ChoiceDialog(tr("Стиль винила", "Vinyl style"), VinylStyle.entries, s.vinylStyle, { it.title },
+        { value -> set { copy(vinylStyle = value) } }) { vinylDialog = false }
 
     Page(tr("Динамические карточки", "Dynamic cards"), onBack,
         action = { IconAction(Icons.Rounded.Lightbulb, tr("Инструкция", "Instructions"), onInstruction) }) {
@@ -50,6 +65,24 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.cardMedia, color = Tile.Pink, newFeatures = if (s.cardMedia) emptySet() else setOf(NewFeature.MEDIA_FILTER),
             ) { set { copy(cardMedia = it) } }
             if (s.cardMedia) {
+                GroupItem(Pos.Middle, Icons.Outlined.PlayCircle, tr("Стиль плеера", "Player style"), s.playerStyle.title,
+                    color = Tile.Pink, onClick = { playerStyleDialog = true })
+                GroupItem(Pos.Middle, Icons.Outlined.PlayCircle, tr("Песня в капсуле", "Song in the capsule"), s.compactTrackInfo.title,
+                    color = Tile.Pink, onClick = { compactInfoDialog = true })
+                if (s.compactTrackInfo != CompactTrackInfo.NONE) {
+                    val minimumWidth = maxOf(120, (s.widthDp + s.activeWidth).toInt()).coerceAtMost(400)
+                    GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Ограничить ширину капсулы", "Limit capsule width"),
+                        tr("Дополнительная ширина для названия песни", "Limit the extra width used for track information"),
+                        s.compactMediaMaxWidth > 0, color = Tile.Pink) { enabled ->
+                        set { copy(compactMediaMaxWidth = if (enabled) maxOf(180, minimumWidth) else 0) }
+                    }
+                    if (s.compactMediaMaxWidth > 0 && minimumWidth < 400) {
+                        val width = s.compactMediaMaxWidth.coerceIn(minimumWidth, 400)
+                        GroupSlider(Pos.Middle, Icons.Outlined.PlayCircle, tr("Ширина капсулы с песней", "Capsule width with song"),
+                            width.toFloat(), minimumWidth.toFloat()..400f, "$width dp",
+                            color = Tile.Pink) { set { copy(compactMediaMaxWidth = it.toInt()) } }
+                    }
+                }
                 GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Только выбранные плееры", "Only selected media apps"),
                     tr("Показывать музыку только из выбранных приложений", "Show playback only from selected apps"),
                     s.mediaOnlySelectedApps, color = Tile.Pink, newFeature = NewFeature.MEDIA_FILTER) { set { copy(mediaOnlySelectedApps = it) } }
@@ -65,6 +98,8 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Виниловая обложка", "Vinyl artwork"),
                 tr("Медленно вращать обложку во время воспроизведения", "Slowly rotate artwork while music is playing"),
                 s.vinylArt, color = Tile.Pink) { set { copy(vinylArt = it) } }
+            if (s.vinylArt) GroupItem(Pos.Middle, Icons.Outlined.PlayCircle, tr("Стиль винила", "Vinyl style"), s.vinylStyle.title,
+                color = Tile.Pink, onClick = { vinylDialog = true })
             GroupToggle(Pos.Last, Icons.Rounded.Call, tr("Звонки", "Calls"),
                 tr("Входящий вызов с кнопками ответа и время разговора", "Incoming calls with answer buttons, and the call time"),
                 s.cardCall, color = Tile.Green) { set { copy(cardCall = it) } }

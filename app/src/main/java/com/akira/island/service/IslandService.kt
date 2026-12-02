@@ -465,10 +465,10 @@ class IslandService : AccessibilityService() {
     }
 
     private fun scheduleBackdrop() {
-        if (backdropClosed || (backdrop == null && (!SettingsRepo.current.liquidGlass || Build.VERSION.SDK_INT < 31))) return
+        if (backdropClosed || (backdrop == null && (!SettingsRepo.current.usesBackdropBlur || Build.VERSION.SDK_INT < 31))) return
         val s = SettingsRepo.current
         if (!s.enabled || !visible || !IslandBus.screenOn.value || IslandBus.locked.value ||
-            IslandBus.powerSave.value || s.reduceEffects || !s.liquidGlass) {
+            IslandBus.powerSave.value || s.reduceEffects || !s.usesBackdropBlur) {
             backdrop?.hide(); bubbleBackdrop?.hide()
         }
         if (backdropPending) return
@@ -480,11 +480,11 @@ class IslandService : AccessibilityService() {
 
     private fun updateBackdrop() {
         val s = SettingsRepo.current
-        val allowed = backdropAllowed(s.liquidGlass, s.enabled, visible && display?.alpha == 1f,
+        val allowed = backdropAllowed(s.usesBackdropBlur, s.enabled, visible && display?.alpha == 1f,
             IslandBus.screenOn.value, IslandBus.locked.value, IslandBus.powerSave.value, s.reduceEffects, backdropGeometry?.usable == true)
         if (!allowed || Build.VERSION.SDK_INT < 31) {
             backdrop?.hide(); bubbleBackdrop?.hide()
-            if (!s.liquidGlass) {
+            if (!s.usesBackdropBlur) {
                 backdrop?.close(); backdrop = null
                 bubbleBackdrop?.close(); bubbleBackdrop = null
             }
@@ -719,7 +719,7 @@ class IslandService : AccessibilityService() {
     private fun windowBandDp(s: IslandSettings): Int = maxOf(
         (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
         s.expandedMaxHeight.coerceIn(180, 480) + 2 * ISLAND_PAD_DP,
-    )
+    ) + if (s.expandBelowStatusBar) 96 else 0
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -933,6 +933,7 @@ class IslandService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        IslandBus.pinnedActivity.value = null
         faceUnlock?.stop(); faceUnlock = null
         IslandBus.overlayVisible.value = false
         NetworkRates.idleVisible.value = false

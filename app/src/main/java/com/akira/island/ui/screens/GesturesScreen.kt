@@ -54,8 +54,11 @@ fun GesturesScreen(onBack: () -> Unit) {
                 s.swipeExpand, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(swipeExpand = v) }
             }
-            GroupItem(Pos.Last, Icons.Rounded.SwapHoriz, tr("Горизонтальный свайп", "Horizontal swipe"), swipeLabel(s.sideSwipe),
+            GroupItem(Pos.Middle, Icons.Rounded.SwapHoriz, tr("Горизонтальный свайп", "Horizontal swipe"), swipeLabel(s.sideSwipe),
                 color = Tile.Purple, onClick = { swipeDialog = true })
+            GroupToggle(Pos.Last, Icons.Rounded.TouchApp, tr("Жесты второго кружка", "Activity bubble gestures"),
+                tr("Свайп к центру закрепляет активность, вниз — раскрывает", "Swipe inward to pin the activity or down to expand"),
+                s.bubbleGestures, color = Tile.Blue) { value -> SettingsRepo.update { copy(bubbleGestures = value) } }
         }
     }
 

@@ -23,12 +23,14 @@ fun Modifier.islandSurface(
     artworkBackdrop: Modifier = Modifier,
     touchHighlight: Modifier = Modifier,
     rotation: Int = 0,
+    ambient: AmbientGlow? = null,
 ): Modifier {
     val outline = s.resolveOutline(card)
     val base = Color(if (card && s.expandedColorEnabled) s.expandedColor else s.color)
     val fill = base.copy(alpha = base.alpha * s.islandOpacity.coerceIn(20, 100) / 100f)
+    val balance = if (outline.fromActivity && accent != null && s.glowBalance) glowBalance(accent, compact = !card) else 1f
     val color = (if (outline.fromActivity) accent ?: Color(outline.color) else Color(outline.color)).let {
-        it.copy(alpha = it.alpha * outline.opacity / 100f)
+        it.copy(alpha = it.alpha * outline.opacity / 100f * balance)
     }
     val edgeShift = when (rotation) {
         -90 -> 3
@@ -36,21 +38,27 @@ fun Modifier.islandSurface(
         else -> 0
     }
     fun widthAt(edge: Int) = outline.edges[(edge + edgeShift) % 4].dp
-    val shadow = if ((s.shadow || s.liquidGlass) && !s.reduceEffects) {
-        val elevation = if (s.liquidGlass) 6.dp else 10.dp
-        val alpha = if (s.liquidGlass) base.alpha * glassBodyDensity(s.glassOpacity / 100f) else fill.alpha
+    val shadow = if ((s.shadow || s.usesBackdropBlur) && !s.reduceEffects) {
+        val elevation = if (s.usesBackdropBlur) 6.dp else 10.dp
+        val alpha = if (s.usesBackdropBlur) base.alpha * glassBodyDensity(s.glassOpacity / 100f) else fill.alpha
         if (alpha < 1f) Modifier.outsideSurfaceShadow(shape, elevation)
         else Modifier.shadow(elevation, shape, clip = false)
     } else Modifier
     return this
         .then(shadow)
         .clip(shape)
-        .then(if (s.liquidGlass) Modifier.glassSurface(shape, base, s.glassOpacity / 100f,
-            tilt = { if (s.reduceEffects) GlassTilt.Zero else tilt() },
-            sheen = { if (s.reduceEffects) -1f else sheen() }) else Modifier.background(fill))
+        .then(when (s.material) {
+            com.akira.island.data.IslandMaterial.GLASS -> Modifier.glassSurface(shape, base, s.glassOpacity / 100f,
+                tilt = { if (s.reduceEffects) GlassTilt.Zero else tilt() },
+                sheen = { if (s.reduceEffects) -1f else sheen() })
+            com.akira.island.data.IslandMaterial.FROSTED -> Modifier.frostedSurface(shape, base, s.glassOpacity / 100f)
+            com.akira.island.data.IslandMaterial.PLAIN -> Modifier.background(fill)
+        })
         .then(artworkBackdrop)
         .then(if (s.bottomGradient > 0) Modifier.background(screenVerticalGradient(rotation,
             0f to Color.Transparent, 1f to Color.Black.copy(alpha = s.bottomGradient.coerceIn(0, 80) / 100f))) else Modifier)
         .then(touchHighlight)
-        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, widthAt(0), widthAt(1), widthAt(2), widthAt(3)) else Modifier)
+        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, widthAt(0), widthAt(1), widthAt(2), widthAt(3),
+            brush = if (outline.fromActivity && ambient != null) { size -> if (ambient.ready) ambient.edgeBrush(size) else null } else null,
+        ) else Modifier)
 }

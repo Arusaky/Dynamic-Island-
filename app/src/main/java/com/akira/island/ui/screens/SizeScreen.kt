@@ -1,5 +1,9 @@
 package com.akira.island.ui.screens
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.akira.island.data.withCalibrationHeight
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,9 +65,21 @@ fun SizeScreen(onBack: () -> Unit) {
     val original = remember { SettingsRepo.current }
     val haptic = rememberHaptic()
 
-    DisposableEffect(Unit) {
-        IslandBus.calibrating.value = true
-        onDispose { IslandBus.calibrating.value = false }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        IslandBus.calibrating.value = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> IslandBus.calibrating.value = true
+                Lifecycle.Event.ON_STOP -> IslandBus.calibrating.value = false
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            IslandBus.calibrating.value = false
+        }
     }
 
     val cancel = {
@@ -101,7 +117,7 @@ fun SizeScreen(onBack: () -> Unit) {
                 GroupStepSlider(Pos.Middle, Icons.Rounded.SwapVert, tr("Отступ сверху", "Top offset"),
                     if (s.notch) s.fineNotchOffsetY ?: s.notchOffsetY * 10 else s.fineOffsetY ?: s.offsetY * 10,
                     if (s.notch) -100..300 else -100..1200, color = Tile.Indigo, newFeature = NewFeature.FINE_POSITION) { v ->
-                    set { if (notch) copy(notchOffsetY = v / 10, fineNotchOffsetY = v) else copy(offsetY = v / 10, fineOffsetY = v) }
+                    set { if (notch) copy(notchOffsetY = v / 10, fineNotchOffsetY = v) else copy(offsetY = v / 10, fineOffsetY = v, sizeCenterRemainder = 0) }
                 }
                 GroupToggle(
                     Pos.Last, Icons.Rounded.WaterDrop, tr("Как вырез", "Like a notch"),
@@ -116,9 +132,13 @@ fun SizeScreen(onBack: () -> Unit) {
                     color = Tile.Purple, newFeature = NewFeature.FINE_SIZE) { v ->
                     set { copy(width = v / 10, fineWidth = v) }
                 }
-                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
-                    set { copy(height = v / 10, fineHeight = v) }
+                GroupStepSlider(if (s.notch) Pos.Last else Pos.Middle, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
+                    set { withCalibrationHeight(v) }
                 }
+                if (!s.notch) GroupToggle(Pos.Last, Icons.Rounded.Height,
+                    tr("Сохранять центр при изменении высоты", "Keep center when resizing"),
+                    tr("Верх и низ капсулы меняются вокруг камеры", "Resize both edges around the camera"),
+                    s.keepSizeCenter, color = Tile.Pink) { value -> set { copy(keepSizeCenter = value) } }
             }
         }
 
@@ -144,6 +164,7 @@ fun SizeScreen(onBack: () -> Unit) {
 /** Всё, что настраивается на этом экране, — из [from]: для «назад» и «Сбросить». */
 private fun IslandSettings.withPlacement(from: IslandSettings) =
     copy(offsetX = from.offsetX, offsetY = from.offsetY, notchOffsetY = from.notchOffsetY,
-        width = from.width, height = from.height, notch = from.notch,
+        width = from.width, height = from.height, notch = from.notch, keepSizeCenter = from.keepSizeCenter,
+        sizeCenterRemainder = from.sizeCenterRemainder,
         fineWidth = from.fineWidth, fineHeight = from.fineHeight, fineOffsetX = from.fineOffsetX,
         fineOffsetY = from.fineOffsetY, fineNotchOffsetY = from.fineNotchOffsetY)
