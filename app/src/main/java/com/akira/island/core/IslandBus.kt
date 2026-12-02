@@ -1,6 +1,8 @@
 package com.akira.island.core
 
 import com.akira.island.data.SettingsRepo
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -26,6 +28,8 @@ object IslandBus {
     val expanded = MutableStateFlow(false)
     /** id активности, которую пользователь выбрал (например, кликом по пузырю) */
     val focus = MutableStateFlow<String?>(null)
+    /** id активности, закреплённой пользователем в основной капсуле (жестом из пузыря или смахиванием). */
+    val pinned = MutableStateFlow<String?>(null)
 
     val media = MutableStateFlow<MediaInfo?>(null)
     val lyrics = MutableStateFlow<Lyrics?>(null)
@@ -85,6 +89,32 @@ object IslandBus {
     val keyguard = MutableStateFlow(false)
     /** Открыт экран «Размер и положение»: остров красный, чтобы подогнать его под камеру */
     val calibrating = MutableStateFlow(false)
+    /** «Следовать за голосом»: уровень голоса в песне (0–1) и полосы для эквалайзера; null — не слушаем */
+    val voice = MutableStateFlow<com.akira.island.service.VoiceAnalyzer.Frame?>(null)
+    val voiceStatus = MutableStateFlow(com.akira.island.service.VoiceStatus.OFF)
+    /**
+     * Появление при включении или разблокировке: сервис «взводит» его, когда остров перестаёт быть виден
+     * (экран выключен или остров скрыт на блокировке), и сбрасывает [wakeProgress] в 0; когда остров снова
+     * виден, он анимирует его до 1. Это состояние Compose, читается при отрисовке: даже если окно на паузе,
+     * пока скрыто, его первый кадр после возвращения уже свёрнут в камеру.
+     */
+    /** Все плееры, в которых что-то загружено (включая показанный), и какой из них показан. */
+    val mediaSources = MutableStateFlow<List<MediaSourceInfo>>(emptyList())
+    val mediaSourceIndex = MutableStateFlow(-1)
+    /** Куда в последний раз переключили плеер (1 — следующий, -1 — предыдущий), для анимации. */
+    @Volatile var mediaSwitchDirection = 1
+    var wakeArmed by androidx.compose.runtime.mutableStateOf(false)
+    /** Когда раскрылся остров (uptimeMillis): какое-то время касание мимо кнопок его не закрывает. */
+    @Volatile var expandedSince = 0L
+    /** Только что раскрыт: ещё растёт или только раскрылся, и палец может попасть рядом с кнопкой. */
+    fun justExpanded(graceMs: Long = EXPAND_GRACE_MS): Boolean = android.os.SystemClock.uptimeMillis() - expandedSince < graceMs
+    const val EXPAND_GRACE_MS = 160L
+    /**
+     * Вне карточки ожидание короче: область касания и так ровно то, что видно, поэтому касание снаружи — это
+     * снаружи; прощается только пока карточка ещё выходит из капсулы (палец шёл к кнопке).
+     */
+    const val OUTSIDE_GRACE_MS = 120L
+    var wakeProgress by androidx.compose.runtime.mutableFloatStateOf(1f)
     /** Играет та самая песня — остров празднует (пасхалка, Egg.kt) */
     val egg = MutableStateFlow(false)
     /** Последнее касание раскрытого острова — чтобы не сворачивать его из-под пальца */

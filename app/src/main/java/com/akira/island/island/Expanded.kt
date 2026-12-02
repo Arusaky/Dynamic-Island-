@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import com.akira.island.service.NotifListener
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.animation.core.Animatable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -45,6 +47,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -95,6 +99,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -126,6 +131,7 @@ import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.core.InboxItem
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.PlayerStyle
 import com.akira.island.service.Inbox
 import com.akira.island.data.QuickAction
 import com.akira.island.data.SettingsRepo
@@ -149,15 +155,25 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
         TorchCard(act.t, s)
         return
     }
+    // Плеер «как в One UI»: обложка тускло за всем островом и строка вывода звука по бокам камеры
+    val oneUi = (act as? Act.MediaA)?.m?.takeIf { s.playerStyle == PlayerStyle.ONE_UI }
     // Сверху — полоса камеры: содержимое начинается ниже выреза, чтобы он ничего не закрывал.
     // Само содержимое — крупнее или мельче по «Размеру содержимого»
-    Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)
-        .padding(start = 22.dp, end = 22.dp, top = cameraInset(s), bottom = 20.dp)) {
+    Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)) {
+        if (oneUi != null) {
+            OneUiCoverBackdrop(oneUi, Modifier.matchParentSize())
+            OneUiOutputRow(oneUi, s, width)
+        }
+        Box(Modifier.fillMaxWidth()
+            .then(if (oneUi != null) Modifier.padding(start = OneUiSidePadding, end = OneUiSidePadding, top = oneUiTopInset(s), bottom = OneUiBottomPadding)
+                else Modifier.padding(start = 22.dp, end = 22.dp, top = expandedTopInset(s), bottom = 20.dp))) {
         Scaled(s.contentScale) {
             when (act) {
                 is Act.HotspotA -> HotspotDetails(act.status)
                 is Act.WeatherA -> WeatherDetails(act.weather)
-                is Act.MediaA -> MediaExpanded(act.m, s, lyrics, battery)
+                is Act.MediaA -> MediaSourcePager(act.m, s) { m ->
+                    if (oneUi != null) OneUiMediaExpanded(m, s, lyrics, battery) else MediaExpanded(m, s, lyrics, battery)
+                }
                 is Act.TimerA -> TimerExpanded(act.t, s)
                 is Act.StopwatchA -> StopwatchExpanded(act.w)
                 is Act.TorchA -> Unit
@@ -170,6 +186,43 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
                 // Зарядка раскрывается как пустой остров: часы, заряд и кнопки — зарядка не закрывает их собой
                 else -> IdleExpanded(s, battery)
             }
+        }
+        }
+        // Несколько плееров: точки в нижнем отступе (высоту острова не меняют)
+        if (act is Act.MediaA) MediaSourceDots(Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp))
+    }
+}
+
+/**
+ * Смена плеера: содержимое прежнего уезжает в одну сторону, нового — въезжает с другой,
+ * по направлению жеста. В том же плеере (другой трек) сдвига нет.
+ */
+@Composable
+private fun MediaSourcePager(m: MediaInfo, s: IslandSettings, content: @Composable (MediaInfo) -> Unit) {
+    AnimatedContent(
+        targetState = m,
+        contentKey = { it.pkg },
+        transitionSpec = {
+            val dir = IslandBus.mediaSwitchDirection
+            val change = if (s.reduceEffects) fadeIn(tween(150)) togetherWith fadeOut(tween(100))
+            else (slideInHorizontally(tween(340, easing = FastOutSlowInEasing)) { w -> dir * w / 3 } + fadeIn(tween(240, delayMillis = 60))) togetherWith
+                (slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { w -> -dir * w / 3 } + fadeOut(tween(160)))
+            change.using(SizeTransform(clip = true))
+        },
+        label = "mediaSource",
+    ) { media -> content(media) }
+}
+
+/** По точке на каждый плеер, в котором что-то загружено; текущий — светлее. Только если их больше одного. */
+@Composable
+private fun MediaSourceDots(modifier: Modifier = Modifier) {
+    val sources by IslandBus.mediaSources.collectAsState()
+    val index by IslandBus.mediaSourceIndex.collectAsState()
+    if (sources.size < 2) return
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        sources.indices.forEach { i ->
+            val alpha by animateFloatAsState(if (i == index) 0.9f else 0.3f, tween(220), label = "sourceDot")
+            Box(Modifier.size(5.dp).clip(CircleShape).background(Color.White.copy(alpha = alpha)))
         }
     }
 }
@@ -273,8 +326,10 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                     PlayerArt(m, s, Modifier.size(if (narrow) 44.dp else 60.dp).clickable { Controls.openApp(context, m.pkg) })
                     Spacer(Modifier.width(if (narrow) 8.dp else 14.dp))
                     Column(Modifier.weight(1f)) {
+                        val titleFit = rememberMarqueeOverflow(m.title)
                         Text(m.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
-                            modifier = Modifier.marqueeFade().basicMarquee(iterations = Int.MAX_VALUE))
+                            onTextLayout = titleFit.onTextLayout,
+                            modifier = Modifier.marqueeFade(titleFit).basicMarquee(iterations = Int.MAX_VALUE))
                         if (m.artist.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
                             Text(m.artist, color = Tints.Gray, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -286,7 +341,7 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                             PlayerBattery(battery, percentOnly = false)
                         }
                         val egg by IslandBus.egg.collectAsState()
-                        if (egg) SoulHeart(Modifier.size(24.dp)) else Equalizer(m.accent, m.playing, s.liveEqualizer, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp))
+                        if (egg) SoulHeart(Modifier.size(24.dp)) else Equalizer(m.tone(s), m.playing, s.liveEqualizer, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp), voice = rememberVoice(s))
                     }
                 }
             }
@@ -306,17 +361,92 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?) {
 }
 
 @Composable
-private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock: State<Long>) {
-    val lines = lyrics?.takeIf { it.key == m.key && s.lyricsEnabled && it.lines.isNotEmpty() }
+internal fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock: State<Long>) {
+    // Без включённого текста строки нет — высота плеера больше ни от чего не зависит
+    if (!s.lyricsEnabled) return
+    val lines = lyrics?.takeIf { it.key == m.key && it.lines.isNotEmpty() }
     val status by IslandBus.lyricsStatus.collectAsState()
-    if (lines != null) {
-        Spacer(Modifier.height(14.dp))
-        KaraokeLine(lines, m.positionAt(clock.value), s, m.playing, m.durationMs)
-    } else if (s.lyricsEnabled && status?.first == m.key) {
-        Spacer(Modifier.height(12.dp))
-        Text(if (status?.second == LyricsStatus.LOADING) tr("Ищу текст песни…", "Looking for lyrics…") else tr("Текст песни не найден", "No lyrics found"),
-            color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+    // Строка текста всегда занимает хотя бы одну линию: при смене трека, во время поиска или без текста
+    // остров не сжимается и не растёт. Растёт, только если пропеваемая строка занимает две линии.
+    Spacer(Modifier.height(14.dp))
+    val settled = rememberPositionSettled(m)
+    // Что в строке: текст песни, подсказка или ничего. Смена — с коротким растворением
+    val row = when {
+        lines != null -> "lyrics:" + lines.key
+        status?.first == m.key -> "status:" + status?.second
+        else -> "empty"
     }
+    LyricRow {
+        // Сначала уходит прежнее, потом появляется новое — две подсказки не накладываются
+        AnimatedContent(row, transitionSpec = {
+            fadeIn(tween(160, delayMillis = 90)) togetherWith fadeOut(tween(90))
+        }, label = "lyricsRow") { shown ->
+            when {
+                shown.startsWith("lyrics:") && lines != null && shown == "lyrics:" + lines.key ->
+                    // Пока плеер не сообщит позицию нового трека, текст стоит в начале: со старой позицией
+                    // он прыгнул бы на строку той минуты, где был прошлый трек, а потом вернулся бы
+                    KaraokeLine(lines, if (settled) m.positionAt(clock.value) else 0L, s, m.playing, m.durationMs)
+                shown.startsWith("status:") -> Text(
+                    if (shown == "status:" + LyricsStatus.LOADING) tr("Ищу текст песни…", "Looking for lyrics…") else tr("Текст песни не найден", "No lyrics found"),
+                    color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                else -> Unit // У нового трека ещё нет состояния — место под него держим
+            }
+        }
+    }
+}
+
+/**
+ * false с момента смены трека, пока плеер не сообщит позицию нового (не дольше 1,5 с): при смене
+ * трека он сначала присылает новую длительность со старой позицией.
+ */
+@Composable
+internal fun rememberPositionSettled(m: MediaInfo): Boolean {
+    val current by rememberUpdatedState(m)
+    var settled by remember { mutableStateOf(true) }
+    val first = remember { booleanArrayOf(true) }
+    LaunchedEffect(m.key) {
+        if (first[0]) { first[0] = false; return@LaunchedEffect }
+        val stale = current.positionTime
+        settled = false
+        kotlinx.coroutines.withTimeoutOrNull(1_500) {
+            androidx.compose.runtime.snapshotFlow { current.positionTime }.first { it != stale }
+        }
+        settled = true
+    }
+    return settled
+}
+
+/**
+ * Строка текста с постоянной высотой в одну линию. Высоту задаёт невидимый текст с тем же стилем и тем же
+ * путём отрисовки, что и настоящий (SmoothKaraokeText), поэтому совпадает до пикселя. Всё, что занимает одну
+ * линию, — текст, «• • •», «Ищу текст песни…» или пустота — ровно такой высоты, даже если запасной шрифт чуть
+ * выше; растёт строка только от текста в две линии.
+ */
+@Composable
+private fun LyricRow(content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(
+        contents = listOf(
+            { Text("Hola", color = Color.Transparent, fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1) },
+            { Box(contentAlignment = Alignment.CenterStart) { content() } },
+        ),
+        modifier = Modifier.fillMaxWidth().clipToBounds(),
+    ) { (sizer, body), constraints ->
+        val line = sizer.first().measure(constraints.copy(minHeight = 0)).height
+        val placed = body.map { it.measure(constraints.copy(minHeight = 0)) }
+        val tallest = placed.maxOfOrNull { it.height } ?: 0
+        // До полутора линий — это одна линия (с более высоким шрифтом) → высота постоянная
+        val height = if (tallest <= line * 3 / 2) line else tallest
+        layout(constraints.maxWidth, height) { placed.forEach { it.place(0, (height - it.height) / 2) } }
+    }
+}
+
+/** Примерная высота строки караоке — для текста без синхронизации. */
+@Composable
+private fun lyricLineHeight(): Dp {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 14.5.sp, lineHeight = 18.sp, fontWeight = FontWeight.SemiBold.island)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    return remember(style, density) { with(density) { measurer.measure("Ág", style, maxLines = 1).size.height.toDp() } }
 }
 
 @Composable
@@ -414,10 +544,13 @@ private fun CallExpanded(c: CallInfo) {
 @Composable
 private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: Boolean, durationMs: Long) {
     if (!lyrics.synced) {
-        Text(tr("Текст без синхронизации", "Unsynced lyrics"), color = Dim, fontSize = 11.sp)
-        Text(lyrics.lines.joinToString("\n") { it.text }, color = Color.White.copy(alpha = 0.8f),
-            fontSize = 14.sp, lineHeight = 19.sp,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
+        // Текст без таймингов: подсказка и строка, которую листают вручную, в высоту двух строк караоке
+        Column {
+            Text(tr("Текст без синхронизации", "Unsynced lyrics"), color = Dim, fontSize = 11.sp, maxLines = 1)
+            Text(lyrics.lines.joinToString("\n") { it.text }, color = Color.White.copy(alpha = 0.8f),
+                fontSize = 14.sp, lineHeight = 18.sp,
+                modifier = Modifier.fillMaxWidth().heightIn(max = lyricLineHeight()).verticalScroll(rememberScrollState()))
+        }
         return
     }
     val index = lyrics.indexAt(pos)
@@ -1018,21 +1151,39 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier) {
 }
 
 
-/** Disc rotation uses the shared screen-aware effects clock and stops on pause/reduced effects. */
+/** Обложка плеера: квадратная или пластинка (VinylArt.kt), смотря по «Виниловой обложке». */
 @Composable
-private fun PlayerArt(m: MediaInfo, s: IslandSettings, modifier: Modifier = Modifier) {
-    val rotating = s.vinylArt && m.playing && !s.reduceEffects
-    val clock = rememberFxClock(rotating)
-    Box(modifier.size(60.dp), contentAlignment = Alignment.Center) {
-        Art(m.art, 60.dp, if (s.vinylArt) 30.dp else 14.4.dp,
-            Modifier.graphicsLayer { if (s.vinylArt) rotationZ = clock.value % 20_000L / 20_000f * 360f })
-        if (s.vinylArt) Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
-    }
+internal fun PlayerArt(m: MediaInfo, s: IslandSettings, modifier: Modifier = Modifier) {
+    PlayerArtContent(m, s, modifier.size(60.dp))
 }
 
-private fun Modifier.marqueeFade(): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+/**
+ * Помещается ли текст с basicMarquee: [full] — его полная ширина (basicMarquee меряет без ограничения),
+ * [box] — видимая ширина. Читается только при отрисовке, поэтому не вызывает рекомпозиции.
+ */
+@androidx.compose.runtime.Stable
+internal class MarqueeOverflow {
+    var full by androidx.compose.runtime.mutableIntStateOf(0)
+    var box by androidx.compose.runtime.mutableIntStateOf(0)
+    val overflowing: Boolean get() = box > 0 && full > box + 1
+    val onTextLayout: (androidx.compose.ui.text.TextLayoutResult) -> Unit = { full = it.size.width }
+}
+
+/** Один на текст; сбрасывается при смене текста. */
+@Composable
+internal fun rememberMarqueeOverflow(text: String): MarqueeOverflow = remember(text) { MarqueeOverflow() }
+
+/**
+ * Растворяющиеся края — только когда текст не помещается и бежит строкой: название, которое помещается
+ * целиком, видно чётко от края до края. Стоит перед basicMarquee, чтобы мерить видимую ширину.
+ */
+internal fun Modifier.marqueeFade(overflow: MarqueeOverflow): Modifier = this
+    .onSizeChanged { overflow.box = it.width }
+    .graphicsLayer { compositingStrategy = if (overflow.overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
     .drawWithContent {
         drawContent()
-        drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
-            0.96f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        if (overflow.overflowing) {
+            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
+                0.96f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+        }
     }

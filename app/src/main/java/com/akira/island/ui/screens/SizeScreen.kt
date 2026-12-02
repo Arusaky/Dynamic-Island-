@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.IslandBus
+import androidx.compose.runtime.mutableStateOf
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
@@ -60,9 +61,22 @@ fun SizeScreen(onBack: () -> Unit) {
     val original = remember { SettingsRepo.current }
     val haptic = rememberHaptic()
 
-    DisposableEffect(Unit) {
-        IslandBus.calibrating.value = true
-        onDispose { IslandBus.calibrating.value = false }
+    // Красный остров для подгонки — только пока этот экран действительно на виду: ушли в другое
+    // приложение — остров снова обычный, вернулись — снова красный
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> IslandBus.calibrating.value = true
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> IslandBus.calibrating.value = false
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            IslandBus.calibrating.value = false
+        }
     }
 
     val cancel = {
@@ -75,6 +89,10 @@ fun SizeScreen(onBack: () -> Unit) {
 
     fun set(block: IslandSettings.() -> IslandSettings) = SettingsRepo.update(block)
 
+    // Высота меняется от центра: остров растёт поровну вверх и вниз и остаётся там, где его выставили над камерой.
+    // Центр запоминается в начале подгонки (в полу-dp), чтобы шаги по 1 dp не уводили остров округлением
+    var center2 by remember { mutableStateOf<Int?>(null) }
+
     Box(Modifier.fillMaxSize()) {
         Page(
             tr("Положение и размер", "Position and size"),
@@ -82,6 +100,7 @@ fun SizeScreen(onBack: () -> Unit) {
             action = {
                 Box(
                     Modifier.size(48.dp).clip(CircleShape).background(Ui.Card).clickable {
+                        center2 = null
                         set { withPlacement(IslandSettings()) }
                     },
                     contentAlignment = Alignment.Center,
@@ -98,6 +117,7 @@ fun SizeScreen(onBack: () -> Unit) {
                 ) { v -> set { copy(offsetX = v) } }
                 GroupStepSlider(Pos.Middle, Icons.Rounded.SwapVert, tr("Отступ сверху", "Top offset"),
                     if (s.notch) s.notchOffsetY else s.offsetY, if (s.notch) -10..30 else -10..120, color = Tile.Indigo) { v ->
+                    center2 = null
                     set { if (notch) copy(notchOffsetY = v) else copy(offsetY = v) }
                 }
                 GroupToggle(
@@ -105,7 +125,7 @@ fun SizeScreen(onBack: () -> Unit) {
                     tr("Для камеры-капли: остров прилегает к верху экрана и закрывает вырез",
                         "For a waterdrop camera: the island sits against the top of the screen and covers the notch"),
                     s.notch, color = Tile.Teal,
-                ) { v -> set { copy(notch = v) } }
+                ) { v -> center2 = null; set { copy(notch = v) } }
             }
             Spacer(Modifier.height(16.dp))
             Group {
@@ -113,7 +133,13 @@ fun SizeScreen(onBack: () -> Unit) {
                     set { copy(width = v) }
                 }
                 GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.height, 18..90, color = Tile.Pink) { v ->
-                    set { copy(height = v) }
+                    set {
+                        // «Как вырез» прижат к краю экрана — там расти можно только вниз
+                        if (notch) copy(height = v) else {
+                            val anchor = center2 ?: (2 * offsetY + height).also { center2 = it }
+                            copy(height = v, offsetY = offsetKeepingCenter(anchor, v).coerceIn(-10, 120))
+                        }
+                    }
                 }
             }
         }
@@ -136,6 +162,12 @@ fun SizeScreen(onBack: () -> Unit) {
         }
     }
 }
+
+/**
+ * Отступ сверху, при котором остров высотой [height] стоит центром там же, где был: [center2] —
+ * удвоенный центр (2·отступ + высота), чтобы считать в целых без накопления ошибки.
+ */
+internal fun offsetKeepingCenter(center2: Int, height: Int): Int = Math.floorDiv(center2 - height + 1, 2)
 
 /** Всё, что настраивается на этом экране, — из [from]: для «назад» и «Сбросить». */
 private fun IslandSettings.withPlacement(from: IslandSettings) =

@@ -28,6 +28,9 @@ import com.akira.island.island.IslandType
 import com.akira.island.island.PreviewScene
 import com.akira.island.ui.Ui
 
+private val PreviewCardShape = RoundedCornerShape(24.dp)
+private val PreviewCardBg = Brush.linearGradient(listOf(Color(0xFF464361), Color(0xFF262B3A)))
+
 /** Pinned local examples do not post events or change any live playback/notification state. */
 @Composable
 fun SettingsPreview(
@@ -47,9 +50,9 @@ fun SettingsPreview(
     val lightX by animateFloatAsState(light.x, spring(dampingRatio = 1f, stiffness = 250f), label = "glassLightX")
     val lightY by animateFloatAsState(light.y, spring(dampingRatio = 1f, stiffness = 250f), label = "glassLightY")
     LaunchedEffect(s.liquidGlass, s.reduceEffects) { light = GlassTilt.Zero }
-    LaunchedEffect(s) { IslandType.apply(context, s) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF464361), Color(0xFF262B3A)))).padding(12.dp)) {
+    LaunchedEffect(s.islandFont, s.customFontFile, s.fontWeightShift) { IslandType.apply(context, s) }
+    Column(Modifier.fillMaxWidth().clip(PreviewCardShape)
+        .background(PreviewCardBg).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Живой пример", "Live preview"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (onExpand != null) TextButton(onClick = onExpand, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {

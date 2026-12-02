@@ -1,7 +1,9 @@
 package com.akira.island.island
 
+import android.graphics.BlurMaskFilter
 import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.Paint as AndroidPaint
 import android.graphics.RadialGradient
 import android.graphics.RuntimeShader
 import android.graphics.Shader.TileMode
@@ -37,24 +39,84 @@ import kotlin.math.sqrt
 
 internal val LocalGlassTilt = staticCompositionLocalOf<GlassTilt?> { null }
 
+private val SHADOW_ALPHAS = floatArrayOf(0.006f, 0.009f, 0.012f, 0.018f, 0.026f, 0.038f, 0.052f, 0.064f)
+
 /** A translucent surface must not expose Android's rectangular shadow occluder. */
 internal fun Modifier.outsideSurfaceShadow(shape: Shape, elevation: Dp): Modifier = drawWithCache {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val radius = elevation.toPx().coerceAtLeast(0f)
+    // Outer blur mask draws strictly outside the shape in a single hardware pass.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && radius > 0f && outline is Outline.Rounded) {
+        val rr = outline.roundRect
+        val uniform = rr.topLeftCornerRadius == rr.topRightCornerRadius &&
+            rr.topLeftCornerRadius == rr.bottomRightCornerRadius &&
+            rr.topLeftCornerRadius == rr.bottomLeftCornerRadius
+        if (uniform) {
+            val paint = AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.argb(64, 0, 0, 0)
+                maskFilter = BlurMaskFilter(radius * 0.9f, BlurMaskFilter.Blur.OUTER)
+            }
+            val dy = radius * 0.25f
+            val rx = rr.topLeftCornerRadius.x
+            val ry = rr.topLeftCornerRadius.y
+            return@drawWithCache onDrawWithContent {
+                if (size.width > 0f && size.height > 0f) {
+                    val canvas = drawContext.canvas.nativeCanvas
+                    if (canvas.isHardwareAccelerated) {
+                        canvas.drawRoundRect(0f, dy, size.width, size.height + dy, rx, ry, paint)
+                    }
+                }
+                drawContent()
+            }
+        }
+    }
+    val path = when (outline) {
+        is Outline.Generic -> outline.path
+        is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+        is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+    }
+    // Fallback for generic/non-uniform outlines or API < 28.
+    val strokes = Array(SHADOW_ALPHAS.size) { Stroke(width = radius * 2f * (1f - it / SHADOW_ALPHAS.size.toFloat())) }
+    onDrawWithContent {
+        if (radius > 0f && size.width > 0f && size.height > 0f) {
+            clipPath(path, clipOp = ClipOp.Difference) {
+                translate(top = radius * 0.25f) {
+                    for (i in strokes.indices) drawOutline(outline, Color.Black, alpha = SHADOW_ALPHAS[i], style = strokes[i])
+                }
+            }
+        }
+        drawContent()
+    }
+}
+
+/**
+ * Матовое стекло: полупрозрачная заливка с мягким матовым слоем и тонкой кромкой,
+ * без бликов, линзы и реакции на наклон.
+ */
+fun Modifier.frostedSurface(
+    shape: Shape,
+    base: Color,
+    opacity: Float,
+): Modifier = drawWithCache {
     val outline = shape.createOutline(size, layoutDirection, this)
     val path = when (outline) {
         is Outline.Generic -> outline.path
         is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
         is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
     }
-    val radius = elevation.toPx().coerceAtLeast(0f)
-    // Wide, faint strokes blend into a stronger contact shadow. All resources are cached.
-    val alpha = floatArrayOf(0.006f, 0.009f, 0.012f, 0.018f, 0.026f, 0.038f, 0.052f, 0.064f)
-    val strokes = Array(alpha.size) { Stroke(width = radius * 2f * (1f - it / alpha.size.toFloat())) }
+    val density = glassBodyDensity(opacity)
+    val body = base.copy(alpha = base.alpha * density)
+    val frost = Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.08f * (1f - density * 0.45f)), Color.White.copy(alpha = 0.02f)),
+    )
+    val edge = Color.White.copy(alpha = 0.14f)
+    val stroke = Stroke(width = 0.75.dp.toPx())
     onDrawWithContent {
-        if (radius > 0f && size.width > 0f && size.height > 0f) {
-            clipPath(path, clipOp = ClipOp.Difference) {
-                translate(top = radius * 0.25f) {
-                    for (i in strokes.indices) drawOutline(outline, Color.Black, alpha = alpha[i], style = strokes[i])
-                }
+        if (size.width > 0f && size.height > 0f) {
+            clipPath(path) {
+                drawRect(body)
+                drawRect(frost)
+                drawOutline(outline, edge, style = stroke)
             }
         }
         drawContent()
@@ -83,27 +145,29 @@ fun Modifier.glassSurface(
         val h = size.height
         val optics = GlassOptics(w, h, 1.dp.toPx())
         val outline = shape.createOutline(size, layoutDirection, this)
-        val path = when (outline) {
-            is Outline.Generic -> outline.path
-            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
-            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
-        }
         val density = glassBodyDensity(opacity)
         if (Build.VERSION.SDK_INT >= 33 && lens != null && outline !is Outline.Generic) {
             lens.configure(size, outline, base, density, optics.lensWidth, optics.lip)
             val softwareBody = base.copy(alpha = base.alpha * density)
             val softwareEdge = Color.White.copy(alpha = 0.22f)
             val softwareStroke = Stroke(width = optics.lip)
+            var softwarePath: Path? = null
             return@drawWithCache onDrawWithContent {
                 if (optics.valid) {
                     val direction = tilt()
                     optics.update(direction.x, direction.y, sheen())
-                    clipPath(path) {
-                        if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-                            lens.update(optics)
-                            drawRect(lens)
-                        } else {
-                            // Bitmap/software canvases cannot draw RuntimeShader.
+                    if (drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+                        // The shader applies its own anti-aliased SDF mask, avoiding a stencil clipPath pass.
+                        lens.update(optics)
+                        drawRect(lens)
+                    } else {
+                        // Bitmap/software canvases cannot draw RuntimeShader.
+                        val p = softwarePath ?: when (outline) {
+                            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+                            else -> Path()
+                        }.also { softwarePath = it }
+                        clipPath(p) {
                             drawRect(softwareBody)
                             drawOutline(outline, softwareEdge, style = softwareStroke)
                         }
@@ -111,6 +175,11 @@ fun Modifier.glassSurface(
                 }
                 drawContent()
             }
+        }
+        val path = when (outline) {
+            is Outline.Generic -> outline.path
+            is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+            is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
         }
         val lightFill = base.luminance().coerceIn(0f, 1f)
         // Density controls the body, independently of the decorative reflections.
@@ -240,9 +309,10 @@ internal class GlassLensShader : ShaderBrush() {
                 float3 shine = mix(float3(1.0, 0.98, 0.95), float3(0.72, 0.86, 1.0), focus);
                 shine += float3(dispersion, 0.0, -dispersion) * edgeNormal.x;
                 float shadow = inner * (1.0 - focus) * 0.045;
-                float alpha = tint.a + (1.0 - tint.a) * reflection;
-                float3 rgb = tint.rgb * tint.a * (1.0 - reflection) * (1.0 - shadow)
-                    + clamp(shine, 0.0, 1.0) * reflection;
+                float mask = smoothstep(0.5, -0.5, distance);
+                float alpha = (tint.a + (1.0 - tint.a) * reflection) * mask;
+                float3 rgb = (tint.rgb * tint.a * (1.0 - reflection) * (1.0 - shadow)
+                    + clamp(shine, 0.0, 1.0) * reflection) * mask;
                 return half4(rgb, alpha);
             }
         """

@@ -84,10 +84,13 @@ import kotlin.math.floor
  */
 class IslandService : AccessibilityService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val voiceMeter by lazy { VoiceMeter(this) }
     private val handler = Handler(Looper.getMainLooper())
     private var wm: WindowManager? = null
     private var display: FrameLayout? = null
     private var touch: TouchRoot? = null
+    /** Сенсорная область окна острова, покадрово; null — система её не поддерживает, и касания ловит отдельное окно */
+    private var region: TouchRegion? = null
     private var networkRateMonitor: NetworkRateMonitor? = null
     private var backdrop: IslandBackdropBlur? = null
     private var bubbleBackdrop: IslandBackdropBlur? = null
@@ -95,6 +98,8 @@ class IslandService : AccessibilityService() {
     private var backdropPending = false
     private var backdropSampler: (() -> Unit)? = null
     private var backdropClosed = false
+    /** Идёт сворачивание карточки: не возвращаем размытие, пока капсула не вернётся к компактной высоте. */
+    private var backdropCollapsing = false
     private val backdropUpdate = Runnable {
         if (backdropPending && !backdropClosed) {
             backdropPending = false
@@ -144,6 +149,7 @@ class IslandService : AccessibilityService() {
     private var visible = true
     private var body = Rect.Zero
     private var bubble = Rect.Zero
+    private val screenOrigin = IntArray(2)
     /** С какого момента (uptimeMillis) окно касаний ждёт перекладки; 0 — не ждёт */
     private var touchSince = 0L
     private val touchUpdate = Runnable {
@@ -243,7 +249,7 @@ class IslandService : AccessibilityService() {
             })
         alarmMonitor = AlarmMonitor(this).also { runCatching { it.start() } }
         WeatherRepo.start(this, scope)
-        IslandBus.serviceRunning.value = display != null && touch != null
+        IslandBus.serviceRunning.value = display != null && (touch != null || region != null)
         faceUnlock = com.akira.island.face.FaceUnlockController(this, scope).also { it.start() }
         networkRateMonitor = NetworkRates.monitor().also { it.start(scope) }
 
@@ -295,12 +301,54 @@ class IslandService : AccessibilityService() {
         scope.launch { IslandBus.locked.collect { if (it) { IslandBus.reply.value = null; scrollToTop?.cancel() } } }
         scope.launch { IslandBus.keyguard.collect { if (it) scrollToTop?.cancel() } }
 
+        // При раскрытии окно касаний сразу занимает всю зону острова; при сворачивании сразу прячем
+        // размытие раскрытой карточки, пока капсула не сожмётся обратно — иначе след висит под ней
+        scope.launch {
+            IslandBus.expanded.collect { open ->
+                if (open) {
+                    backdropCollapsing = false
+                    IslandBus.expandedSince = SystemClock.uptimeMillis()
+                    growTouchForExpansion()
+                } else {
+                    if (backdrop?.isInline != true) {
+                        backdropCollapsing = true
+                        backdrop?.hide()
+                    }
+                }
+            }
+        }
+
+        // Появление при включении экрана или разблокировке: когда остров пропадает (экран погас или он скрыт
+        // на экране блокировки), он сворачивается в камеру, а снова став видимым — выезжает с анимацией
+        scope.launch {
+            combine(IslandBus.screenOn, IslandBus.keyguard, SettingsRepo.state) { on, kg, s ->
+                on && !(kg && s.lockScreen == LockScreenMode.HIDE)
+            }
+                .distinctUntilChanged()
+                .collect { shown ->
+                    if (!shown) {
+                        IslandBus.wakeArmed = true
+                        IslandBus.wakeProgress = 0f
+                    }
+                }
+        }
+
         // Новая версия на GitHub: проверка сама ограничена разом в 3 часа, здесь только будим её
         scope.launch {
             while (isActive) {
                 if (IslandBus.screenOn.value) UpdateChecker.check(this@IslandService, force = false, announce = true)
                 delay(60 * 60 * 1000L)
             }
+        }
+
+        // «Следовать за голосом»: Visualizer слушает, только пока играет музыка, экран включён и эффекты не урезаны
+        scope.launch {
+            combine(SettingsRepo.state, IslandBus.screenOn, IslandBus.powerSave, IslandBus.media) { saved, on, saving, media ->
+                val s = saved.forPowerSave(saving)
+                s.audioReactive && s.fxGlow && s.enabled && !s.reduceEffects && on && media?.playing == true
+            }
+                .distinctUntilChanged()
+                .collect { voiceMeter.setActive(it) }
         }
 
         // Датчик не нужен при выключенном экране, статичных эффектах и экономии заряда.
@@ -388,6 +436,15 @@ class IslandService : AccessibilityService() {
             }
         }
         val drawRoot = object : FrameLayout(this) {
+            // С сенсорной областью касания приходят сюда напрямую: нажатие мимо острова по-прежнему его закрывает
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+                    onOutsideTouch()
+                    return true
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
             // Пока вводят ответ, окно острова в фокусе и «Назад» приходит сюда: закрываем ввод, а не глотаем жест
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
                 if (event.keyCode == KeyEvent.KEYCODE_BACK && IslandBus.reply.value != null) {
@@ -408,10 +465,30 @@ class IslandService : AccessibilityService() {
         owner.create()
         owner.attach(drawRoot)
         placeDisplayWindow(SettingsRepo.current, IslandBus.contentRotation.value)
+        // Android 14+: касания принимает само окно острова — только там, где остров виден в этом кадре
+        region = if (TouchRegion.supported) TouchRegion(drawRoot) else null
+        if (region != null) {
+            displayParams.flags = displayParams.flags or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
         runCatching { wm?.addView(drawRoot, displayParams) }.onSuccess { display = drawRoot }
+        // Добавляется без касаний: сперва отдаём его область (пустую, пока остров не измерен), а через пару
+        // кадров разрешаем касания — так ни на миг вся верхняя полоса не перекрывает приложение
+        if (region != null) drawRoot.post {
+            region?.update(::fillTouchRegion)
+            drawRoot.postOnAnimation {
+                drawRoot.postOnAnimation {
+                    if (display !== drawRoot) return@postOnAnimation
+                    displayParams.flags = displayParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+                    runCatching { wm?.updateViewLayout(drawRoot, displayParams) }
+                }
+            }
+        }
 
-        val touchRoot = TouchRoot(this, { display }, ::onOutsideTouch)
-        runCatching { wm?.addView(touchRoot, touchParams) }.onSuccess { touch = touchRoot }
+        if (region == null) {
+            val touchRoot = TouchRoot(this, { display }, ::onOutsideTouch)
+            runCatching { wm?.addView(touchRoot, touchParams) }.onSuccess { touch = touchRoot }
+        }
         scope.launch {
             combine(SettingsRepo.state, IslandBus.expanded, IslandBus.screenOn, IslandBus.powerSave, IslandBus.locked) {
                     _, _, _, _, _ -> Unit
@@ -427,6 +504,9 @@ class IslandService : AccessibilityService() {
      * его закрывает «Назад» (клавиатура прячется) или смахивание плашки вверх.
      */
     private fun onOutsideTouch() {
+        // Остров только раскрылся и ещё растёт — палец может попасть чуть мимо: не закрываем
+        if (IslandBus.expanded.value && IslandBus.justExpanded(
+                if (region != null) IslandBus.OUTSIDE_GRACE_MS else IslandBus.EXPAND_GRACE_MS)) return
         val replyOpen = IslandBus.reply.value != null
         when (com.akira.island.core.outsideTouchDecision(IslandBus.expanded.value, IslandBus.messageDetail.value,
             replyOpen, replyOpen && keyboardShown(), SettingsRepo.current.keepExpandedOnOutsideTouch)) {
@@ -452,10 +532,10 @@ class IslandService : AccessibilityService() {
     }
 
     private fun scheduleBackdrop() {
-        if (backdropClosed || (backdrop == null && (!SettingsRepo.current.liquidGlass || Build.VERSION.SDK_INT < 31))) return
+        if (backdropClosed || (backdrop == null && (!SettingsRepo.current.usesBackdropBlur || Build.VERSION.SDK_INT < 31))) return
         val s = SettingsRepo.current
         if (!s.enabled || !visible || !IslandBus.screenOn.value || IslandBus.locked.value ||
-            IslandBus.powerSave.value || s.reduceEffects || !s.liquidGlass) {
+            IslandBus.powerSave.value || s.reduceEffects || !s.usesBackdropBlur) {
             backdrop?.hide(); bubbleBackdrop?.hide()
         }
         if (backdropPending) return
@@ -467,11 +547,11 @@ class IslandService : AccessibilityService() {
 
     private fun updateBackdrop() {
         val s = SettingsRepo.current
-        val allowed = backdropAllowed(s.liquidGlass, s.enabled, visible && display?.alpha == 1f,
+        val allowed = backdropAllowed(s.usesBackdropBlur, s.enabled, visible && display?.alpha == 1f,
             IslandBus.screenOn.value, IslandBus.locked.value, IslandBus.powerSave.value, s.reduceEffects, backdropGeometry?.usable == true)
         if (!allowed || Build.VERSION.SDK_INT < 31) {
             backdrop?.hide(); bubbleBackdrop?.hide()
-            if (!s.liquidGlass) {
+            if (!s.usesBackdropBlur) {
                 backdrop?.close(); backdrop = null
                 bubbleBackdrop?.close(); bubbleBackdrop = null
             }
@@ -480,6 +560,12 @@ class IslandService : AccessibilityService() {
         val view = display ?: return
         val geometry = backdropGeometry
         if (geometry != null && backdropTransmits(s, geometry.card) && !body.isEmpty && !geometry.area.isEmpty) {
+            if (backdropCollapsing) {
+                // Пока карточка сжимается обратно к капсуле, не показываем её старое размытие поверх экрана
+                val compactLimitPx = dp(s.height + s.activeExtra + 24)
+                if (geometry.area.height <= compactLimitPx) backdropCollapsing = false
+                else { backdrop?.hide(); return }
+            }
             val layer = backdrop ?: IslandBackdropBlur(this, view).also { backdrop = it }
             layer.update(android.graphics.Rect(ceil(geometry.area.left).toInt(), ceil(geometry.area.top).toInt(),
                 floor(geometry.area.right).toInt(), floor(geometry.area.bottom).toInt()), geometry.bottomRadius, true,
@@ -583,6 +669,8 @@ class IslandService : AccessibilityService() {
 
     private fun onBoundsChanged() {
         scheduleBackdrop()
+        // Сенсорная область следует за островом в том же кадре, где он меняется: ни больше, ни меньше видимого
+        region?.let { it.update(::fillTouchRegion); return }
         // Во время анимации границы меняются каждый кадр, а перекладка окна — вызов системы посреди кадра,
         // от которого остров может дёрнуться, а на ColorOS — пропасть на треть секунды. Поэтому окно касаний
         // перекладывается один раз, когда остров замер (120 мс без изменений), а если он движется долго
@@ -594,6 +682,7 @@ class IslandService : AccessibilityService() {
     }
 
     private fun updateTouchWindow() {
+        region?.let { it.update(::fillTouchRegion); return }
         val view = touch ?: return
         val area = when {
             body.isEmpty -> bubble
@@ -604,10 +693,9 @@ class IslandService : AccessibilityService() {
             )
         }
         val usable = visible && !area.isEmpty
-        val origin = IntArray(2)
-        display?.getLocationOnScreen(origin)
-        val x = if (usable) origin[0] + floor(area.left).toInt() else -10
-        val y = if (usable) origin[1] + floor(area.top).toInt() else -10
+        display?.getLocationOnScreen(screenOrigin)
+        val x = if (usable) screenOrigin[0] + floor(area.left).toInt() else -10
+        val y = if (usable) screenOrigin[1] + floor(area.top).toInt() else -10
         val w = if (usable) ceil(area.width).toInt().coerceAtLeast(1) else 1
         val h = if (usable) ceil(area.height).toInt().coerceAtLeast(1) else 1
         val flags = if (usable) touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -627,6 +715,42 @@ class IslandService : AccessibilityService() {
         touchParams.width = w
         touchParams.height = h
         touchParams.flags = flags
+        runCatching { wm?.updateViewLayout(view, touchParams) }
+    }
+
+    /**
+     * Сенсорная область окна острова: остров и вырез такими, какими они нарисованы в этом кадре. Свёрнутая
+     * капсула маленькая — её область чуть шире видимой (больше вниз), как у системной кнопки.
+     */
+    private fun fillTouchRegion(out: android.graphics.Region) {
+        if (!visible) return
+        val view = display ?: return
+        val pad = if (IslandBus.expanded.value || IslandBus.messageDetail.value) 0 else dp(COMPACT_TOUCH_PAD_DP)
+        fun add(r: Rect, extra: Int) {
+            if (r.isEmpty) return
+            out.op(
+                (floor(r.left).toInt() - extra).coerceAtLeast(0), (floor(r.top).toInt() - extra).coerceAtLeast(0),
+                (ceil(r.right).toInt() + extra).coerceAtMost(view.width), (ceil(r.bottom).toInt() + 2 * extra).coerceAtMost(view.height),
+                android.graphics.Region.Op.UNION,
+            )
+        }
+        add(body, pad)
+        add(bubble, pad)
+    }
+
+    /** Окно касаний накрывает всё окно острова; когда остров замер, подстраивается под карточку. */
+    private fun growTouchForExpansion() {
+        // С сенсорной областью это не нужно: она растёт вместе с карточкой, кадр за кадром
+        if (region != null) return
+        val view = touch ?: return
+        val d = display ?: return
+        if (!visible || d.width <= 0 || d.height <= 0) return
+        d.getLocationOnScreen(screenOrigin)
+        touchParams.x = screenOrigin[0]
+        touchParams.y = screenOrigin[1]
+        touchParams.width = d.width
+        touchParams.height = d.height
+        touchParams.flags = touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         runCatching { wm?.updateViewLayout(view, touchParams) }
     }
 
@@ -701,7 +825,10 @@ class IslandService : AccessibilityService() {
     private fun windowBandDp(s: IslandSettings): Int = maxOf(
         (WINDOW_BAND_DP * maxOf(1f, s.contentScale / 100f)).toInt(),
         s.expandedMaxHeight.coerceIn(180, 480) + 2 * ISLAND_PAD_DP,
-    )
+    ) + if (s.expandBelowStatusBar) EXPAND_DROP_ROOM_DP else 0
+
+    /** Сколько места под опущенный раскрытый остров: строка состояния даже на крупном шрифте ниже. */
+    private val EXPAND_DROP_ROOM_DP = 64
 
     private fun dp(v: Int): Int =
         TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), resources.displayMetrics).toInt()
@@ -742,10 +869,17 @@ class IslandService : AccessibilityService() {
             IslandBus.shadeOpen.value = false
             return
         }
+        val screen = shadeScreenSize()
         val open = runCatching {
             windows.any { window ->
                 if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isActive) return@any false
-                val root = window.root ?: return@any false
+                val root = window.root
+                val frame = android.graphics.Rect().also(window::getBoundsInScreen)
+                // One UI: открытая шторка — окно SystemUI во весь экран
+                if (ShadeDetection.isShadeWindow(true, true, root?.packageName?.toString(), frame.width(), frame.height(), screen.x, screen.y)) {
+                    return@any true
+                }
+                if (root == null) return@any false
                 if (root.packageName?.toString() != "com.android.systemui") return@any false
                 val nodes = java.util.ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>()
                 nodes.add(root)
@@ -768,6 +902,18 @@ class IslandService : AccessibilityService() {
                 IslandBus.reply.value = null
                 Controls.collapse()
             }
+        }
+    }
+
+    /** Настоящий размер экрана вместе с панелями — чтобы узнать открытую шторку. */
+    private fun shadeScreenSize(): android.graphics.Point {
+        val manager = wm ?: return android.graphics.Point(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        return if (Build.VERSION.SDK_INT >= 30) {
+            val b = manager.maximumWindowMetrics.bounds
+            android.graphics.Point(b.width(), b.height())
+        } else {
+            @Suppress("DEPRECATION")
+            android.graphics.Point().also { manager.defaultDisplay.getRealSize(it) }
         }
     }
 
@@ -856,6 +1002,7 @@ class IslandService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        voiceMeter.stop()
         faceUnlock?.stop(); faceUnlock = null
         networkRateMonitor?.stop(); networkRateMonitor = null
         backdropClosed = true
@@ -887,6 +1034,7 @@ class IslandService : AccessibilityService() {
         ClockControl.reader = null
         alarmMonitor?.stop()
         scope.cancel()
+        region = null
         touch?.let { runCatching { wm?.removeView(it) } }
         display?.let { runCatching { wm?.removeView(it) } }
         touch = null
@@ -932,6 +1080,8 @@ class TouchRoot(
 /** Высота окна острова без поправки на крупный текст, dp */
 private const val WINDOW_BAND_DP = 480
 private const val TOUCH_QUIET_MS = 120L
+/** Насколько сенсорная область свёрнутой капсулы шире видимой (вниз — вдвое больше) */
+private const val COMPACT_TOUCH_PAD_DP = 6
 private const val TOUCH_MAX_WAIT_MS = 3000L
 
 /** Границы до целых пикселей наружу */

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import com.akira.island.core.tr
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.Group
+import androidx.compose.material.icons.rounded.SwapHoriz
 import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
@@ -28,9 +29,15 @@ fun LyricsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     Page(tr("Текст песен", "Lyrics"), onBack) {
         Group {
-            GroupToggle(Pos.Single, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
+            GroupToggle(if (s.lyricsEnabled) Pos.First else Pos.Single, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
                 tr("Строка песни в раскрытом плеере заливается белым по мере пения", "The current line in the expanded player fills with white as it's sung"),
                 s.lyricsEnabled, color = Tile.Pink) { v -> SettingsRepo.update { copy(lyricsEnabled = v) } }
+            if (s.lyricsEnabled) {
+                GroupToggle(Pos.Last, Icons.Rounded.SwapHoriz, tr("Прокручивать длинные строки", "Scroll long lines"),
+                    tr("Длинная строка остаётся в одну строку и едет вслед за пением, а не увеличивает остров",
+                        "A long line stays on one row and moves along with the singing instead of making the island taller"),
+                    s.lyricsScroll, color = Tile.Blue) { v -> SettingsRepo.update { copy(lyricsScroll = v) } }
+            }
         }
         Text(
             tr(

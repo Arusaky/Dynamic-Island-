@@ -1,5 +1,12 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.ui.GroupItem
+import com.akira.island.ui.ChoiceDialog
+import com.akira.island.data.VinylStyle
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -33,6 +40,11 @@ import com.akira.island.ui.Tile
 fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     fun set(block: IslandSettings.() -> IslandSettings) = SettingsRepo.update(block)
+    var vinylDialog by remember { mutableStateOf(false) }
+    if (vinylDialog) {
+        ChoiceDialog(tr("Стиль винила", "Vinyl style"), VinylStyle.entries, s.vinylStyle, { it.title },
+            { v -> set { copy(vinylStyle = v) } }) { vinylDialog = false }
+    }
 
     Page(tr("Динамические карточки", "Dynamic cards"), onBack,
         action = { IconAction(Icons.Rounded.Lightbulb, tr("Инструкция", "Instructions"), onInstruction) }) {
@@ -44,6 +56,10 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Outlined.PlayCircle, tr("Виниловая обложка", "Vinyl artwork"),
                 tr("Медленно вращать обложку во время воспроизведения", "Slowly rotate artwork while music is playing"),
                 s.vinylArt, color = Tile.Pink) { set { copy(vinylArt = it) } }
+            if (s.vinylArt) {
+                GroupItem(Pos.Middle, Icons.Rounded.Album, tr("Стиль винила", "Vinyl style"), s.vinylStyle.title,
+                    color = Tile.Purple, onClick = { vinylDialog = true })
+            }
             GroupToggle(Pos.Last, Icons.Rounded.Call, tr("Звонки", "Calls"),
                 tr("Входящий вызов с кнопками ответа и время разговора", "Incoming calls with answer buttons, and the call time"),
                 s.cardCall, color = Tile.Green) { set { copy(cardCall = it) } }

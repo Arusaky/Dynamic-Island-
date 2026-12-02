@@ -22,6 +22,48 @@ enum class FxRate(val fps: Int, private val ru: String, private val en: String) 
     val title: String get() = tr(ru, en)
 }
 
+/** Что видно о песне в свёрнутом острове, кроме обложки и полосок. */
+@Serializable
+enum class CompactTrackInfo(private val ru: String, private val en: String) {
+    NONE("Только обложка", "Artwork only"),
+    TITLE("Название", "Title"),
+    TITLE_ARTIST("Название и исполнитель", "Title and artist"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Какой «винил» у обложки: вращается сама обложка или рисуется настоящая пластинка. */
+@Serializable
+enum class VinylStyle(private val ru: String, private val en: String) {
+    CLASSIC("Вращающаяся обложка", "Spinning artwork"),
+    RECORD("Виниловая пластинка", "Vinyl record"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Как выглядит раскрытый плеер. */
+@Serializable
+enum class PlayerStyle(private val ru: String, private val en: String) {
+    IOS("Как на iPhone", "Like iPhone"),
+    ONE_UI("Как в One UI", "Like One UI"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
+/** Материал острова: обычная заливка, матовое стекло (размытие без бликов) или Liquid Glass. */
+@Serializable
+enum class IslandMaterial(private val ru: String, private val en: String) {
+    PLAIN("Обычная заливка", "Plain fill"),
+    FROSTED("Матовое стекло", "Frosted glass"),
+    GLASS("Liquid Glass", "Liquid Glass"),
+    ;
+
+    val title: String get() = tr(ru, en)
+}
+
 @Serializable
 enum class ExpandStyle(private val ru: String, private val en: String) {
     FRUIT("Как Фрукт", "Like a Fruit"),
@@ -275,6 +317,10 @@ data class IslandSettings(
     val outlineColor: Long = 0xFF3A3A40,
     val outlineWidth: Float = 1f,
     val outlineFromArt: Boolean = true,
+    /** Рамка Ambient («Цвет и рамка»): с музыкой каждая сторона берёт цвет своего края обложки, как в YouTube */
+    val outlineAmbient: Boolean = false,
+    /** «Ambient только в раскрытом»: в капсуле рамка остаётся цветом активности */
+    val outlineAmbientExpandedOnly: Boolean = false,
     val shadow: Boolean = false,
 
     // Цвет кнопок в карточке уведомления
@@ -293,8 +339,9 @@ data class IslandSettings(
     /** Какую версию остров уже видел: после обновления он один раз показывает «Обновлено» */
     val islandVersion: String = "",
 
-    // Liquid Glass: полупрозрачное стекло с бликами вместо чёрной заливки. По умолчанию выключено
+    // Liquid Glass и матовое стекло: полупрозрачный материал с размытием фона вместо обычной заливки. По умолчанию выключено
     val liquidGlass: Boolean = false,
+    val frostedGlass: Boolean = false,
     val glassOpacity: Int = 68,
     val glassBlurStrength: Int = 50,
     val backdropBlur: Boolean = false,
@@ -321,6 +368,29 @@ data class IslandSettings(
     val fxRate: FxRate = FxRate.SMOOTH,
     /** Мягкое свечение цвета обложки вокруг острова, пока играет музыка */
     val fxGlow: Boolean = false,
+    /** Сила свечения у кромки острова, %: 50 — как было всегда */
+    val glowStrength: Int = 50,
+    /** Докуда доходит свечение от кромки, dp */
+    val glowSpread: Int = 10,
+    /** Мягкость спада: 0 — плотное у кромки, 50 — ровное, 100 — рассеянное до самого края */
+    val glowSoftness: Int = 50,
+    /** Свечение медленно «дышит», пока играет музыка */
+    val glowPulse: Boolean = false,
+    /** Свой цвет свечения вместо цвета обложки */
+    val glowCustomColor: Boolean = false,
+    /** Ambient, как в YouTube: свечение берёт цвета обложки по её краям, а не один цвет */
+    val glowAmbient: Boolean = false,
+    /** Свой цвет свечения — работает, когда включён [glowCustomColor] */
+    val glowColor: Long = 0xFFBF5AF2,
+    /**
+     * «Выравнивать яркие цвета» («Цвет и рамка»): яркие насыщенные цвета светятся слабее,
+     * чтобы свечение и рамка у всех песен выглядели ровно
+     */
+    val glowBalance: Boolean = true,
+    /** Свечение и полоски следуют за громкостью голоса в песне (Visualizer Android) */
+    val audioReactive: Boolean = false,
+    /** Насколько сильно реагировать на голос, % */
+    val audioSensitivity: Int = 50,
     /** Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами, когда оплата прошла */
     val fxPay: Boolean = true,
     /** Капсула вздрагивает при смене режима звука, колокольчик звонящего таймера качается */
@@ -337,6 +407,8 @@ data class IslandSettings(
 
     // Текст песен
     val lyricsEnabled: Boolean = true,
+    /** «Прокручивать длинные строки»: длинная строка не растягивает остров, а едет вслед за пением */
+    val lyricsScroll: Boolean = false,
 
     // Поведение
     val hideIdle: Boolean = false,
@@ -419,6 +491,14 @@ data class IslandSettings(
     val showPlayerBattery: Boolean = false,
     val swipeActivities: Boolean = false,
     val vinylArt: Boolean = false,
+    /** «Стиль винила» («Динамические карточки»): вращается сама обложка или рисуется пластинка */
+    val vinylStyle: VinylStyle = VinylStyle.CLASSIC,
+    /** «Стиль плеера» («Размер и форма»): раскрытый плеер как на iPhone или как в One UI */
+    val playerStyle: PlayerStyle = PlayerStyle.IOS,
+    /** «Песня в свёрнутом острове»: название и исполнитель по бокам от камеры, капсула остаётся над ней */
+    val compactTrackInfo: CompactTrackInfo = CompactTrackInfo.NONE,
+    /** Наибольшая ширина свёрнутого острова с песней, dp; 0 — авто */
+    val compactMediaMaxWidth: Int = 0,
     val hideWhenSourceOpen: Boolean = false,
     val collapseOnShade: Boolean = false,
     val hideOnAod: Boolean = false,
@@ -432,6 +512,8 @@ data class IslandSettings(
     val expandedCornerRadius: Int = -1,
     /** Scrollable content limit, in dp; constrained to the screen by the renderer. */
     val expandedMaxHeight: Int = 480,
+    /** «Под строкой состояния» («Размер и форма → Карточка»): раскрытый остров опускается и не закрывает время и значки */
+    val expandBelowStatusBar: Boolean = false,
     val expandedColorEnabled: Boolean = false,
     val expandedColor: Long = 0xFF000000,
     val expandedOutlineColor: Long = 0xFF3A3A40,
@@ -481,6 +563,21 @@ data class IslandSettings(
 
     /** Отступ острова сверху: у «Как вырез» остров начинается от самого края экрана */
     val topOffset: Int get() = if (notch) notchOffsetY.coerceIn(-10, 30) else offsetY
+
+    /** Выбранный материал острова: обычная заливка, матовое стекло или Liquid Glass. */
+    val material: IslandMaterial get() = when {
+        liquidGlass -> IslandMaterial.GLASS
+        frostedGlass -> IslandMaterial.FROSTED
+        else -> IslandMaterial.PLAIN
+    }
+
+    /** Есть ли у материала живое размытие фона (матовое стекло или Liquid Glass). */
+    val usesBackdropBlur: Boolean get() = liquidGlass || frostedGlass
+
+    fun withMaterial(m: IslandMaterial): IslandSettings = copy(
+        liquidGlass = m == IslandMaterial.GLASS,
+        frostedGlass = m == IslandMaterial.FROSTED,
+    )
 
     /** Пляшет ли эквалайзер */
     val liveEqualizer: Boolean get() = fxEqualizer && !reduceEffects
@@ -572,10 +669,22 @@ object SettingsRepo {
         )
     }
 
+    fun resetGlow() = update {
+        val d = IslandSettings()
+        copy(
+            glowStrength = d.glowStrength, glowSpread = d.glowSpread, glowSoftness = d.glowSoftness, glowPulse = d.glowPulse,
+            glowCustomColor = d.glowCustomColor, glowColor = d.glowColor, glowAmbient = d.glowAmbient,
+            audioReactive = d.audioReactive, audioSensitivity = d.audioSensitivity,
+        )
+    }
+
     fun resetEffects() = update {
         val d = IslandSettings()
         copy(
             fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
+            glowStrength = d.glowStrength, glowSpread = d.glowSpread, glowSoftness = d.glowSoftness, glowPulse = d.glowPulse,
+            glowCustomColor = d.glowCustomColor, glowColor = d.glowColor, glowAmbient = d.glowAmbient,
+            audioReactive = d.audioReactive, audioSensitivity = d.audioSensitivity,
             fxShake = d.fxShake, batterySaver = d.batterySaver, backdropBlur = d.backdropBlur,
         )
     }

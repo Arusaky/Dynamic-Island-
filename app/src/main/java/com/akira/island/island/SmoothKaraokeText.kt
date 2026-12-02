@@ -11,6 +11,15 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -47,6 +56,12 @@ internal fun SmoothKaraokeText(
         if (animate) progress.animateTo(fraction, tween(100, easing = LinearEasing)) else progress.snapTo(fraction)
     }
     val mask = remember { LyricSweepMask() }
+    if (settings.lyricsScroll) {
+        // Даже без заливки («Уменьшить эффекты») строка следует за пением, только без плавности
+        val follow = { if (wave) progress.value else lyricSweepFraction(positionMs, startMs, endMs) }
+        ScrollingKaraokeLine(text, wave, mask, progress::value, follow)
+        return
+    }
     Text(text, color = Color.White, fontSize = 14.5.sp, lineHeight = 18.sp,
         fontWeight = FontWeight.SemiBold.island, maxLines = 2, overflow = TextOverflow.Ellipsis,
         onTextLayout = { mask.layout = it },
@@ -59,6 +74,74 @@ internal fun SmoothKaraokeText(
                 if (value < 1f) drawIntoCanvas { mask.draw(it.nativeCanvas, value, 24.dp.toPx()) }
             }))
 }
+
+/**
+ * «Прокручивать длинные строки»: строка идёт в одну линию и сдвигается вслед за заливкой караоке,
+ * так что пропеваемое остаётся примерно на 40 % ширины. Края растворяются только с той стороны,
+ * где есть скрытый текст; строка, которая помещается, не двигается и не растворяется.
+ * Всё читается при отрисовке: ход трека не вызывает повторного измерения текста.
+ */
+@Composable
+private fun ScrollingKaraokeLine(
+    text: String,
+    wave: Boolean,
+    mask: LyricSweepMask,
+    sweep: () -> Float,
+    follow: () -> Float,
+) {
+    val box = remember { intArrayOf(0) }
+    fun offset(): Float {
+        val layout = mask.layout ?: return 0f
+        val full = layout.size.width.toFloat()
+        val visible = box[0].toFloat()
+        val room = (full - visible).coerceAtLeast(0f)
+        if (room <= 0f || visible <= 0f) return 0f
+        return (follow().coerceIn(0f, 1f) * full - visible * FOLLOW_ANCHOR).coerceIn(0f, room)
+    }
+    fun rtl() = mask.layout?.let { it.getParagraphDirection(0) == ResolvedTextDirection.Rtl } == true
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+            .onSizeChanged { box[0] = it.width }
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val layout = mask.layout ?: return@drawWithContent
+                val room = (layout.size.width - size.width).coerceAtLeast(0f)
+                if (room <= 0f) return@drawWithContent
+                val shift = offset()
+                val fade = 18.dp.toPx().coerceAtMost(size.width / 4)
+                // Скрытый текст — за начальным краем, когда строка сдвинулась, и за дальним, пока она не кончилась
+                val hiddenStart = shift > 0.5f
+                val hiddenEnd = shift < room - 0.5f
+                val (left, right) = if (rtl()) hiddenEnd to hiddenStart else hiddenStart to hiddenEnd
+                if (left) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.White, startX = 0f, endX = fade),
+                    size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                if (right) drawRect(Brush.horizontalGradient(0f to Color.White, 1f to Color.Transparent, startX = size.width - fade, endX = size.width),
+                    topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+            },
+    ) {
+        Text(text, color = Color.White, fontSize = 14.5.sp, lineHeight = 18.sp,
+            fontWeight = FontWeight.SemiBold.island, maxLines = 1, softWrap = false,
+            onTextLayout = { mask.layout = it },
+            modifier = Modifier
+                .wrapContentWidth(if (rtl()) Alignment.End else Alignment.Start, unbounded = true)
+                .graphicsLayer {
+                    val shift = offset()
+                    translationX = if (rtl()) shift else -shift
+                    if (wave) compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .then(if (!wave) Modifier else Modifier.drawWithContent {
+                    drawContent()
+                    val value = sweep()
+                    if (value < 1f) drawIntoCanvas { mask.draw(it.nativeCanvas, value, 24.dp.toPx()) }
+                }))
+    }
+}
+
+/** Какую долю ширины занимает уже пропетое, прежде чем строка начнёт сдвигаться. */
+private const val FOLLOW_ANCHOR = 0.42f
 
 /** Reuse shader, paint and matrix. The soft front moves in pixels, never UTF-16 characters. */
 private class LyricSweepMask {
