@@ -1,5 +1,7 @@
 package com.akira.island.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -57,6 +59,25 @@ class SettingsExperienceTest {
         compose.onNodeWithText("Цвет и рамка").performScrollTo().performClick()
     }
 
+    private fun openFeature(label: String) {
+        compose.onNodeWithText("Функции").performClick()
+        compose.onNodeWithText(label).performScrollTo().performClick()
+    }
+
+    private fun toggleSetting(label: String, setting: (IslandSettings) -> Boolean) {
+        val before = compose.runOnIdle { setting(SettingsRepo.current) }
+        val row = compose.onNode(hasText(label) and hasClickAction()).performScrollTo()
+        if (before) row.assertIsOn() else row.assertIsOff()
+        row.performClick()
+        compose.runOnIdle { assertEquals(label, !before, setting(SettingsRepo.current)) }
+    }
+
+    private fun increaseSlider(slider: SemanticsNodeInteraction) {
+        val info = slider.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+        val increment = (info.range.endInclusive - info.range.start) / (info.steps + 1)
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(info.current + increment)) }
+    }
+
     @Test fun borderChoicesAreExclusiveAndPreviewStaysVisible() {
         openColors()
         compose.onNodeWithText("Своя рамка").performScrollTo().performClick()
@@ -101,10 +122,115 @@ class SettingsExperienceTest {
         screenshot("events-debugging")
     }
 
+    @Test fun eventPreviewAndTimingKeepRealEventsSeparate() {
+        compose.runOnIdle { SettingsRepo.update { copy(messageSeconds = 7) } }
+        openFeature("События")
+        compose.onNodeWithContentDescription("VPN, Вкл").assertIsDisplayed()
+        screenshot("events")
+        val duration = compose.onNodeWithContentDescription("Время на экране").performScrollTo()
+        duration.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "2,5 с"))
+        increaseSlider(duration)
+        compose.runOnIdle { assertEquals(3_000, SettingsRepo.current.noticeDurationMs) }
+        duration.performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
+        compose.runOnIdle { assertEquals(1_500, SettingsRepo.current.noticeDurationMs) }
+        duration.performSemanticsAction(SemanticsActions.SetProgress) { it(10f) }
+        val delay = compose.onNodeWithContentDescription("Задержка перед показом").performScrollTo()
+        delay.performSemanticsAction(SemanticsActions.SetProgress) { it(2.3f) }
+        increaseSlider(delay)
+        compose.runOnIdle { assertEquals(2_400, SettingsRepo.current.noticeDelayMs) }
+        delay.performSemanticsAction(SemanticsActions.SetProgress) { it(3f) }
+        compose.runOnIdle {
+            assertEquals(10_000, SettingsRepo.current.noticeDurationMs)
+            assertEquals(3_000, SettingsRepo.current.noticeDelayMs)
+            assertEquals(7, SettingsRepo.current.messageSeconds)
+        }
+        val realNotice = compose.runOnIdle { IslandBus.notice.value }
+        val replay = compose.onNodeWithText("Повторить")
+        if (!replay.isDisplayed()) replay.performScrollTo()
+        val replayId = replay.fetchSemanticsNode().id
+        replay.performClick()
+        assertEquals(replayId, replay.fetchSemanticsNode().id)
+        compose.onNodeWithContentDescription("VPN, Вкл").assertIsDisplayed()
+        compose.onNodeWithText("75%").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Наушники, Подключено").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(realNotice, IslandBus.notice.value) }
+        delay.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.runOnIdle { assertEquals(0, SettingsRepo.current.noticeDelayMs) }
+    }
+
+    @Test fun eventRowsEditExistingSettingsOnce() {
+        openFeature("События")
+        toggleSetting("Зарядка", IslandSettings::evCharging)
+        toggleSetting("Низкий заряд", IslandSettings::evLowBattery)
+        toggleSetting("Wi-Fi", IslandSettings::evWifi)
+        toggleSetting("Наушники Bluetooth", IslandSettings::evHeadset)
+        toggleSetting("USB-устройства", IslandSettings::evUsb)
+        toggleSetting("VPN", IslandSettings::evVpn)
+        toggleSetting("Точка доступа", IslandSettings::evHotspot)
+        toggleSetting("Режим полёта", IslandSettings::evAirplane)
+        toggleSetting("Не беспокоить", IslandSettings::evDnd)
+        toggleSetting("Режим громкости", IslandSettings::evRinger)
+        toggleSetting("Режим яркости", IslandSettings::evBrightness)
+        toggleSetting("Отладка USB и Wi-Fi", IslandSettings::evDebugging)
+        toggleSetting("Приложите к терминалу", IslandSettings::evPayReady)
+        toggleSetting("Подсказка при открытии банка", IslandSettings::payHintOnOpen)
+        toggleSetting("Оплачено", IslandSettings::evPaySuccess)
+        toggleSetting("Будильник поставлен", IslandSettings::evAlarmSet)
+        toggleSetting("Замок на экране блокировки", IslandSettings::evLock)
+        toggleSetting("Разблокировка устройства", IslandSettings::evUnlock)
+        compose.runOnIdle {
+            assertTrue(NewFeature.WIFI_EVENT.name in SettingsRepo.featureDiscovery.seen.value)
+            assertTrue(NewFeature.HEADSET_EVENT.name in SettingsRepo.featureDiscovery.seen.value)
+        }
+        val wifi = compose.runOnIdle { SettingsRepo.current.evWifi }
+        val back = compose.onNodeWithContentDescription("Назад")
+        if (!back.isDisplayed()) back.performScrollTo()
+        back.performClick()
+        compose.onNodeWithText("События").performScrollTo().performClick()
+        val row = compose.onNode(hasText("Wi-Fi") and hasClickAction()).performScrollTo()
+        if (wifi) row.assertIsOn() else row.assertIsOff()
+    }
+
+    @Test fun cardGroupsKeepTheirControlsAndMediaSelection() {
+        val selected = setOf("com.android.settings")
+        compose.runOnIdle {
+            SettingsRepo.update { copy(cardMedia = true, mediaOnlySelectedApps = false, mediaAllowedApps = selected,
+                cardCharging = true, cardProgress = true, cardLive = true) }
+        }
+        openFeature("Динамические карточки")
+        screenshot("cards")
+        toggleSetting("Только выбранные плееры", IslandSettings::mediaOnlySelectedApps)
+        compose.onNodeWithText("Приложения для плеера").performScrollTo().performClick()
+        compose.onNodeWithText("Готово (1)").performClick()
+        toggleSetting("Управление плеером", IslandSettings::cardMedia)
+        compose.onNodeWithText("Приложения для плеера").assertDoesNotExist()
+        toggleSetting("Управление плеером", IslandSettings::cardMedia)
+        compose.onNodeWithText("Выбрано: 1").assertExists()
+        compose.runOnIdle { assertEquals(selected, SettingsRepo.current.mediaAllowedApps) }
+        toggleSetting("Звонки", IslandSettings::cardCall)
+        toggleSetting("Таймер и секундомер", IslandSettings::cardTimer)
+        toggleSetting("Кнопки для «Часов»", IslandSettings::clockAutoTap)
+        toggleSetting("Таймер от помощника", IslandSettings::timerFromAssistant)
+        toggleSetting("Будильник", IslandSettings::cardAlarm)
+        toggleSetting("Управление вспышкой", IslandSettings::cardTorch)
+        toggleSetting("Диктофон и запись экрана", IslandSettings::cardRecording)
+        toggleSetting("Только при подключении", IslandSettings::chargingBrief)
+        toggleSetting("Индикатор зарядки", IslandSettings::cardCharging)
+        toggleSetting("Только процент заряда", IslandSettings::batteryPercentOnly)
+        toggleSetting("Общая скорость сети", IslandSettings::showNetworkRate)
+        toggleSetting("Индикатор прогресса", IslandSettings::cardProgress)
+        toggleSetting("Скорость сети в пустой капсуле", IslandSettings::idleNetworkRate)
+        toggleSetting("Показывать плашку новой активности", IslandSettings::liveBanner)
+        toggleSetting("Навигация, такси и доставка", IslandSettings::cardLive)
+        toggleSetting("Пасхалки", IslandSettings::easterEggs)
+        compose.onNodeWithContentDescription("Инструкция").performScrollTo().performClick()
+        compose.onNodeWithText("Инструкция").assertIsDisplayed()
+    }
+
     @Test fun playerAppearanceHasOneHomeAndUpdatesExistingSettings() {
         compose.onNodeWithText("Функции").performClick()
         compose.onNodeWithText("Динамические карточки").performScrollTo().performClick()
-        compose.onNodeWithText("Управление проигрывателем").assertIsDisplayed()
+        compose.onNodeWithText("Управление плеером").assertIsDisplayed()
         compose.onNodeWithText("Стиль плеера").assertDoesNotExist()
         compose.onNodeWithText("Виниловая обложка").assertDoesNotExist()
         screenshot("dynamic-cards")

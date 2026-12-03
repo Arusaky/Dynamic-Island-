@@ -216,9 +216,10 @@ fun rememberWallNow(periodMs: Long, active: Boolean = true): Long {
 fun rememberHaptic(): () -> Unit {
     val view = LocalView.current
     val context = LocalContext.current
-    return remember(view, context) {
+    val preview = LocalIslandPreview.current
+    return remember(view, context, preview) {
         {
-            if (SettingsRepo.current.haptics) {
+            if (!preview && SettingsRepo.current.haptics) {
                 val performed = view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 val systemHaptics = !performed && runCatching {
                     Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0

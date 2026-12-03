@@ -6,15 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import androidx.core.content.ContextCompat
-import com.akira.island.R
 import com.akira.island.core.AlarmInfo
 import com.akira.island.core.IslandBus
-import com.akira.island.core.Notice
-import com.akira.island.core.NoticeStyle
-import com.akira.island.core.Tints
-import com.akira.island.core.tr
 import com.akira.island.data.SettingsRepo
-import com.akira.island.island.Ios
 
 /**
  * Ближайший будильник. Его знает сама система (AlarmManager.getNextAlarmClock) — уведомления «Часов»
@@ -24,6 +18,7 @@ import com.akira.island.island.Ios
  * поэтому берём только поставленные приложением-будильником («Часы», Alarmy и т. п.).
  */
 class AlarmMonitor(private val context: Context) {
+    private val notices = SystemEventNotices(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) = refresh(announce = true)
@@ -54,15 +49,6 @@ class AlarmMonitor(private val context: Context) {
         if (prev != null && prev.triggerAt <= now + 60_000) return
         val s = SettingsRepo.current
         if (!s.enabled || !s.evAlarmSet) return
-        IslandBus.post(
-            Notice(
-                title = tr("Будильник", "Alarm"),
-                icon = Ios.load(context, R.drawable.ios_alarm),
-                tint = Tints.Orange,
-                style = NoticeStyle.ALARM,
-                alarm = next,
-                extraMs = 2_000,
-            ),
-        )
+        IslandBus.post(notices.alarm(next))
     }
 }

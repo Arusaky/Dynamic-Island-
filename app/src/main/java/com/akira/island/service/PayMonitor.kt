@@ -8,15 +8,10 @@ import android.os.SystemClock
 import android.provider.Telephony
 import android.service.notification.StatusBarNotification
 import com.akira.island.core.IslandBus
-import com.akira.island.core.Notice
-import com.akira.island.core.NoticeStyle
 import com.akira.island.core.PayReady
-import com.akira.island.core.Tints
-import com.akira.island.R
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
-import com.akira.island.island.Ios
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -197,18 +192,7 @@ object PayMonitor {
 
     private fun showPaid(context: Context, sum: String, caption: String, pkg: String) {
         clearReady()
-        IslandBus.post(
-            Notice(
-                title = tr("Оплачено", "Paid"),
-                state = sum.ifBlank { null },
-                icon = Ios.load(context, R.drawable.ios_checkmark_circle),
-                tint = Tints.Green,
-                caption = caption,
-                style = NoticeStyle.PAY_DONE,
-                appIcon = NotificationParser.icon(context, pkg),
-                extraMs = 900,
-            ),
-        )
+        IslandBus.post(SystemEventNotices(context).paid(sum, caption, NotificationParser.icon(context, pkg)))
     }
 
     /** Приложение оплаты показало у себя галочку и сумму. */

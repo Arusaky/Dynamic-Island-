@@ -90,9 +90,6 @@ internal data class SetupAccess(val accessibility: Boolean, val notifications: B
     val ready: Boolean get() = accessibility && notifications
 }
 
-private val SetupAccent = Color(0xFF8DE6CB)
-private val SetupBackground = Color(0xFF121219)
-
 @Composable
 internal fun SetupScreen(onFinish: () -> Unit) {
     val context = LocalContext.current
@@ -137,11 +134,11 @@ internal fun SetupFlow(
         )
     }
 
-    Box(Modifier.fillMaxSize().background(SetupBackground)) {
+    Box(Modifier.fillMaxSize().background(Ui.Bg)) {
         Canvas(Modifier.matchParentSize()) {
-            drawRect(Brush.radialGradient(listOf(Color(0xFF272340), Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(Ui.PreviewStart, Color.Transparent),
                 center = Offset(size.width * 0.94f, 0f), radius = size.width * 0.95f))
-            drawRect(Brush.radialGradient(listOf(Color(0xFF183C36), Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(Ui.PreviewEnd, Color.Transparent),
                 center = Offset(size.width * 0.09f, size.height), radius = size.width * 0.96f))
         }
         Column(
@@ -161,7 +158,7 @@ internal fun SetupFlow(
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 repeat(3) { index ->
-                    val tint by animateColorAsState(if (index <= step.ordinal) SetupAccent else Ui.IconBg,
+                    val tint by animateColorAsState(if (index <= step.ordinal) Ui.Primary else Ui.IconBg,
                         tween(240), label = "setup progress")
                     Box(Modifier.weight(1f).height(4.dp).background(tint, CircleShape))
                 }
@@ -204,7 +201,7 @@ internal fun SetupFlow(
                                         access.battery, openBattery)
                                 }
                                 if (!access.ready && Build.VERSION.SDK_INT >= 33) TextButton(onClick = { showHelp = true }) {
-                                    Text(tr("Не удаётся включить разрешение?", "Can't grant access?"), color = SetupAccent)
+                                    Text(tr("Не удаётся включить разрешение?", "Can't grant access?"), color = Ui.Primary)
                                 }
                             }
                             SetupStep.STYLE -> {
@@ -243,8 +240,8 @@ internal fun SetupFlow(
                 },
                 enabled = access.ready,
                 shape = RoundedCornerShape(28.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = SetupAccent, contentColor = Color(0xFF13251F),
-                    disabledContainerColor = Color(0xFF303737), disabledContentColor = Color(0xFFB3BCB8)),
+                colors = ButtonDefaults.buttonColors(containerColor = Ui.Primary, contentColor = Ui.OnPrimary,
+                    disabledContainerColor = Ui.IconBg, disabledContentColor = Ui.Sub),
             ) {
                 Text(if (step == SetupStep.READY) tr("На главную", "Go to Home") else tr("Далее", "Next"),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -264,10 +261,10 @@ private fun SetupTitle(title: String, text: String) {
 private fun SetupEmblem(icon: ImageVector) {
     Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            drawCircle(Brush.radialGradient(listOf(SetupAccent.copy(alpha = 0.28f), Color.Transparent)))
+            drawCircle(Brush.radialGradient(listOf(Ui.Primary.copy(alpha = 0.28f), Color.Transparent)))
             drawCircle(Color(0xFF243631), radius = size.minDimension * 0.37f)
         }
-        Icon(icon, contentDescription = null, tint = SetupAccent, modifier = Modifier.size(38.dp))
+        Icon(icon, contentDescription = null, tint = Ui.Primary, modifier = Modifier.size(38.dp))
     }
 }
 
@@ -282,9 +279,9 @@ private fun PermissionRow(
 ) {
     val status = if (granted) tr("Разрешено", "Granted") else tr("Открыть настройки", "Open settings")
     GroupItem(position, icon, title, subtitle, color = Tile.Teal, onClick = open) {
-        Box(Modifier.size(32.dp).background(if (granted) SetupAccent.copy(alpha = 0.16f) else Ui.IconBg,
+        Box(Modifier.size(32.dp).background(if (granted) Ui.Primary.copy(alpha = 0.16f) else Ui.IconBg,
             CircleShape).semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
-            if (granted) Icon(Icons.Rounded.Check, null, tint = SetupAccent, modifier = Modifier.size(22.dp))
+            if (granted) Icon(Icons.Rounded.Check, null, tint = Ui.Primary, modifier = Modifier.size(22.dp))
             else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Ui.Sub, modifier = Modifier.size(24.dp))
         }
     }

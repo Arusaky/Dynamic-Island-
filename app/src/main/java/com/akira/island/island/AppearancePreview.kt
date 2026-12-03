@@ -26,12 +26,14 @@ import com.akira.island.data.MessageStyle
 import androidx.compose.runtime.rememberUpdatedState
 
 internal val LocalIslandPreview = staticCompositionLocalOf { false }
+internal val LocalPreviewKeyguard = staticCompositionLocalOf<Boolean?> { null }
 enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER, CHARGING }
 
 /** The actual island renderer and animations, with isolated sample data and disabled phone actions. */
 @Composable
-fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, event: Notice? = null, notificationStyle: Boolean = false, twoActivities: Boolean = false,
-    light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null, fixedViewport: Boolean = false) {
+fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, event: Act? = null, notificationStyle: Boolean = false, twoActivities: Boolean = false,
+    light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null, fixedViewport: Boolean = false,
+    previewKeyguard: Boolean = false) {
     val sampleMedia = remember { MediaInfo("preview", "", "Night Drive", "Alex · Demo", null, previewTrackArtwork, Tints.Lavender,
         180_000, 72_000, SystemClock.elapsedRealtime(), 1f, true, true,
         artworkSecondaryAccent = Color(0xFFF18A9B)) }
@@ -42,10 +44,11 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
     val notice = remember(message, icon) { Notice(tr("Анна", "Anna"), icon = icon, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message) }
     val chargingStartedAt = remember(scene) { SystemClock.elapsedRealtime() }
     val act = when {
-        event != null -> Act.NoticeA(event)
+        event != null -> event
         scene == PreviewScene.MESSAGE -> Act.NoticeA(notice)
         scene == PreviewScene.TIMER -> Act.TimerA(timer)
-        scene == PreviewScene.CHARGING -> Act.ChargingA(BatteryInfo(75, charging = true), chargingStartedAt)
+        scene == PreviewScene.CHARGING -> Act.ChargingA(BatteryInfo(75, charging = true), chargingStartedAt,
+            brief = !s.cardCharging || s.chargingBrief)
         scene == PreviewScene.IDLE -> Act.Idle
         else -> Act.MediaA(media)
     }
@@ -53,7 +56,9 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
         s.copy(messageStyle = if (card) MessageStyle.CARD else MessageStyle.PILL) else s
     val canExpand = event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING
     val positioned = canExpand && (settings.softExpansion || fixedViewport)
-    val previewLabel = tr("Живой пример — действия телефона отключены", "Live preview — phone actions are disabled")
+    val previewLabel = (event as? Act.NoticeA)?.n?.let { sample ->
+        listOfNotNull(sample.title.takeIf(String::isNotBlank), sample.caption, sample.state).joinToString(", ").ifBlank { null }
+    } ?: tr("Живой пример — действия телефона отключены", "Live preview — phone actions are disabled")
     val lightCallback by rememberUpdatedState(onLight)
     Box(Modifier.clearAndSetSemantics {
         contentDescription = previewLabel
@@ -73,7 +78,8 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
             } finally { lightCallback?.invoke(GlassTilt.Zero) }
         }
     }, contentAlignment = if (positioned) Alignment.TopCenter else Alignment.TopStart) {
-        CompositionLocalProvider(LocalIslandPreview provides true, LocalGlassTilt provides light) {
+        CompositionLocalProvider(LocalIslandPreview provides true, LocalGlassTilt provides light,
+            LocalPreviewKeyguard provides previewKeyguard) {
             IslandTheme {
                 val pair = twoActivities && !card && (scene == PreviewScene.MUSIC || scene == PreviewScene.TIMER)
                 val slot = animateDpAsState(if (pair && settings.bubble) activeHeight(settings) + 6.dp else 0.dp, islandSpec(settings), label = "previewBubble")

@@ -189,7 +189,8 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
     when (act) {
         // Пустая капсула: при желании часы слева от камеры, актуальный заряд справа.
         is Act.Idle -> {
-            val keyguard by IslandBus.keyguard.collectAsState()
+            val realKeyguard by IslandBus.keyguard.collectAsState()
+            val keyguard = LocalPreviewKeyguard.current ?: realKeyguard
             val realBattery by IslandBus.battery.collectAsState()
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
             if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {

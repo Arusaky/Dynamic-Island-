@@ -1,230 +1,311 @@
 package com.akira.island.ui.screens
 
-import androidx.compose.foundation.layout.*
+import android.media.AudioManager
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BatteryAlert
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.akira.island.core.Notice
-import com.akira.island.core.Tints
-import com.akira.island.service.ConnectionEvent
-import com.akira.island.service.SystemEventObservation
-import com.akira.island.ui.*
-
-
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalance
-import androidx.compose.material.icons.rounded.AirplanemodeActive
-import androidx.compose.material.icons.rounded.AirplanemodeInactive
-import androidx.compose.material.icons.rounded.Alarm
-import androidx.compose.material.icons.rounded.BatteryAlert
-import androidx.compose.material.icons.rounded.BluetoothConnected
-import androidx.compose.material.icons.rounded.BluetoothDisabled
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.DoNotDisturbOn
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Nfc
-import androidx.compose.material.icons.rounded.PowerOff
-import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.rounded.UsbOff
-import androidx.compose.material.icons.rounded.Vibration
-import androidx.compose.material.icons.rounded.Wifi
-import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import com.akira.island.core.tr
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import com.akira.island.R
+import com.akira.island.core.AlarmInfo
+import com.akira.island.core.Notice
+import com.akira.island.core.PayReady
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
+import com.akira.island.island.Act
+import com.akira.island.island.PreviewScene
+import com.akira.island.service.ConnectionEvent
+import com.akira.island.service.HotspotMonitor
+import com.akira.island.service.HotspotStatus
+import com.akira.island.service.LOW_BATTERY_THRESHOLD
+import com.akira.island.service.SystemEventNotices
+import com.akira.island.service.SystemEventObservation
 import com.akira.island.ui.Group
+import com.akira.island.ui.GroupSlider
 import com.akira.island.ui.GroupToggle
+import com.akira.island.ui.HeadsetBatteryExamples
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
 import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
+import com.akira.island.ui.Ui
+import com.akira.island.ui.settingsStrings
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
-/** «События»: короткие плашки о том, что произошло, — по разделам. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun EventsScreen(onBack: () -> Unit) {
+    val strings = settingsStrings()
+    val context = LocalContext.current
+    val notices = remember(context) { SystemEventNotices(context) }
     val s by SettingsRepo.state.collectAsState()
     val readings by SystemEventObservation.state.collectAsState()
-    val hotspot by com.akira.island.service.HotspotMonitor.state.collectAsState()
-    var example by remember { mutableStateOf<Notice?>(ConnectionEvent.VPN.notice(true)) }
+    val hotspot by HotspotMonitor.state.collectAsState()
+    var example by remember { mutableStateOf(EventExample(ConnectionEvent.VPN.notice(true))) }
+    var playback by remember { mutableIntStateOf(0) }
+    var pendingExample by remember { mutableStateOf<EventExample?>(null) }
+    val previewRequester = remember { BringIntoViewRequester() }
+
+    fun showExample(next: EventExample) {
+        example = next
+        playback++
+    }
     fun set(block: IslandSettings.() -> IslandSettings) {
         val before = SettingsRepo.current
         SettingsRepo.update(block)
-        val after = SettingsRepo.current
-        example = if (before.evCharging != after.evCharging && after.evCharging) null else eventExample(before, after) ?: example
+        eventExample(before, SettingsRepo.current, notices)?.let(::showExample)
+    }
+    fun seconds(millis: Int) = strings.getString(R.string.events_seconds, millis / 1000f)
+    fun updateTiming(block: IslandSettings.() -> IslandSettings): Boolean {
+        val before = SettingsRepo.current
+        SettingsRepo.update(block)
+        if (before == SettingsRepo.current) return false
+        playback++
+        return true
     }
 
-    Page(tr("События", "Events"), onBack, preview = { EventExamplePreview(example) }) {
-        if (!readings.observing) SettingsHint(tr("Чтобы получать реальные события, включите остров на Главной. Здесь можно посмотреть примеры без изменения настроек телефона.",
-            "Turn on the island on Home to receive real events. You can view examples here without changing your phone settings."))
-        SectionHeader(tr("Показ событий", "Event display"))
-        Group {
-            GroupSlider(Pos.First, Icons.Rounded.Timer, tr("Время на экране", "Time on screen"), s.noticeDurationMs / 1000f, 1.5f..10f,
-                tr("%.1f с", "%.1f s").format(s.noticeDurationMs / 1000f), color = Tile.Orange) { v -> SettingsRepo.update { copy(noticeDurationMs = (v * 2).toInt() * 500) } }
-            GroupSlider(Pos.Last, Icons.Rounded.HourglassTop, tr("Задержка перед показом", "Delay before showing"), s.noticeDelayMs / 1000f, 0f..3f,
-                tr("%.1f с", "%.1f s").format(s.noticeDelayMs / 1000f), color = Tile.Gray) { v -> SettingsRepo.update { copy(noticeDelayMs = (v * 10).toInt() * 100) } }
+    LaunchedEffect(pendingExample) {
+        val next = pendingExample ?: return@LaunchedEffect
+        previewRequester.bringIntoView()
+        showExample(next)
+        pendingExample = null
+    }
+    val selectExample: (Notice) -> Unit = { pendingExample = EventExample(it) }
+    Page(strings.getString(R.string.events_title), onBack, preview = {
+        Box(Modifier.bringIntoViewRequester(previewRequester)) {
+            EventExamplePreview(example, s, playback) { playback++ }
         }
-        SettingsHint(tr("Для коротких системных событий. Время сообщений настраивается отдельно в «Уведомлениях».", "For short system events. Message duration is set separately in Notifications."))
-        SectionHeader(tr("Батарея", "Battery"))
+    }) {
+        SectionHeader(strings.getString(R.string.events_display))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Bolt, tr("Зарядка", "Charging"),
-                tr("Начало и окончание зарядки", "When charging starts or stops"),
-                s.evCharging, color = Tile.Green, newFeature = NewFeature.CHARGING_EVENT) { set { copy(evCharging = it) } }
-            GroupToggle(Pos.Last, Icons.Rounded.BatteryAlert, tr("Низкий заряд", "Low battery"),
-                tr("Когда заряд батареи падает до 5%", "When the battery drops to 5%"),
-                s.evLowBattery, color = Tile.Red) { set { copy(evLowBattery = it) } }
+            GroupSlider(Pos.First, null, strings.getString(R.string.events_duration), s.noticeDurationMs / 1000f,
+                1.5f..10f, seconds(s.noticeDurationMs), reserveLabel = seconds(10_000), accessibilitySteps = 16,
+                onAccessibleChange = { value -> updateTiming { copy(noticeDurationMs = (value * 2).roundToInt() * 500) } },
+            ) { value ->
+                updateTiming { copy(noticeDurationMs = (value * 2).toInt() * 500) }
+            }
+            GroupSlider(Pos.Last, null, strings.getString(R.string.events_delay), s.noticeDelayMs / 1000f,
+                0f..3f, seconds(s.noticeDelayMs), reserveLabel = seconds(3_000), accessibilitySteps = 29,
+                onAccessibleChange = { value -> updateTiming { copy(noticeDelayMs = (value * 10).roundToInt() * 100) } },
+            ) { value ->
+                updateTiming { copy(noticeDelayMs = (value * 10).toInt() * 100) }
+            }
+        }
+        SettingsHint(strings.getString(R.string.events_timing_hint))
+        SectionHeader(strings.getString(R.string.events_battery))
+        Group {
+            GroupToggle(Pos.First, Icons.Outlined.Bolt, strings.getString(R.string.events_charging),
+                strings.getString(R.string.events_charging_hint),
+                s.evCharging, color = Tile.Battery, newFeature = NewFeature.CHARGING_EVENT) { set { copy(evCharging = it) } }
+            GroupToggle(Pos.Last, Icons.Outlined.BatteryAlert, strings.getString(R.string.events_low_battery),
+                strings.getString(R.string.events_low_battery_hint, LOW_BATTERY_THRESHOLD),
+                s.evLowBattery, color = Tile.Battery) { set { copy(evLowBattery = it) } }
         }
 
-        SectionHeader(tr("Подключения", "Connections"))
+        SectionHeader(strings.getString(R.string.events_connections))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Wifi, "Wi-Fi", tr("Подключение и отключение", "Connection and disconnection"),
-                s.evWifi, color = Tile.Blue, newFeature = NewFeature.WIFI_EVENT) { set { copy(evWifi = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.BluetoothConnected, tr("Наушники Bluetooth", "Bluetooth headphones"),
-                tr("Подключение и отключение. На карточке виден заряд, если его передают наушники",
-                    "Connection and disconnection. Shows battery level when reported by the headphones"),
-                s.evHeadset, color = Tile.Indigo, newFeature = NewFeature.HEADSET_EVENT) { set { copy(evHeadset = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Usb, tr("USB-устройства", "USB devices"), tr("Подключение и отключение", "Connection and disconnection"),
-                s.evUsb, color = Tile.Teal, newFeature = NewFeature.USB_EVENT) { set { copy(evUsb = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.VpnKey, "VPN", tr("Плашка при подключении и отключении", "Banner when connecting or disconnecting"),
-                s.evVpn, color = Tile.Blue) { on -> set { copy(evVpn = on) } }
-            GroupToggle(Pos.Last, Icons.Rounded.WifiTethering, tr("Точка доступа", "Hotspot"), tr("Карточка видна, пока точка доступа включена", "Card stays visible while the hotspot is on"),
-                s.evHotspot, color = Tile.Teal) { on -> set { copy(evHotspot = on) } }
+            GroupToggle(Pos.First, Icons.Outlined.Wifi, strings.getString(R.string.events_wifi), strings.getString(R.string.events_connection_hint),
+                s.evWifi, color = Tile.Connection, newFeature = NewFeature.WIFI_EVENT,
+                newFeatureLabel = strings.getString(R.string.events_new)) { set { copy(evWifi = it) } }
+            GroupToggle(Pos.Middle, Icons.Outlined.Headphones, strings.getString(R.string.events_headphones),
+                strings.getString(R.string.events_headphones_hint),
+                s.evHeadset, color = Tile.Connection, newFeature = NewFeature.HEADSET_EVENT,
+                newFeatureLabel = strings.getString(R.string.events_new)) { set { copy(evHeadset = it) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.Usb, strings.getString(R.string.events_usb), strings.getString(R.string.events_connection_hint),
+                s.evUsb, color = Tile.Connection, newFeature = NewFeature.USB_EVENT) { set { copy(evUsb = it) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.VpnKey, strings.getString(R.string.events_vpn), strings.getString(R.string.events_vpn_hint),
+                s.evVpn, color = Tile.Connection) { on -> set { copy(evVpn = on) } }
+            GroupToggle(Pos.Last, Icons.Rounded.WifiTethering, strings.getString(R.string.events_hotspot), strings.getString(R.string.events_hotspot_hint),
+                s.evHotspot, color = Tile.Connection) { on -> set { copy(evHotspot = on) } }
         }
-        HeadsetBatteryExamples { example = it }
-        EventReading(ConnectionEvent.VPN, readings.vpn, readings.observing) { example = it }
-        EventReading(ConnectionEvent.HOTSPOT, readings.hotspot, readings.observing) { example = it }
+        HeadsetBatteryExamples(selectExample)
+        if (!readings.observing) SettingsHint(strings.getString(R.string.events_inactive))
+        EventReading(ConnectionEvent.VPN, readings.vpn, readings.observing, selectExample)
+        EventReading(ConnectionEvent.HOTSPOT, readings.hotspot, readings.observing, selectExample)
         if (s.evHotspot && hotspot.enabled == true) SettingsHint(hotspot.clients?.let {
-            com.akira.island.core.trf("Подключено устройств: {0}", "Connected devices: {0}", it)
-        } ?: tr("Число подключённых устройств недоступно", "Connected device count is unavailable"))
-        if (readings.observing && readings.hotspot == null) SettingsHint(tr("Эта прошивка пока не передала состояние точки доступа. Если оно недоступно Android-приложениям, реальные плашки для неё не появятся.",
-            "This phone has not reported its hotspot state. If the firmware does not expose it to apps, real hotspot banners are unavailable."))
+            strings.getString(R.string.events_clients, it)
+        } ?: strings.getString(R.string.events_clients_unknown))
+        if (readings.observing && readings.hotspot == null) SettingsHint(strings.getString(R.string.events_hotspot_unavailable))
 
-        SectionHeader(tr("Режимы", "Modes"))
+        SectionHeader(strings.getString(R.string.events_modes))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, tr("Режим полёта", "Airplane mode"),
-                tr("Включение и выключение", "When turned on or off"),
+            GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, strings.getString(R.string.events_airplane),
+                strings.getString(R.string.events_on_off_hint),
                 s.evAirplane, color = Tile.Orange, newFeature = NewFeature.AIRPLANE_EVENT) { set { copy(evAirplane = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.DoNotDisturbOn, tr("Не беспокоить", "Do Not Disturb"),
-                tr("Луна и состояние при переключении", "A moon and the state when it changes"),
+            GroupToggle(Pos.Middle, Icons.Rounded.DoNotDisturbOn, strings.getString(R.string.events_dnd),
+                strings.getString(R.string.events_dnd_hint),
                 s.evDnd, color = Tile.Indigo) { set { copy(evDnd = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Vibration, tr("Режим громкости", "Ring mode"),
-                tr("Звонок, вибрация или без звука", "Ring, vibrate or silent"),
+            GroupToggle(Pos.Middle, Icons.Rounded.Vibration, strings.getString(R.string.events_ringer),
+                strings.getString(R.string.events_ringer_hint),
                 s.evRinger, color = Tile.Pink) { set { copy(evRinger = it) } }
-            GroupToggle(Pos.Last, Icons.Rounded.BrightnessAuto, tr("Режим яркости", "Brightness mode"),
-                tr("Когда включают или выключают адаптивную яркость", "When adaptive brightness is turned on or off"),
+            GroupToggle(Pos.Last, Icons.Rounded.BrightnessAuto, strings.getString(R.string.events_brightness),
+                strings.getString(R.string.events_brightness_hint),
                 s.evBrightness, color = Tile.Yellow) { set { copy(evBrightness = it) } }
         }
 
-        SectionHeader(tr("Для разработчиков", "Developer options"))
-        GroupToggle(Pos.Single, Icons.Rounded.DeveloperMode, tr("Отладка USB и Wi-Fi", "USB and wireless debugging"),
-            tr("Сообщать об изменении режима отладки, а не о подключении кабеля", "Report debugging mode changes, not cable connections"),
+        SectionHeader(strings.getString(R.string.events_developer))
+        GroupToggle(Pos.Single, Icons.Rounded.DeveloperMode, strings.getString(R.string.events_adb),
+            strings.getString(R.string.events_adb_hint),
             s.evDebugging, color = Tile.Gray) { on -> set { copy(evDebugging = on) } }
-        EventReading(ConnectionEvent.USB_DEBUG, readings.usbDebug, readings.observing) { example = it }
-        EventReading(ConnectionEvent.WIRELESS_DEBUG, readings.wirelessDebug, readings.observing) { example = it }
+        EventReading(ConnectionEvent.USB_DEBUG, readings.usbDebug, readings.observing, selectExample)
+        EventReading(ConnectionEvent.WIRELESS_DEBUG, readings.wirelessDebug, readings.observing, selectExample)
 
-        SectionHeader(tr("Оплата", "Payments"))
+        SectionHeader(strings.getString(R.string.events_payments))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Nfc, tr("Приложите к терминалу", "Hold near reader"),
-                tr("Когда на экране оплата телефоном — Mir Pay, T-Pay, SberPay, Яндекс Пэй и другие. Держится, пока не заплатите или не выйдете из приложения",
-                    "When a phone payment is on screen — Mir Pay, T-Pay, SberPay, Yandex Pay and others. Stays until you pay or leave the app"),
+            GroupToggle(Pos.First, Icons.Rounded.Nfc, strings.getString(R.string.events_pay_ready),
+                strings.getString(R.string.events_pay_ready_hint),
                 s.evPayReady, color = Tile.Blue) { set { copy(evPayReady = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.AccountBalance, tr("Подсказка при открытии банка", "Hint when opening a bank"),
-                tr("«К терминалу» сразу, как открыли банк или кошелёк, а не только на экране оплаты",
-                    "Hold near reader as soon as you open a bank or wallet app, not only on the payment screen"),
+            GroupToggle(Pos.Middle, Icons.Rounded.AccountBalance, strings.getString(R.string.events_pay_open),
+                strings.getString(R.string.events_pay_open_hint),
                 s.payHintOnOpen, color = Tile.Gray) { set { copy(payHintOnOpen = it) } }
-            GroupToggle(Pos.Last, Icons.Rounded.CheckCircle, tr("Оплачено", "Paid"),
-                tr("Галочка и сумма — с экрана кошелька, из уведомления или СМС банка",
-                    "A check mark and the amount — from the wallet screen, a notification or a bank SMS"),
+            GroupToggle(Pos.Last, Icons.Rounded.CheckCircle, strings.getString(R.string.events_paid),
+                strings.getString(R.string.events_paid_hint),
                 s.evPaySuccess, color = Tile.Green) { set { copy(evPaySuccess = it) } }
         }
 
         com.akira.island.face.FaceSettings(s.faceUnlockOnly) { set { copy(faceUnlockOnly = it) } }
 
-        SectionHeader(tr("Другое", "Other"))
+        SectionHeader(strings.getString(R.string.events_other))
         Group {
-            GroupToggle(Pos.First, Icons.Rounded.Alarm, tr("Будильник поставлен", "Alarm set"),
-                tr("Время подъёма и сколько осталось спать", "Wake-up time and how long you can sleep"),
+            GroupToggle(Pos.First, Icons.Rounded.Alarm, strings.getString(R.string.events_alarm_set),
+                strings.getString(R.string.events_alarm_set_hint),
                 s.evAlarmSet, color = Tile.Orange) { set { copy(evAlarmSet = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Lock, tr("Замок на экране блокировки", "Lock on the lock screen"),
-                tr("Пока телефон заблокирован, в капсуле замок", "While the phone is locked, the capsule shows a lock"),
+            GroupToggle(Pos.Middle, Icons.Rounded.Lock, strings.getString(R.string.events_lock),
+                strings.getString(R.string.events_lock_hint),
                 s.evLock, color = Tile.Indigo) { set { copy(evLock = it) } }
-            GroupToggle(Pos.Last, Icons.Rounded.LockOpen, tr("Разблокировка устройства", "Device unlock"),
-                tr("Замок открывается, когда вы разблокируете телефон", "A lock opens when you unlock the phone"),
+            GroupToggle(Pos.Last, Icons.Rounded.LockOpen, strings.getString(R.string.events_unlock),
+                strings.getString(R.string.events_unlock_hint),
                 s.evUnlock, color = Tile.Purple) { set { copy(evUnlock = it) } }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EventReading(kind: ConnectionEvent, value: Boolean?, observing: Boolean, onExample: (Notice) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Text(kind.title + " · " + when {
-            !observing -> tr("остров выключен", "island is off")
-            value == true -> tr("сейчас включено", "currently on")
-            value == false -> tr("сейчас выключено", "currently off")
-            else -> tr("нет данных от телефона", "no reading from phone")
-        }, color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-        TextButton(onClick = { onExample(kind.notice(value != true)) }) { Text(tr("Пример", "Example")) }
+    val strings = settingsStrings()
+    val state = when {
+        !observing -> R.string.events_reading_inactive
+        value == true -> R.string.events_reading_on
+        value == false -> R.string.events_reading_off
+        else -> R.string.events_reading_unknown
+    }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(kind.title + " · " + strings.getString(state), color = Ui.Sub,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
+        TextButton(onClick = { onExample(kind.notice(value != true)) },
+            modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp)) {
+            Text(strings.getString(R.string.events_example))
+        }
     }
 }
+
+private data class EventExample(
+    val activity: Act? = null,
+    val scene: PreviewScene = PreviewScene.MUSIC,
+    val keyguard: Boolean = false,
+) {
+    constructor(notice: Notice) : this(activity = Act.NoticeA(notice))
+}
+
+private enum class PreviewPhase { WAITING, VISIBLE, FINISHED }
 
 @Composable
-private fun EventExamplePreview(example: Notice?) {
-    val s by SettingsRepo.state.collectAsState()
-    var replay by remember { mutableIntStateOf(0) }
-    var shown by remember { mutableStateOf(false) }
-    var waiting by remember { mutableStateOf(false) }
-    LaunchedEffect(example?.id, s.noticeDurationMs, s.noticeDelayMs, replay) {
-        shown = false
-        val delayMs = s.noticeDelayMs
-        waiting = delayMs > 0
-        kotlinx.coroutines.delay(delayMs.toLong())
-        waiting = false; shown = true
-        kotlinx.coroutines.delay(s.noticeDurationMs.toLong())
-        shown = false
+private fun EventExamplePreview(example: EventExample, s: IslandSettings, playback: Int, onReplay: () -> Unit) {
+    val strings = settingsStrings()
+    val waitMs = if (s.reduceEffects) 0L else s.noticeDelayMs.toLong()
+    var phase by remember(playback, waitMs) {
+        mutableStateOf(if (playback > 0 && waitMs > 0) PreviewPhase.WAITING else PreviewPhase.VISIBLE)
     }
-    Column {
-        androidx.compose.runtime.key(example?.id, replay) {
-            SettingsPreview(scene = if (example == null) com.akira.island.island.PreviewScene.CHARGING else com.akira.island.island.PreviewScene.MUSIC,
-                event = example, eventShown = shown)
-        }
-        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(if (waiting) tr("Ожидание перед показом…", "Waiting before showing…") else tr("Это пример, состояние телефона не меняется", "Preview only; phone state is unchanged"),
-                color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-            TextButton(onClick = { replay++ }) { Text(tr("Повторить", "Replay")) }
-        }
+    LaunchedEffect(playback, waitMs, s.noticeDurationMs) {
+        if (playback == 0) return@LaunchedEffect
+        if (waitMs > 0) delay(waitMs)
+        phase = PreviewPhase.VISIBLE
+        val extra = (example.activity as? Act.NoticeA)?.n?.extraMs ?: 0L
+        delay(s.noticeDurationMs + extra)
+        phase = PreviewPhase.FINISHED
     }
+    SettingsPreview(
+        scene = example.scene,
+        event = example.activity,
+        eventShown = phase == PreviewPhase.VISIBLE,
+        previewKeyguard = example.keyguard,
+        replayKey = playback,
+        previewTitle = strings.getString(R.string.events_preview),
+        hiddenLabel = strings.getString(if (phase == PreviewPhase.WAITING) R.string.events_preview_waiting
+            else R.string.events_preview_finished),
+        headerAction = {
+            TextButton(onClick = onReplay, modifier = Modifier.heightIn(min = 48.dp)) {
+                Icon(Icons.Rounded.Replay, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(strings.getString(R.string.events_replay))
+            }
+        },
+        footer = {
+            Text(strings.getString(R.string.events_preview_hint), color = Ui.Sub,
+                style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+        },
+    )
 }
 
-private fun eventExample(old: IslandSettings, s: IslandSettings): Notice? {
-    if (old.evVpn != s.evVpn) return ConnectionEvent.VPN.notice(s.evVpn)
-    if (old.evHotspot != s.evHotspot) return ConnectionEvent.HOTSPOT.notice(s.evHotspot)
-    if (old.evDebugging != s.evDebugging) return ConnectionEvent.USB_DEBUG.notice(s.evDebugging)
-    val change = listOf(
-        Triple(old.evCharging != s.evCharging, tr("Зарядка остановлена", "Charging stopped"), Icons.Rounded.PowerOff),
-        Triple(old.evLowBattery != s.evLowBattery, tr("Низкий заряд", "Low battery"), Icons.Rounded.BatteryAlert),
-        Triple(old.evWifi != s.evWifi, "Wi-Fi", if (s.evWifi) Icons.Rounded.Wifi else Icons.Rounded.WifiOff),
-        Triple(old.evHeadset != s.evHeadset, tr("Наушники", "Headphones"), if (s.evHeadset) Icons.Rounded.BluetoothConnected else Icons.Rounded.BluetoothDisabled),
-        Triple(old.evUsb != s.evUsb, "USB", if (s.evUsb) Icons.Rounded.Usb else Icons.Rounded.UsbOff),
-        Triple(old.evAirplane != s.evAirplane, tr("Режим полёта", "Airplane mode"), if (s.evAirplane) Icons.Rounded.AirplanemodeActive else Icons.Rounded.AirplanemodeInactive),
-        Triple(old.evDnd != s.evDnd, tr("Не беспокоить", "Do Not Disturb"), Icons.Rounded.DoNotDisturbOn),
-        Triple(old.evRinger != s.evRinger, tr("Режим громкости", "Ring mode"), Icons.Rounded.Vibration),
-        Triple(old.evBrightness != s.evBrightness, tr("Яркость", "Brightness"), Icons.Rounded.BrightnessAuto),
-        Triple(old.evPayReady != s.evPayReady || old.payHintOnOpen != s.payHintOnOpen, tr("К терминалу", "Hold near reader"), Icons.Rounded.Nfc),
-        Triple(old.evPaySuccess != s.evPaySuccess, tr("Оплачено", "Paid"), Icons.Rounded.CheckCircle),
-        Triple(old.evAlarmSet != s.evAlarmSet, tr("Будильник", "Alarm"), Icons.Rounded.Alarm),
-        Triple(old.evLock != s.evLock || old.evUnlock != s.evUnlock, tr("Блокировка", "Lock"), Icons.Rounded.Lock),
-    ).firstOrNull { it.first } ?: return null
-    return Notice(change.second, tr("Пример", "Example"), change.third, Tints.Blue)
+private fun eventExample(old: IslandSettings, current: IslandSettings, notices: SystemEventNotices): EventExample? = when {
+    old.evCharging != current.evCharging ->
+        if (current.evCharging) EventExample(scene = PreviewScene.CHARGING) else EventExample(notices.unplugged(75))
+    old.evLowBattery != current.evLowBattery -> EventExample(notices.lowBattery(LOW_BATTERY_THRESHOLD))
+    old.evWifi != current.evWifi -> EventExample(notices.wifi(current.evWifi))
+    old.evHeadset != current.evHeadset -> EventExample(notices.headset(current.evHeadset, level = 75))
+    old.evUsb != current.evUsb -> EventExample(notices.usb(current.evUsb))
+    old.evVpn != current.evVpn -> EventExample(ConnectionEvent.VPN.notice(current.evVpn))
+    old.evHotspot != current.evHotspot ->
+        if (current.evHotspot) EventExample(Act.HotspotA(HotspotStatus(enabled = true, clients = 2)))
+        else EventExample(ConnectionEvent.HOTSPOT.notice(false))
+    old.evAirplane != current.evAirplane -> EventExample(notices.airplane(current.evAirplane))
+    old.evDnd != current.evDnd -> EventExample(notices.doNotDisturb(current.evDnd))
+    old.evRinger != current.evRinger ->
+        notices.ringer(if (current.evRinger) AudioManager.RINGER_MODE_NORMAL else AudioManager.RINGER_MODE_SILENT)
+            ?.let(::EventExample)
+    old.evBrightness != current.evBrightness -> EventExample(notices.brightness(current.evBrightness))
+    old.evDebugging != current.evDebugging -> EventExample(ConnectionEvent.USB_DEBUG.notice(current.evDebugging))
+    old.evPayReady != current.evPayReady || old.payHintOnOpen != current.payHintOnOpen ->
+        EventExample(Act.PayA(PayReady("preview", null)))
+    old.evPaySuccess != current.evPaySuccess -> EventExample(notices.paid("250 ₽"))
+    old.evAlarmSet != current.evAlarmSet ->
+        EventExample(notices.alarm(AlarmInfo(System.currentTimeMillis() + 6 * 3_600_000L, null, null)))
+    old.evLock != current.evLock -> EventExample(activity = Act.Idle, scene = PreviewScene.IDLE, keyguard = true)
+    old.evUnlock != current.evUnlock -> EventExample(notices.unlocked())
+    else -> null
 }

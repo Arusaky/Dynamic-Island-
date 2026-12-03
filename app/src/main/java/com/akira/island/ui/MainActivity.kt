@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -279,6 +280,7 @@ private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (In
     val labelStyle = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
     val measurer = rememberTextMeasurer()
     val tabPadding = 3.dp
+    val panelShape = RoundedCornerShape(22.dp)
     val (singleLineWidths, wordWidths) = remember(titles, labelStyle, density, measurer) {
         val measureStyle = labelStyle.copy(fontWeight = FontWeight.SemiBold)
         val iconWidth = with(density) { 56.dp.roundToPx() }
@@ -296,9 +298,10 @@ private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (In
             .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
             .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .shadow(16.dp, RoundedCornerShape(30.dp))
-            .clip(RoundedCornerShape(30.dp))
+            .shadow(8.dp, panelShape)
+            .clip(panelShape)
             .background(Ui.Nav)
+            .border(1.dp, Ui.CardBorder, panelShape)
             .selectableGroup()
             .padding(6.dp),
     ) {

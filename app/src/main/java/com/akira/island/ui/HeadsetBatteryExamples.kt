@@ -1,28 +1,40 @@
 package com.akira.island.ui
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.akira.island.R
 import com.akira.island.core.Notice
-import com.akira.island.core.Tints
-import com.akira.island.core.tr
-import com.akira.island.service.HeadsetBatteryTracker
+import com.akira.island.service.SystemEventNotices
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HeadsetBatteryExamples(onExample: (Notice) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal=6.dp),verticalAlignment=Alignment.CenterVertically) {
-        Text(tr("Наушники · пример", "Headphones · preview"),Modifier.weight(1f), color = Ui.Sub, style = MaterialTheme.typography.bodySmall)
-        fun show(level:Int?) = onExample(Notice(tr("Наушники", "Headphones"),icon=Icons.Rounded.Headphones,
-            tint=Tints.Green,ring=HeadsetBatteryTracker.ring(level),caption=tr("Подключено", "Connected")))
-        TextButton(onClick={show(75)}) { Text("75%") }
-        TextButton(onClick={show(null)}) { Text(tr("Нет данных", "Unknown")) }
+    val strings = settingsStrings()
+    val context = LocalContext.current
+    val notices = remember(context) { SystemEventNotices(context) }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(strings.getString(R.string.events_headphones_example), color = Ui.Sub,
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
+        TextButton(onClick = { onExample(notices.headset(on = true, level = 75)) },
+            modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp)) {
+            Text(strings.getString(R.string.events_percent, 75))
+        }
+        TextButton(onClick = { onExample(notices.headset(on = true)) },
+            modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp)) {
+            Text(strings.getString(R.string.events_headphones_unknown))
+        }
     }
 }
