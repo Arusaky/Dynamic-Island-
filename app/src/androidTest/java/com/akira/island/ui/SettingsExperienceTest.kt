@@ -132,7 +132,7 @@ class SettingsExperienceTest {
         compose.onAllNodesWithText("Оформление").onLast().performClick()
         compose.onNodeWithContentDescription("Поиск по настройкам").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Песня в капсуле")
-        compose.onNodeWithText("Песня в капсуле").performScrollTo().performClick()
+        compose.onNode(hasText("Песня в капсуле") and hasClickAction() and !hasSetTextAction()).performScrollTo().performClick()
         compose.onNodeWithText("Стиль плеера").assertDoesNotExist()
         compose.onNodeWithText("Песня в капсуле").assertIsDisplayed()
     }
