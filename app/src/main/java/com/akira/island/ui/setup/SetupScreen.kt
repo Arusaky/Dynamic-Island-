@@ -33,11 +33,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Widgets
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -72,6 +75,7 @@ import com.akira.island.data.SettingsRepo
 import com.akira.island.island.PreviewScene
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupItem
+import com.akira.island.ui.LocalCompactSettings
 import com.akira.island.ui.Perms
 import com.akira.island.ui.Pos
 import com.akira.island.ui.Tile
@@ -152,7 +156,7 @@ internal fun SetupFlow(
                 }
                 Text(
                     if (step == SetupStep.READY) "Dynamic Island" else trf("Шаг {0} из 3", "Step {0} of 3", step.ordinal + 1),
-                    color = Ui.Sub, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                    color = Ui.Sub, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -172,56 +176,58 @@ internal fun SetupFlow(
                 },
                 label = "setup screen",
             ) { current ->
-                Column(
-                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    when (current) {
-                        SetupStep.ACCESS -> {
-                            SetupEmblem(Icons.Rounded.Notifications)
-                            SetupTitle(tr("Разрешения", "Permissions"),
-                                tr("Разрешите показывать остров поверх приложений и получать события из уведомлений.",
-                                    "Allow the island to appear over apps and receive events from notifications."))
-                            Group {
-                                PermissionRow(Pos.First, Icons.Rounded.AccessibilityNew,
-                                    tr("Спец. возможности", "Accessibility"),
-                                    tr("Показывает остров поверх приложений", "Shows the island over apps"),
-                                    access.accessibility, openAccessibility)
-                                PermissionRow(Pos.Middle, Icons.Rounded.Notifications,
-                                    tr("Доступ к уведомлениям", "Notification access"),
-                                    tr("Музыка, сообщения и поездки", "Music, messages and rides"),
-                                    access.notifications, openNotifications)
-                                PermissionRow(Pos.Last, Icons.Rounded.BatterySaver,
-                                    tr("Работа в фоне", "Background use"),
-                                    tr("Необязательно · помогает, если система закрывает остров",
-                                        "Optional · helps if Android closes the island"),
-                                    access.battery, openBattery)
+                CompositionLocalProvider(LocalCompactSettings provides true) {
+                    Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 22.dp, bottom = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        when (current) {
+                            SetupStep.ACCESS -> {
+                                SetupEmblem(Icons.Rounded.Notifications)
+                                SetupTitle(tr("Разрешения", "Permissions"),
+                                    tr("Разрешите показывать остров поверх приложений и получать события из уведомлений.",
+                                        "Allow the island to appear over apps and receive events from notifications."))
+                                Group {
+                                    PermissionRow(Pos.First, Icons.Rounded.AccessibilityNew,
+                                        tr("Спец. возможности", "Accessibility"),
+                                        tr("Показывает остров поверх приложений", "Shows the island over apps"),
+                                        access.accessibility, openAccessibility)
+                                    PermissionRow(Pos.Middle, Icons.Rounded.Notifications,
+                                        tr("Доступ к уведомлениям", "Notification access"),
+                                        tr("Музыка, сообщения и поездки", "Music, messages and rides"),
+                                        access.notifications, openNotifications)
+                                    PermissionRow(Pos.Last, Icons.Rounded.BatterySaver,
+                                        tr("Работа в фоне", "Background use"),
+                                        tr("Необязательно · помогает, если система закрывает остров",
+                                            "Optional · helps if Android closes the island"),
+                                        access.battery, openBattery)
+                                }
+                                if (!access.ready && Build.VERSION.SDK_INT >= 33) TextButton(onClick = { showHelp = true }) {
+                                    Text(tr("Не удаётся включить разрешение?", "Can't grant access?"), color = SetupAccent)
+                                }
                             }
-                            if (!access.ready && Build.VERSION.SDK_INT >= 33) TextButton(onClick = { showHelp = true }) {
-                                Text(tr("Не удаётся включить разрешение?", "Can't grant access?"), color = SetupAccent)
+                            SetupStep.STYLE -> {
+                                SetupTitle(tr("Ваш остров", "Your island"),
+                                    tr("Пример меняется вместе с оформлением.", "The preview updates as you customize the island."))
+                                SettingsPreview(card = expanded, scene = scene, onScene = { scene = it },
+                                    onExpand = { expanded = !expanded })
+                                MaterialPicker(settings)
+                                CapsuleSizeControls(settings)
+                                SetupStyleDetails(settings)
                             }
-                        }
-                        SetupStep.STYLE -> {
-                            SetupTitle(tr("Ваш остров", "Your island"),
-                                tr("Пример меняется вместе с оформлением.", "The preview updates as you customize the island."))
-                            SettingsPreview(card = expanded, scene = scene, onScene = { scene = it },
-                                onExpand = { expanded = !expanded })
-                            MaterialPicker(settings)
-                            CapsuleSizeControls(settings)
-                            SetupStyleDetails(settings)
-                        }
-                        SetupStep.ACTIVITIES -> {
-                            SetupEmblem(Icons.Rounded.Widgets)
-                            SetupTitle(tr("Ваши активности", "Your activities"),
-                                tr("Выберите, какие события показывать в острове.", "Choose what appears in your island."))
-                            SetupActivities(settings)
-                        }
-                        SetupStep.READY -> {
-                            Box(Modifier.padding(top = 48.dp)) { SetupEmblem(Icons.Rounded.Check) }
-                            SetupTitle(tr("Остров готов!", "Your island is ready!"),
-                                tr("Включите музыку или дождитесь уведомления, чтобы увидеть остров в деле.",
-                                    "Play music or wait for a notification to see the island in action."))
+                            SetupStep.ACTIVITIES -> {
+                                SetupEmblem(Icons.Rounded.Widgets)
+                                SetupTitle(tr("Ваши активности", "Your activities"),
+                                    tr("Выберите, какие события показывать в острове.", "Choose what appears in your island."))
+                                SetupActivities(settings)
+                            }
+                            SetupStep.READY -> {
+                                Box(Modifier.padding(top = 48.dp)) { SetupEmblem(Icons.Rounded.Check) }
+                                SetupTitle(tr("Остров готов!", "Your island is ready!"),
+                                    tr("Включите музыку или дождитесь уведомления, чтобы увидеть остров в деле.",
+                                        "Play music or wait for a notification to see the island in action."))
+                            }
                         }
                     }
                 }
@@ -241,7 +247,7 @@ internal fun SetupFlow(
                     disabledContainerColor = Color(0xFF303737), disabledContentColor = Color(0xFFB3BCB8)),
             ) {
                 Text(if (step == SetupStep.READY) tr("На главную", "Go to Home") else tr("Далее", "Next"),
-                    fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -251,7 +257,7 @@ internal fun SetupFlow(
 private fun SetupTitle(title: String, text: String) {
     Text(title, color = Ui.Text, fontSize = 30.sp, lineHeight = 34.sp,
         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-    Text(text, color = Ui.Sub, fontSize = 15.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+    Text(text, color = Ui.Sub, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -276,10 +282,10 @@ private fun PermissionRow(
 ) {
     val status = if (granted) tr("Разрешено", "Granted") else tr("Открыть настройки", "Open settings")
     GroupItem(position, icon, title, subtitle, color = Tile.Teal, onClick = open) {
-        Box(Modifier.size(28.dp).background(if (granted) SetupAccent.copy(alpha = 0.16f) else Ui.IconBg,
+        Box(Modifier.size(32.dp).background(if (granted) SetupAccent.copy(alpha = 0.16f) else Ui.IconBg,
             CircleShape).semantics { contentDescription = status }, contentAlignment = Alignment.Center) {
-            if (granted) Icon(Icons.Rounded.Check, null, tint = SetupAccent, modifier = Modifier.size(17.dp))
-            else Text("›", color = Ui.Sub, fontSize = 18.sp)
+            if (granted) Icon(Icons.Rounded.Check, null, tint = SetupAccent, modifier = Modifier.size(22.dp))
+            else Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = Ui.Sub, modifier = Modifier.size(24.dp))
         }
     }
 }

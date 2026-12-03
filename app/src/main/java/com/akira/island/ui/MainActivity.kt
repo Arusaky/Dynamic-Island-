@@ -21,9 +21,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -41,9 +41,10 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,12 +57,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.akira.island.R
 import com.akira.island.core.LangScope
 import com.akira.island.core.tr
@@ -162,6 +166,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     var stack by remember { mutableStateOf(listOf<Screen>()) }
     var forward by remember { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var bottomBarHeight by remember { mutableStateOf(0.dp) }
     val open: (Screen) -> Unit = {
         forward = true
         stack = stack + it
@@ -200,40 +205,42 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                 },
                 label = "nav",
             ) { k ->
-                when (k) {
-                    Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
-                    "tab0" -> HomeScreen(open)
-                    "tab1" -> FeaturesScreen(open)
-                    "tab2" -> CapsuleScreen(open)
-                    "tab3" -> AppInfoScreen(open)
-                    Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
-                    Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
-                    Screen.EVENTS.name -> EventsScreen(back)
-                    Screen.GESTURES.name -> GesturesScreen(back)
-                    Screen.LYRICS.name -> LyricsScreen(back)
-                    Screen.SIZE.name -> SizeScreen(back)
-                    Screen.COLORS.name -> ColorsScreen(back)
-                    Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
-                    Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
-                    Screen.INSTRUCTION.name -> InstructionScreen(back)
-                    Screen.ABOUT.name -> IdeaScreen(back)
-                    Screen.SUPPORT.name -> SupportScreen(back)
-                    Screen.DIAG.name -> DiagScreen(back)
-                    Screen.PAYDIAG.name -> PayDiagScreen(back)
-                    Screen.KEEPALIVE.name -> KeepAliveScreen(back)
-                    Screen.LAUNCHER.name -> LauncherScreen(back)
-                    Screen.BANKS.name -> BanksScreen(back)
-                    Screen.LOOK.name -> LookScreen(back)
-                    Screen.ANIM.name -> AnimScreen(back)
-                    Screen.EFFECTS.name -> EffectsScreen(back)
-                    Screen.BANNERS.name -> BannersScreen(back)
-                    Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
-                    Screen.TESTS.name -> TestsScreen(back)
-                    Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
-                    Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
-                    Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
-                    Screen.FONT.name -> FontScreen(back)
-                    Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                CompositionLocalProvider(LocalBottomBarHeight provides bottomBarHeight) {
+                    when (k) {
+                        Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
+                        "tab0" -> HomeScreen(open)
+                        "tab1" -> FeaturesScreen(open)
+                        "tab2" -> CapsuleScreen(open)
+                        "tab3" -> AppInfoScreen(open)
+                        Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
+                        Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
+                        Screen.EVENTS.name -> EventsScreen(back)
+                        Screen.GESTURES.name -> GesturesScreen(back)
+                        Screen.LYRICS.name -> LyricsScreen(back)
+                        Screen.SIZE.name -> SizeScreen(back)
+                        Screen.COLORS.name -> ColorsScreen(back)
+                        Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
+                        Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
+                        Screen.INSTRUCTION.name -> InstructionScreen(back)
+                        Screen.ABOUT.name -> IdeaScreen(back)
+                        Screen.SUPPORT.name -> SupportScreen(back)
+                        Screen.DIAG.name -> DiagScreen(back)
+                        Screen.PAYDIAG.name -> PayDiagScreen(back)
+                        Screen.KEEPALIVE.name -> KeepAliveScreen(back)
+                        Screen.LAUNCHER.name -> LauncherScreen(back)
+                        Screen.BANKS.name -> BanksScreen(back)
+                        Screen.LOOK.name -> LookScreen(back)
+                        Screen.ANIM.name -> AnimScreen(back)
+                        Screen.EFFECTS.name -> EffectsScreen(back)
+                        Screen.BANNERS.name -> BannersScreen(back)
+                        Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
+                        Screen.TESTS.name -> TestsScreen(back)
+                        Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
+                        Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
+                        Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
+                        Screen.FONT.name -> FontScreen(back)
+                        Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                    }
                 }
             }
 
@@ -243,7 +250,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                 exit = slideOutVertically { it } + fadeOut(),
                 modifier = Modifier.align(Alignment.BottomCenter),
             ) {
-                BottomBar(tab) { tab = it }
+                BottomBar(tab, onHeightChange = { bottomBarHeight = it }) { tab = it }
             }
         }
     }
@@ -253,24 +260,27 @@ private fun AppRoot(launcherSettingsRequest: Int) {
 private fun tabTitles() = listOf(tr("Главная", "Home"), tr("Функции", "Features"), tr("Оформление", "Appearance"), tr("О приложении", "About"))
 
 @Composable
-private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
+private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (Int) -> Unit) {
     val icons = listOf(
         ImageVector.vectorResource(R.drawable.ic_tab_island),
         Icons.Rounded.Widgets,
         Icons.Rounded.Palette,
         Icons.Rounded.Info,
     )
+    val density = LocalDensity.current
     Row(
         Modifier
             .navigationBarsPadding()
+            .onSizeChanged { onHeightChange(with(density) { it.height.toDp() }) }
             .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
             .widthIn(max = 480.dp)
             .fillMaxWidth()
             .shadow(16.dp, RoundedCornerShape(30.dp))
             .clip(RoundedCornerShape(30.dp))
             .background(Ui.Nav)
+            .selectableGroup()
             .padding(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
     ) {
         tabTitles().forEachIndexed { i, title ->
             val on = i == selected
@@ -279,12 +289,12 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(24.dp))
-                    .clickable { onSelect(i) }
-                    .padding(vertical = 6.dp),
+                    .selectable(on, role = Role.Tab, onClick = { onSelect(i) })
+                    .padding(horizontal = 2.dp, vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(Modifier.size(width = 56.dp, height = 32.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
-                    Icon(icons[i], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(24.dp))
+                Box(Modifier.size(width = 56.dp, height = 34.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
+                    Icon(icons[i], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(26.dp))
                     val features = when (i) {
                         1 -> NewFeature.functions
                         2 -> NewFeature.appearance
@@ -297,27 +307,10 @@ private fun BottomBar(selected: Int, onSelect: (Int) -> Unit) {
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                TabLabel(title, if (on) Ui.Text else Ui.Sub, on)
+                Text(title, color = if (on) Ui.Text else Ui.Sub, style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center)
             }
         }
-    }
-}
-
-/** Подпись вкладки: если не влезает (крупный шрифт Android), чуть уменьшается, а не обрезается. */
-@Composable
-private fun TabLabel(text: String, color: androidx.compose.ui.graphics.Color, bold: Boolean) {
-    val measurer = rememberTextMeasurer()
-    val base = LocalTextStyle.current
-    val weight = if (bold) FontWeight.SemiBold else FontWeight.Medium
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 2.dp), contentAlignment = Alignment.Center) {
-        val room = constraints.maxWidth
-        val size = remember(text, room, weight) {
-            var sz = 12f
-            while (sz > 8f && measurer.measure(text, base.copy(fontSize = sz.sp, fontWeight = weight), maxLines = 1).size.width > room) {
-                sz -= 0.5f
-            }
-            sz.sp
-        }
-        Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false, style = base)
     }
 }

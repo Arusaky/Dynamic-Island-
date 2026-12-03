@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -156,17 +157,12 @@ fun InstructionScreen(onBack: () -> Unit) {
 
 @Composable
 private fun Step(n: Int, title: String, text: String) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Ui.Card).padding(18.dp),
-    ) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(Ui.Primary), contentAlignment = Alignment.Center) {
-            Text("$n", color = Ui.OnPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column {
-            Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.size(4.dp))
-            Text(text, color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 9.dp)) {
+        Text("$n", color = Ui.Primary, style = MaterialTheme.typography.titleMedium, modifier = Modifier.width(32.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(4.dp))
+            Text(text, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -272,7 +268,7 @@ private fun AppHeader(version: String, update: UpdateState) {
         }
         if (label != null) {
             Text(
-                label, color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                label, color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 12.dp).clip(CircleShape).background(color.copy(alpha = 0.14f))
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             )
@@ -325,8 +321,8 @@ fun IdeaScreen(onBack: () -> Unit) {
 @Composable
 internal fun InfoText(text: String) {
     Text(
-        text, color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp,
-        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ui.Card).padding(20.dp),
+        text, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }
 
@@ -398,7 +394,7 @@ private fun DumpScreen(title: String, intro: String, empty: String, items: List<
     Page(title, onBack) {
         InfoText(intro)
         if (items.isEmpty()) {
-            Text(empty, color = Ui.Sub, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 8.dp))
+            Text(empty, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp))
         } else {
             Row {
                 PillAction(tr("Скопировать всё", "Copy all")) {
@@ -410,8 +406,8 @@ private fun DumpScreen(title: String, intro: String, empty: String, items: List<
             }
             items.forEach { dump ->
                 Text(
-                    dump, color = Ui.Text, fontSize = 12.sp, lineHeight = 17.sp, fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Ui.Card).padding(16.dp),
+                    dump, color = Ui.Text, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Ui.Card).padding(12.dp),
                 )
             }
         }

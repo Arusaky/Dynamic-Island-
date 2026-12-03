@@ -1,6 +1,7 @@
 package com.akira.island.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.*
@@ -173,7 +174,7 @@ private fun EventReading(kind: ConnectionEvent, value: Boolean?, observing: Bool
             value == true -> tr("сейчас включено", "currently on")
             value == false -> tr("сейчас выключено", "currently off")
             else -> tr("нет данных от телефона", "no reading from phone")
-        }, color = Ui.Sub, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        }, color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
         TextButton(onClick = { onExample(kind.notice(value != true)) }) { Text(tr("Пример", "Example")) }
     }
 }
@@ -200,7 +201,7 @@ private fun EventExamplePreview(example: Notice?) {
         }
         Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             Text(if (waiting) tr("Ожидание перед показом…", "Waiting before showing…") else tr("Это пример, состояние телефона не меняется", "Preview only; phone state is unchanged"),
-                color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
             TextButton(onClick = { replay++ }) { Text(tr("Повторить", "Replay")) }
         }
     }

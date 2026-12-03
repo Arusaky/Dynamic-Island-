@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,7 +38,7 @@ internal fun BlurStrengthPreview(strength: Int, enabled: Boolean) {
             for(i in 0..5) drawCircle(if(i%2==0) Color(0xFFF2C681) else Color(0xFFBDEBE5),
                 size.height*.26f, Offset(size.width*(i+.5f)/6f, size.height*(if(i%2==0) .25f else .8f)))
         }
-        Text(tr("Чёткий текст", "Sharp text"), color=Color.White, fontSize = 13.sp,
+        Text(tr("Чёткий текст", "Sharp text"), color=Color.White, style = MaterialTheme.typography.bodySmall,
             modifier=Modifier.background(Color.Black.copy(alpha=.4f),RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }

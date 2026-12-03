@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,9 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
@@ -145,9 +144,9 @@ fun SizeScreen(onBack: () -> Unit) {
                 .padding(horizontal = 24.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Rounded.Check, null, tint = Ui.OnPrimary, modifier = Modifier.size(22.dp))
+            Icon(Icons.Rounded.Check, null, tint = Ui.OnPrimary, modifier = Modifier.size(24.dp))
             Spacer(Modifier.width(8.dp))
-            Text(tr("Сохранить", "Save"), color = Ui.OnPrimary, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Text(tr("Сохранить", "Save"), color = Ui.OnPrimary, style = MaterialTheme.typography.titleMedium)
         }
     }
 }

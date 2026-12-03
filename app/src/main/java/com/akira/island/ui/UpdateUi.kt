@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -110,19 +111,19 @@ fun UpdateSection() {
                     trackColor = Ui.IconBg,
                 )
                 Text(trf("Скачиваю… {0}%", "Downloading… {0}%", (d.progress * 100).toInt()),
-                    color = Ui.Sub, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+                    color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
             ready != null -> {
                 Text(
                     tr("Если установка не открылась, разрешите острову устанавливать приложения и нажмите «Установить» ещё раз.",
                         "If the installer didn't open, allow the island to install apps and tap Install again."),
-                    color = Ui.Sub, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 10.dp),
+                    color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp),
                 )
                 FilledPill(tr("Установить", "Install")) { UpdateChecker.install(context, ready, release) }
             }
             else -> {
                 if (d is DownloadState.Failed) {
-                    Text(d.message, color = Color(0xFFFF8A80), fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                    Text(d.message, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Загрузка не обрывается, если уйти с экрана: она идёт в общей области приложения, как из острова
@@ -225,9 +226,9 @@ fun ReleaseNotes(markdown: String, modifier: Modifier = Modifier) {
                 line.startsWith("- ") || line.startsWith("* ") -> Row {
                     Text("•", color = Ui.Sub, fontSize = 14.sp)
                     Spacer(Modifier.width(8.dp))
-                    Text(inline(line.drop(2)), color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp)
+                    Text(inline(line.drop(2)), color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
                 }
-                else -> Text(inline(line), color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp)
+                else -> Text(inline(line), color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.rounded.BatteryAlert
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Usb
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -64,7 +65,7 @@ fun BannersScreen(onBack: () -> Unit) {
                         "block them. Tap an app and turn off “Pop on screen” (on some phones — “Show on top” or “Banners”). The " +
                         "notification stays in the shade, and only the island shows the event on screen.",
                 ),
-                color = Ui.Sub, fontSize = 15.sp, lineHeight = 20.sp,
+                color = Ui.Sub, style = MaterialTheme.typography.bodyMedium,
             )
         }
 
@@ -95,7 +96,7 @@ fun BannersScreen(onBack: () -> Unit) {
                 "Если выключить всплывающие у мессенджера, а остров потом выключить или скрыть, сообщения будут только в шторке.",
                 "If you turn off a messenger's pop-ups and then turn the island off or hide it, messages will only be in the shade.",
             ),
-            color = Ui.Sub, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
         )
 
         SectionHeader(tr("Звонки", "Calls"))
@@ -119,7 +120,7 @@ fun BannersScreen(onBack: () -> Unit) {
                     "without opening Clock. If the notifications are fully off, the island reads the timer from the Clock " +
                     "screen and presses the buttons itself, opening the app for a moment.",
             ),
-            color = Ui.Sub, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
         )
 
         SectionHeader(tr("Батарея и зарядка", "Battery and charging"))
@@ -139,7 +140,7 @@ fun BannersScreen(onBack: () -> Unit) {
                 "The charging animation drawn by the firmware itself (Xiaomi, Samsung and others) is turned off in the " +
                     "phone's lock screen or battery settings, if the manufacturer allows it.",
             ),
-            color = Ui.Sub, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
         )
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.RadioButton
@@ -29,7 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.service.IslandBackdropBlur
@@ -222,7 +222,7 @@ fun <T> ChoiceStrip(values: List<T>, selected: T, title: (T) -> String, onSelect
                 RadioButton(checked, onClick = null, modifier = Modifier.size(24.dp),
                     colors = RadioButtonDefaults.colors(selectedColor = Ui.Primary, unselectedColor = Ui.Sub))
                 Spacer(Modifier.width(12.dp))
-                Text(title(value), color = Ui.Text, fontSize = 15.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
+                Text(title(value), color = Ui.Text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             }
             if (index != values.lastIndex) HorizontalDivider(Modifier.padding(start = 52.dp, end = 16.dp), color = Ui.Divider)
         }
@@ -230,7 +230,9 @@ fun <T> ChoiceStrip(values: List<T>, selected: T, title: (T) -> String, onSelect
 }
 
 @Composable
-fun SettingsHint(text: String) { Text(text, color = Ui.Sub, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 6.dp)) }
+fun SettingsHint(text: String) {
+    Text(text, color = Ui.Sub, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 6.dp))
+}
 
 private fun half(value: Float) = kotlin.math.round(value * 2) / 2f
 private fun IslandSettings.edge(card: Boolean, index: Int, value: Float): IslandSettings = if (card) when (index) {
@@ -267,7 +269,7 @@ fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, 
                     .border(if (chosen) 2.dp else 1.dp, if (chosen) Ui.Primary else Ui.Divider, CircleShape),
                     contentAlignment = Alignment.Center) {
                     if (chosen) Icon(Icons.Rounded.Check, null, tint = if (color.luminance() > 0.5f) Color.Black else Color.White,
-                        modifier = Modifier.size(17.dp))
+                        modifier = Modifier.size(19.dp))
                 }
             }
         }
@@ -276,7 +278,7 @@ fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, 
             Box(Modifier.size(if (compact) 32.dp else 38.dp).border(1.dp, Ui.Outline, CircleShape),
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Colorize, tr("Выбрать свой цвет", "Choose a custom color"),
-                    tint = Ui.Primary, modifier = Modifier.size(17.dp))
+                    tint = Ui.Primary, modifier = Modifier.size(19.dp))
             }
         }
     }

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -81,6 +83,7 @@ import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 
 internal val LocalCompactSettings = staticCompositionLocalOf { false }
+internal val LocalBottomBarHeight = compositionLocalOf { 0.dp }
 
 @Composable
 fun IslandSwitch(checked: Boolean, onChange: ((Boolean) -> Unit)?, enabled: Boolean = true) {
@@ -116,7 +119,7 @@ fun Page(
     subtitle: String? = null,
     action: (@Composable () -> Unit)? = null,
     preview: (@Composable () -> Unit)? = null,
-    bottomSpace: Dp = if (onBack == null) 130.dp else 16.dp,
+    bottomSpace: Dp = if (onBack == null) maxOf(130.dp, LocalBottomBarHeight.current + 16.dp) else 16.dp,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val compact = onBack != null
@@ -142,8 +145,8 @@ fun Page(
                     Text(
                         title,
                         color = Ui.Text,
-                        fontSize = if (compact) 23.sp else 28.sp,
-                        lineHeight = if (compact) 28.sp else 30.sp,
+                        fontSize = if (compact) 25.sp else 28.sp,
+                        lineHeight = if (compact) 31.sp else 34.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f),
                     )
@@ -155,9 +158,8 @@ fun Page(
                 if (subtitle != null) {
                     Text(
                         subtitle,
-                        color = if (compact) Ui.Sub else Ui.Sub.copy(alpha = 0.6f),
-                        fontSize = if (compact) 13.sp else 14.sp,
-                        lineHeight = 18.sp,
+                        color = Ui.Sub,
+                        style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp, start = 4.dp, end = 4.dp),
                         textAlign = if (compact) TextAlign.Start else TextAlign.Center,
                     )
@@ -189,7 +191,7 @@ fun PillAction(text: String, onClick: () -> Unit) {
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 14.dp),
     ) {
-        Text(text, color = Ui.Text.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        Text(text, color = Ui.Text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -198,8 +200,8 @@ fun SectionHeader(text: String, trailing: (@Composable () -> Unit)? = null) {
     val compact = LocalCompactSettings.current
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, top = if (compact) 10.dp else 8.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = Ui.Primary, fontSize = if (compact) 13.sp else 16.sp,
-            fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Text(text, color = Ui.Primary, style = MaterialTheme.typography.titleSmall,
+            fontSize = if (compact) 15.sp else 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         trailing?.invoke()
     }
 }
@@ -219,7 +221,7 @@ internal fun <T> SettingsTabs(values: List<T>, selected: T, title: (T) -> String
                 .selectable(active, role = Role.Tab, onClick = { onSelect(value) })
                 .padding(horizontal = 5.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
                 Text(title(value), color = if (active) Ui.Primary else Ui.Sub, textAlign = TextAlign.Center,
-                    fontSize = 13.sp, lineHeight = 17.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
+                    style = MaterialTheme.typography.labelLarge, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium)
             }
         }
     }
@@ -254,8 +256,8 @@ fun ToggleCard(
         }
         Spacer(Modifier.width(16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Ui.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, lineHeight = 21.sp)
-            if (subtitle != null) Text(subtitle, color = Ui.Sub, fontSize = 14.sp, lineHeight = 18.sp)
+            Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
         }
         Spacer(Modifier.width(12.dp))
         VerticalDivider(Modifier.height(36.dp), thickness = 2.dp, color = Ui.Divider)
@@ -280,7 +282,7 @@ private fun Pos.shape(): Shape = when (this) {
     Pos.Last -> RoundedCornerShape(6.dp, 6.dp, 28.dp, 28.dp)
 }
 
-private fun Modifier.settingsRow(pos: Pos, compact: Boolean, inset: Dp = 40.dp): Modifier {
+private fun Modifier.settingsRow(pos: Pos, compact: Boolean, inset: Dp = 46.dp): Modifier {
     if (!compact) return clip(pos.shape()).background(Ui.Card)
     if (pos == Pos.Single || pos == Pos.Last) return this
     return drawBehind {
@@ -301,14 +303,14 @@ fun Group(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun ItemIcon(icon: ImageVector, color: Color?, size: Dp = 36.dp) {
     if (LocalCompactSettings.current) {
-        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = color?.let { lerp(it, Ui.Text, 0.25f) } ?: Ui.Sub, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = color?.let { lerp(it, Ui.Text, 0.28f) } ?: Ui.Sub, modifier = Modifier.size(24.dp))
         }
     } else if (color == null) {
         Icon(icon, null, tint = Ui.Text, modifier = Modifier.size(26.dp))
     } else {
         Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.3f)).background(color), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.6f))
+            Icon(icon, null, tint = Color.White, modifier = Modifier.size(size * 0.68f))
         }
     }
 }
@@ -338,23 +340,21 @@ fun GroupItem(
             .fillMaxWidth()
             .settingsRow(pos, compact)
             .then(action)
-            .heightIn(min = if (compact) 52.dp else 0.dp)
-            .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = if (compact) 7.dp else 18.dp),
+            .heightIn(min = if (compact) 56.dp else 0.dp)
+            .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = if (compact) 8.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ItemIcon(icon, color)
-        Spacer(Modifier.width(if (compact) 8.dp else if (color != null) 16.dp else 22.dp))
+        Spacer(Modifier.width(if (compact) 10.dp else if (color != null) 16.dp else 22.dp))
         Column(Modifier.weight(1f)) {
             // Метка переносится на следующую строку целиком, а название не разрывается
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(title, color = Ui.Text, fontSize = if (compact) 15.sp else 17.sp,
-                    fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, lineHeight = if (compact) 19.sp else 21.sp,
+                Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.CenterVertically))
                 if (badge != null) Badge(badge, Modifier.align(Alignment.CenterVertically))
                 NewFeatureDot(newFeatures, Modifier.align(Alignment.CenterVertically))
             }
-            if (subtitle != null) Text(subtitle, color = Ui.Sub, fontSize = if (compact) 13.sp else 15.sp,
-                lineHeight = if (compact) 17.sp else 19.sp)
+            if (subtitle != null) Text(subtitle, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
         }
         if (trailing != null) {
             Spacer(Modifier.width(if (compact) 8.dp else 12.dp))
@@ -378,17 +378,15 @@ fun GroupRow(
             .fillMaxWidth()
             .settingsRow(pos, compact)
             .clickable(onClick = onClick)
-            .heightIn(min = if (compact) 52.dp else 0.dp)
-            .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = if (compact) 7.dp else 14.dp),
+            .heightIn(min = if (compact) 56.dp else 0.dp)
+            .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = if (compact) 8.dp else 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
-        Spacer(Modifier.width(if (compact) 8.dp else 16.dp))
+        Spacer(Modifier.width(if (compact) 10.dp else 16.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = Ui.Text, fontSize = if (compact) 15.sp else 17.sp,
-                fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, lineHeight = if (compact) 19.sp else 21.sp)
-            if (subtitle != null) Text(subtitle, color = Ui.Sub, fontSize = if (compact) 13.sp else 15.sp,
-                lineHeight = if (compact) 17.sp else 19.sp)
+            Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
+            if (subtitle != null) Text(subtitle, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -433,14 +431,12 @@ internal fun NewFeatureDot(
 
 /** Маленькая метка рядом с названием, например «Экспериментальный». */
 @Composable
-fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tile.Orange, maxLines: Int = 1) {
+fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tile.Orange) {
     Text(
         text,
         color = color,
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        lineHeight = 14.sp,
-        maxLines = maxLines,
         modifier = modifier.clip(CircleShape).background(color.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
@@ -455,7 +451,7 @@ fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit) {
             .clickable(onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, description, tint = Ui.Text, modifier = Modifier.size(if (compact) 22.dp else 24.dp))
+        Icon(icon, description, tint = Ui.Text, modifier = Modifier.size(24.dp))
     }
 }
 
@@ -481,11 +477,10 @@ fun GroupSlider(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ItemIcon(icon, color)
-            Spacer(Modifier.width(if (compact) 8.dp else if (color != null) 16.dp else 22.dp))
-            Text(title, color = Ui.Text, fontSize = if (compact) 15.sp else 17.sp,
-                fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(if (compact) 10.dp else if (color != null) 16.dp else 22.dp))
+            Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(8.dp))
-            Text(label, color = Ui.Sub, fontSize = if (compact) 13.sp else 15.sp)
+            Text(label, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
         }
         Slider(
             modifier = Modifier.semantics {
@@ -538,19 +533,18 @@ fun GroupStepSlider(
     ) {
         Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
             ItemIcon(icon, color)
-            Spacer(Modifier.width(if (compact) 8.dp else if (color != null) 16.dp else 22.dp))
-            Text(title, color = Ui.Text, fontSize = if (compact) 15.sp else 17.sp,
-                fontWeight = if (compact) FontWeight.Medium else FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(if (compact) 10.dp else if (color != null) 16.dp else 22.dp))
+            Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             NewFeatureDot(setOfNotNull(newFeature), Modifier.padding(horizontal = 8.dp))
             if (action != null) {
                 Box(Modifier.heightIn(min = 48.dp)
                     .clickable(role = Role.Button) { tick(); acknowledge(); action.second() }
                     .padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
-                    Text(action.first, color = Ui.Primary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(action.first, color = Ui.Primary, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.width(4.dp))
             }
-            Text(valueLabel, color = Ui.Sub, fontSize = if (compact) 13.sp else 14.sp,
+            Text(valueLabel, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 6.dp))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -592,7 +586,7 @@ private fun StepButton(icon: ImageVector, label: String, onClick: () -> Unit) {
             .clickable(onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, label, tint = if (compact) Ui.Primary else Ui.Text, modifier = Modifier.size(18.dp))
+        Icon(icon, label, tint = if (compact) Ui.Primary else Ui.Text, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -635,8 +629,8 @@ fun <T> ChoiceDialog(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(label(o), color = Ui.Text, fontSize = 16.sp)
-                            optionBadge(o)?.let { Badge(it, maxLines = Int.MAX_VALUE) }
+                            Text(label(o), color = if (o == selected) Ui.Primary else Ui.Text, style = MaterialTheme.typography.titleMedium)
+                            optionBadge(o)?.let { Badge(it) }
                         }
                         NewFeatureDot(setOfNotNull(feature), Modifier.padding(horizontal = 8.dp))
                     }

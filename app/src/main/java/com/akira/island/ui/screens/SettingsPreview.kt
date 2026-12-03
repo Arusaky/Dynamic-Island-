@@ -5,6 +5,7 @@ package com.akira.island.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
@@ -19,7 +20,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import com.akira.island.core.Notice
 import com.akira.island.core.GlassTilt
 import androidx.compose.animation.core.animateFloatAsState
@@ -67,10 +68,14 @@ fun SettingsPreview(
     val palette = if (compact) listOf(Color(0xFF34334B), Color(0xFF252836)) else listOf(Color(0xFF464361), Color(0xFF262B3A))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 16.dp else 24.dp))
         .background(Brush.linearGradient(palette)).padding(if (compact) 10.dp else 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Живой пример", "Live preview"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.weight(1f))
-            if (onExpand != null) TextButton(onClick = onExpand, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
-                Text(if (card) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), color = Color.White, fontSize = 12.sp)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(tr("Живой пример", "Live preview"), color = Ui.Text, style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold, modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp))
+            if (onExpand != null) {
+                TextButton(onClick = onExpand, modifier = Modifier.align(Alignment.CenterVertically),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                    Text(if (card) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), color = Ui.Primary)
+                }
             } else if (onCardChange == null) {
                 val label = when {
                     event != null -> tr("Пример события", "Sample event")
@@ -78,7 +83,8 @@ fun SettingsPreview(
                     card -> tr("Раскрытая карточка", "Expanded card")
                     else -> tr("Капсула", "Capsule")
                 }
-                Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+                Text(label, color = Ui.Sub, style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.align(Alignment.CenterVertically))
             }
         }
         val previewHeight = when {
@@ -88,7 +94,7 @@ fun SettingsPreview(
         }
         Box(Modifier.fillMaxWidth().height(previewHeight), contentAlignment = Alignment.Center) {
             // Preview the real dimensions, then scale down only to fit the sample board.
-            if (!eventShown || respectVisibility && scene == PreviewScene.IDLE && s.hideIdle) Text(tr("Пример скрыт", "Preview hidden"), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
+            if (!eventShown || respectVisibility && scene == PreviewScene.IDLE && s.hideIdle) Text(tr("Пример скрыт", "Preview hidden"), color = Ui.Sub, style = MaterialTheme.typography.bodySmall)
             else Layout(content = { AppearancePreview(s, card, scene, event, notificationStyle, twoActivities,
                 light = GlassTilt(lightX, lightY),
                 onLight = if (s.liquidGlass && !s.reduceEffects) ({ light = it }) else null,
@@ -116,7 +122,9 @@ fun SettingsPreview(
                         PreviewScene.MESSAGE -> tr("Сообщение", "Message")
                         PreviewScene.TIMER -> tr("Таймер", "Timer")
                         PreviewScene.CHARGING -> tr("Зарядка", "Charging")
-                    }, color = if (scene == candidate) Ui.Primary else Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    }, color = if (scene == candidate) Ui.Primary else Ui.Sub,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (scene == candidate) FontWeight.SemiBold else FontWeight.Medium)
                 }
             }
         }
@@ -125,7 +133,7 @@ fun SettingsPreview(
             if (playerLight) tr("Коснитесь плеера или проведите по нему, чтобы сдвинуть свет", "Tap or drag on the player to move the light")
             else if (s.reduceEffects) tr("Статичное стекло: включено «Уменьшить эффекты»", "Static glass: Reduce effects is on")
             else tr("Проведите по стеклу — блики следуют за пальцем", "Drag across the glass to move the reflections"),
-            color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, lineHeight = 14.sp,
+            color = Ui.Sub, style = MaterialTheme.typography.bodySmall,
         )
     }
     if (onCardChange != null) SettingsTabs(listOf(false, true), card,

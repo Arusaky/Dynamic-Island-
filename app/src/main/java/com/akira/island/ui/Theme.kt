@@ -13,7 +13,7 @@ object Ui {
     val Primary = Color(0xFFC6C3F7)
     val OnPrimary = Color(0xFF2F2D4C)
     val Text = Color(0xFFE6E1E9)
-    val Sub = Color(0xFFA9A6B1)
+    val Sub = Color(0xFFB4B1BD)
     val Divider = Color(0xFF47464F)
     val Nav = Color(0xFF25242B)
     val Pink = Color(0xFFFBDDF4)

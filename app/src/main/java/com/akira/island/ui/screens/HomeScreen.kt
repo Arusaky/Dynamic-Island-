@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Science
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -56,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -214,7 +217,7 @@ private fun StartCard(onOpen: () -> Unit, onHelp: () -> Unit) {
                 "Only an accessibility service can draw the capsule next to the camera. Open Accessibility → Dynamic " +
                     "Island and turn it on.",
             ),
-            color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp,
+            color = Ui.Sub, style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(16.dp))
         Box(
@@ -224,7 +227,7 @@ private fun StartCard(onOpen: () -> Unit, onHelp: () -> Unit) {
         // Android 13+ не даёт включить службу приложению не из Play Маркета, пока не разрешишь «ограниченные настройки»
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             Spacer(Modifier.height(16.dp))
-            Text(restrictedHelp(), color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp)
+            Text(restrictedHelp(), color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(12.dp))
             Box(
                 Modifier.fillMaxWidth().clip(CircleShape).border(1.dp, Ui.Primary, CircleShape)
@@ -268,7 +271,7 @@ private fun DoubleBannerCard(app: String, onFix: () -> Unit, onHide: () -> Unit)
                 "Сообщение показывает и остров, и сам {0} своей плашкой. Выключите у него «Всплывающие уведомления» — останется только остров, а в шторке уведомление сохранится.",
                 "Both the island and {0} itself show the message. Turn off its “Pop on screen” — only the island will remain, and the notification stays in the shade.", app,
             ),
-            color = Ui.Sub, fontSize = 14.sp, lineHeight = 20.sp,
+            color = Ui.Sub, style = MaterialTheme.typography.bodyMedium,
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -347,8 +350,9 @@ fun TestsScreen(onBack: () -> Unit) {
     val demos = remember { demos(context) }
     Page(tr("Проверка", "Try it"), onBack,
         subtitle = tr("Нажмите — пример появится в острове наверху экрана", "Tap — the example shows up in the island at the top of the screen")) {
-        demos.chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val columns = if (LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.25f) 2 else 1
+        demos.chunked(columns).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { d ->
                     DemoTile(d, Modifier.weight(1f).fillMaxHeight()) {
                         haptic()
@@ -362,12 +366,12 @@ fun TestsScreen(onBack: () -> Unit) {
 
 @Composable
 private fun DemoTile(d: Demo, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(24.dp)).background(Ui.Card).clickable(onClick = onClick).padding(16.dp)) {
-        ItemIcon(d.icon, d.color, 40.dp)
-        Spacer(Modifier.height(14.dp))
-        Text(d.title, color = Ui.Text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, lineHeight = 20.sp)
+    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Ui.Card).clickable(onClick = onClick).padding(14.dp)) {
+        ItemIcon(d.icon, d.color)
+        Spacer(Modifier.height(8.dp))
+        Text(d.title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(2.dp))
-        Text(d.caption, color = Ui.Sub, fontSize = 13.sp, lineHeight = 17.sp)
+        Text(d.caption, color = Ui.Sub, style = MaterialTheme.typography.bodySmall)
     }
 }
 
@@ -454,7 +458,7 @@ internal fun Status(ok: Boolean) {
             .background(if (ok) Tints.Green.copy(alpha = 0.18f) else Tints.Orange.copy(alpha = 0.18f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(if (ok) tr("Да", "Yes") else tr("Нет", "No"), color = if (ok) Tints.Green else Tints.Orange, fontSize = 13.sp)
+        Text(if (ok) tr("Да", "Yes") else tr("Нет", "No"), color = if (ok) Tints.Green else Tints.Orange, style = MaterialTheme.typography.labelLarge)
     }
 }
 
