@@ -131,19 +131,21 @@ private fun IslandSwitch(checked: Boolean, enabled: Boolean = true) {
 
 @Composable
 private fun PageTitle(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title,
-        color = Ui.Text,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 34.sp,
-        style = MaterialTheme.typography.headlineSmall.copy(
+    BoxWithConstraints(modifier) {
+        val style = MaterialTheme.typography.headlineSmall.copy(
+            fontSize = 30.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.SemiBold,
             lineBreak = LineBreak.Heading,
-            hyphens = Hyphens.Auto,
             localeList = LocaleList(Lang.code),
-        ),
-        modifier = modifier.semantics { heading() },
-    )
+        )
+        val measurer = rememberTextMeasurer()
+        val needsHyphenation = title.split(' ').any {
+            measurer.measure(it, style, maxLines = 1).size.width > constraints.maxWidth
+        }
+        Text(title, color = Ui.Text, style = style.copy(hyphens = if (needsHyphenation) Hyphens.Auto else Hyphens.None),
+            modifier = Modifier.semantics { heading() })
+    }
 }
 
 /** A local sample can stay visible while the controls beneath it scroll. */
@@ -359,7 +361,12 @@ fun GroupItem(
             .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ItemIcon(icon, color)
+        Box {
+            ItemIcon(icon, color)
+            if (newFeatureLabel == null) {
+                NewFeatureDot(newFeatures, Modifier.align(Alignment.TopEnd), announceAsText = true)
+            }
+        }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             // Метка переносится на следующую строку целиком, а название не разрывается
@@ -367,7 +374,9 @@ fun GroupItem(
                 Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.align(Alignment.CenterVertically))
                 if (badge != null) Badge(badge, Modifier.align(Alignment.CenterVertically))
-                NewFeatureDot(newFeatures, Modifier.align(Alignment.CenterVertically), label = newFeatureLabel, announceAsText = true)
+                if (newFeatureLabel != null) {
+                    NewFeatureDot(newFeatures, Modifier.align(Alignment.CenterVertically), label = newFeatureLabel)
+                }
             }
             if (subtitle != null) Text(subtitle, color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
         }
