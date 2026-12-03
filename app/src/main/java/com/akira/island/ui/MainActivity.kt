@@ -21,9 +21,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,10 +67,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.akira.island.R
 import com.akira.island.core.LangScope
 import com.akira.island.core.tr
@@ -268,7 +275,21 @@ private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (In
         Icons.Rounded.Info,
     )
     val density = LocalDensity.current
-    Row(
+    val titles = tabTitles()
+    val labelStyle = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.sp)
+    val measurer = rememberTextMeasurer()
+    val tabPadding = 3.dp
+    val (singleLineWidths, wordWidths) = remember(titles, labelStyle, density, measurer) {
+        val measureStyle = labelStyle.copy(fontWeight = FontWeight.SemiBold)
+        val iconWidth = with(density) { 56.dp.roundToPx() }
+        val padding = with(density) { 2 * tabPadding.roundToPx() }
+        fun labelWidth(text: String) = measurer.measure(text, measureStyle, softWrap = false, maxLines = 1).size.width
+        fun tabWidth(textWidth: Int) = maxOf(iconWidth, textWidth) + padding
+        val singleLine = titles.map { tabWidth(labelWidth(it)) }
+        val byWord = titles.map { title -> tabWidth(title.split(' ').maxOf { labelWidth(it) }) }
+        singleLine to byWord
+    }
+    BoxWithConstraints(
         Modifier
             .navigationBarsPadding()
             .onSizeChanged { onHeightChange(with(density) { it.height.toDp() }) }
@@ -280,36 +301,70 @@ private fun BottomBar(selected: Int, onHeightChange: (Dp) -> Unit, onSelect: (In
             .background(Ui.Nav)
             .selectableGroup()
             .padding(6.dp),
-        verticalAlignment = Alignment.Top,
     ) {
-        tabTitles().forEachIndexed { i, title ->
-            val on = i == selected
-            val pill by animateColorAsState(if (on) Ui.Primary else Ui.Nav, tween(200), label = "tab")
-            Column(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(24.dp))
-                    .selectable(on, role = Role.Tab, onClick = { onSelect(i) })
-                    .padding(horizontal = 2.dp, vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Box(Modifier.size(width = 56.dp, height = 34.dp).clip(CircleShape).background(pill), contentAlignment = Alignment.Center) {
-                    Icon(icons[i], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(26.dp))
-                    val features = when (i) {
-                        1 -> NewFeature.functions
-                        2 -> NewFeature.appearance
-                        else -> emptySet()
-                    }
-                    NewFeatureDot(
-                        features,
-                        Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp),
-                        color = if (on) Ui.OnPrimary else Tile.Orange,
-                    )
+        val available = constraints.maxWidth
+        val rows = if (wordWidths.sum() <= available) {
+            listOf(titles.indices.toList())
+        } else {
+            titles.indices.chunked(2).flatMap { tabs ->
+                if (tabs.sumOf { wordWidths[it] } <= available) listOf(tabs) else tabs.map { listOf(it) }
+            }
+        }
+        // Leave room for the page when Android puts the app in a short window.
+        val scroll = if (rows.size > 1 && maxHeight < 400.dp) rememberScrollState() else null
+        val stripWidths = singleLineWidths.map { it.coerceAtMost(available) }
+        if (scroll != null) {
+            LaunchedEffect(selected, available, stripWidths) {
+                val start = stripWidths.take(selected).sum()
+                val end = start + stripWidths[selected]
+                if (start < scroll.value) scroll.scrollTo(start)
+                else if (end > scroll.value + available) scroll.scrollTo(end - available)
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            val visibleRows = if (scroll == null) rows else listOf(titles.indices.toList())
+            visibleRows.forEach { tabs ->
+                val widths = when {
+                    scroll != null -> stripWidths
+                    tabs.sumOf { singleLineWidths[it] } <= available -> singleLineWidths
+                    else -> wordWidths
                 }
-                Spacer(Modifier.height(4.dp))
-                Text(title, color = if (on) Ui.Text else Ui.Sub, style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
-                    textAlign = TextAlign.Center)
+                val spare = (available - tabs.sumOf { widths[it] }).coerceAtLeast(0)
+                val extraPerTab = spare / tabs.size
+                val extraPixels = spare % tabs.size
+                val rowModifier = if (scroll == null) Modifier else Modifier.horizontalScroll(scroll)
+                Row(Modifier.fillMaxWidth().then(rowModifier), verticalAlignment = Alignment.Top) {
+                    tabs.forEachIndexed { column, index ->
+                        val title = titles[index]
+                        val on = index == selected
+                        val tabWidth = widths[index] + extraPerTab + if (column < extraPixels) 1 else 0
+                        val pill by animateColorAsState(if (on) Ui.Primary else Ui.Nav, tween(200), label = "tab")
+                        val tabModifier = if (scroll == null) Modifier.weight(tabWidth.toFloat())
+                        else Modifier.width(with(density) { tabWidth.toDp() })
+                        Column(
+                            tabModifier
+                                .clip(RoundedCornerShape(24.dp))
+                                .selectable(on, role = Role.Tab, onClick = { onSelect(index) })
+                                .padding(horizontal = tabPadding, vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Box(Modifier.size(width = 56.dp, height = 34.dp).clip(CircleShape).background(pill),
+                                contentAlignment = Alignment.Center) {
+                                Icon(icons[index], title, tint = if (on) Ui.OnPrimary else Ui.Text, modifier = Modifier.size(26.dp))
+                                val features = when (index) {
+                                    1 -> NewFeature.functions
+                                    2 -> NewFeature.appearance
+                                    else -> emptySet()
+                                }
+                                NewFeatureDot(features, Modifier.align(Alignment.TopEnd).padding(top = 5.dp, end = 5.dp),
+                                    color = if (on) Ui.OnPrimary else Tile.Orange)
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(title, color = if (on) Ui.Text else Ui.Sub, style = labelStyle,
+                                fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, textAlign = TextAlign.Center)
+                        }
+                    }
+                }
             }
         }
     }
