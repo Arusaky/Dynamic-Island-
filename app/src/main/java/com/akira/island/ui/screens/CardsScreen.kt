@@ -38,6 +38,7 @@ import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.IconAction
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
+import com.akira.island.ui.SettingsDisclosure
 import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
 import com.akira.island.ui.settingsStrings
@@ -58,17 +59,19 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 strings.getString(R.string.cards_media_hint),
                 s.cardMedia, color = Tile.Music, newFeatures = if (s.cardMedia) emptySet() else setOf(NewFeature.MEDIA_FILTER),
             ) { set { copy(cardMedia = it) } }
-            if (s.cardMedia) {
+            SettingsDisclosure(s.cardMedia, s.reduceEffects) {
                 GroupToggle(Pos.Middle, Icons.Outlined.Widgets, strings.getString(R.string.cards_filter),
                     null, s.mediaOnlySelectedApps, color = Tile.Music, newFeature = NewFeature.MEDIA_FILTER) {
                     set { copy(mediaOnlySelectedApps = it) }
                 }
-                if (s.mediaOnlySelectedApps) GroupItem(Pos.Middle, Icons.Rounded.Apps,
-                    strings.getString(R.string.cards_media_apps),
-                    strings.getString(R.string.cards_media_selected, s.mediaAllowedApps.size), color = Tile.Music, onClick = {
-                        SettingsRepo.featureDiscovery.acknowledge(NewFeature.MEDIA_FILTER)
-                        pickMediaApps = true
-                    }) { Arrow() }
+                SettingsDisclosure(s.mediaOnlySelectedApps, s.reduceEffects) {
+                    GroupItem(Pos.Middle, Icons.Rounded.Apps,
+                        strings.getString(R.string.cards_media_apps),
+                        strings.getString(R.string.cards_media_selected, s.mediaAllowedApps.size), color = Tile.Music, onClick = {
+                            SettingsRepo.featureDiscovery.acknowledge(NewFeature.MEDIA_FILTER)
+                            pickMediaApps = true
+                        }) { Arrow() }
+                }
             }
             GroupToggle(Pos.Last, Icons.Outlined.Call, strings.getString(R.string.cards_calls),
                 strings.getString(R.string.cards_calls_hint),
@@ -99,9 +102,11 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.cardRecording, color = Tile.Device) { set { copy(cardRecording = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.OfflineBolt, strings.getString(R.string.cards_charging),
                 null, s.cardCharging, color = Tile.Battery) { set { copy(cardCharging = it) } }
-            if (s.cardCharging) GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, strings.getString(R.string.cards_charging_brief),
-                strings.getString(R.string.cards_charging_brief_hint),
-                s.chargingBrief, color = Tile.Battery) { set { copy(chargingBrief = it) } }
+            SettingsDisclosure(s.cardCharging, s.reduceEffects) {
+                GroupToggle(Pos.Middle, Icons.Rounded.BatteryChargingFull, strings.getString(R.string.cards_charging_brief),
+                    strings.getString(R.string.cards_charging_brief_hint),
+                    s.chargingBrief, color = Tile.Battery) { set { copy(chargingBrief = it) } }
+            }
             GroupToggle(Pos.Last, Icons.Rounded.BatteryChargingFull, strings.getString(R.string.cards_percent_only),
                 strings.getString(R.string.cards_percent_only_hint),
                 s.batteryPercentOnly, color = Tile.Battery) { set { copy(batteryPercentOnly = it) } }
@@ -112,11 +117,11 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Downloading, strings.getString(R.string.cards_progress),
                 strings.getString(R.string.cards_progress_hint),
                 s.cardProgress, color = Tile.Teal) { set { copy(cardProgress = it) } }
-            if (s.cardProgress) {
+            SettingsDisclosure(s.cardProgress, s.reduceEffects) {
                 GroupToggle(Pos.Middle, Icons.Rounded.Speed, strings.getString(R.string.cards_network),
                     strings.getString(R.string.cards_network_hint),
                     s.showNetworkRate, color = Tile.Teal) { set { copy(showNetworkRate = it) } }
-                if (s.showNetworkRate) NetworkRateExample()
+                SettingsDisclosure(s.showNetworkRate, s.reduceEffects) { NetworkRateExample() }
             }
             GroupToggle(Pos.Last, Icons.Rounded.Speed, strings.getString(R.string.cards_idle_rate),
                 strings.getString(R.string.cards_idle_rate_hint),
@@ -129,8 +134,10 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 strings.getString(R.string.cards_travel),
                 strings.getString(R.string.cards_travel_hint),
                 s.cardLive, color = Tile.Teal) { set { copy(cardLive = it) } }
-            if (s.cardLive) GroupToggle(Pos.Last, Icons.Rounded.AutoAwesome, strings.getString(R.string.cards_live_banner),
-                null, s.liveBanner, color = Tile.Teal) { set { copy(liveBanner = it) } }
+            SettingsDisclosure(s.cardLive, s.reduceEffects) {
+                GroupToggle(Pos.Last, Icons.Rounded.AutoAwesome, strings.getString(R.string.cards_live_banner),
+                    null, s.liveBanner, color = Tile.Teal) { set { copy(liveBanner = it) } }
+            }
         }
 
         SectionHeader(strings.getString(R.string.cards_surprises))

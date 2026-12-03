@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +70,7 @@ import com.akira.island.ui.Screen
 import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
 import com.akira.island.ui.Ui
+import com.akira.island.ui.readableAccent
 import com.akira.island.ui.UpdateSection
 import com.akira.island.ui.updateStatusText
 import com.akira.island.update.UpdateChecker
@@ -253,7 +255,7 @@ private fun AppHeader(version: String, update: UpdateState) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         // Как значок приложения на рабочем столе: капсула на сиреневом
-        Box(Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)).background(Ui.Primary), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(84.dp).clip(RoundedCornerShape(24.dp)).background(colorResource(R.color.launcher_bg)), contentAlignment = Alignment.Center) {
             Image(ImageVector.vectorResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(126.dp))
         }
         Spacer(Modifier.height(14.dp))
@@ -268,7 +270,7 @@ private fun AppHeader(version: String, update: UpdateState) {
         }
         if (label != null) {
             Text(
-                label, color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                label, color = readableAccent(color), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 12.dp).clip(CircleShape).background(color.copy(alpha = 0.14f))
                     .padding(horizontal = 12.dp, vertical = 5.dp),
             )

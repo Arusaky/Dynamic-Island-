@@ -134,11 +134,12 @@ internal fun SetupFlow(
         )
     }
 
-    Box(Modifier.fillMaxSize().background(Ui.Bg)) {
+    val palette = Ui
+    Box(Modifier.fillMaxSize().background(palette.Bg)) {
         Canvas(Modifier.matchParentSize()) {
-            drawRect(Brush.radialGradient(listOf(Ui.PreviewStart, Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(palette.PreviewStart, Color.Transparent),
                 center = Offset(size.width * 0.94f, 0f), radius = size.width * 0.95f))
-            drawRect(Brush.radialGradient(listOf(Ui.PreviewEnd, Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(palette.PreviewEnd, Color.Transparent),
                 center = Offset(size.width * 0.09f, size.height), radius = size.width * 0.96f))
         }
         Column(
@@ -259,12 +260,14 @@ private fun SetupTitle(title: String, text: String) {
 
 @Composable
 private fun SetupEmblem(icon: ImageVector) {
+    val palette = Ui
+    val disc = if (palette.isLight) palette.ValueBg else Color(0xFF243631)
     Box(Modifier.size(104.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
-            drawCircle(Brush.radialGradient(listOf(Ui.Primary.copy(alpha = 0.28f), Color.Transparent)))
-            drawCircle(Color(0xFF243631), radius = size.minDimension * 0.37f)
+            drawCircle(Brush.radialGradient(listOf(palette.Primary.copy(alpha = 0.28f), Color.Transparent)))
+            drawCircle(disc, radius = size.minDimension * 0.37f)
         }
-        Icon(icon, contentDescription = null, tint = Ui.Primary, modifier = Modifier.size(38.dp))
+        Icon(icon, contentDescription = null, tint = palette.Primary, modifier = Modifier.size(38.dp))
     }
 }
 

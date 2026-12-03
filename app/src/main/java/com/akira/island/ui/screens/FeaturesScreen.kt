@@ -71,6 +71,7 @@ import com.akira.island.ui.GroupSlider
 import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
+import com.akira.island.ui.SettingsDisclosure
 import com.akira.island.ui.Screen
 import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
@@ -192,8 +193,10 @@ fun BehaviorScreen(onBack: () -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.Schedule, tr("Когда нет активностей", "When no activities are active"),
                 emptyLabel(s.emptyCapsule), color = Tile.Blue, onClick = { previewScene = PreviewScene.IDLE; emptyDialog = true })
-            if (!s.hideIdle) GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
-                idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
+            SettingsDisclosure(!s.hideIdle, s.reduceEffects) {
+                GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
+                    idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
+            }
             // В играх и видео: спрятать, оставить над камерой (как на iPhone) или посередине сверху
             GroupItem(Pos.Middle, Icons.Rounded.ScreenRotation, tr("В альбомной ориентации", "In landscape"),
                 "${s.landscape.title} — ${s.landscape.hint}", color = Tile.Gray, onClick = { landscapeDialog = true })
@@ -249,7 +252,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
                     "The island shows only from {0} to {1}", hourLabel(s.scheduleFrom), hourLabel(s.scheduleTo),
                 ),
                 s.scheduleOn, color = Tile.Indigo) { v -> SettingsRepo.update { copy(scheduleOn = v) } }
-            if (s.scheduleOn) {
+            SettingsDisclosure(s.scheduleOn, s.reduceEffects) {
                 GroupSlider(Pos.Middle, Icons.Rounded.WbSunny, tr("С", "From"), s.scheduleFrom.toFloat(), 0f..23f,
                     hourLabel(s.scheduleFrom), steps = 22, color = Tile.Orange) { v -> SettingsRepo.update { copy(scheduleFrom = v.toInt()) } }
                 GroupSlider(Pos.Last, Icons.Rounded.Bedtime, tr("До", "To"), s.scheduleTo.toFloat(), 0f..23f,
@@ -268,7 +271,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 previewScene = PreviewScene.MUSIC
                 SettingsRepo.update { copy(bubble = v) }
             }
-            if (s.bubble) {
+            SettingsDisclosure(s.bubble, s.reduceEffects) {
                 GroupItem(Pos.Last, if (s.bubbleSide == BubbleSide.LEFT) Icons.Rounded.AlignHorizontalLeft else Icons.Rounded.AlignHorizontalRight,
                     tr("Сторона кружка", "Circle side"), s.bubbleSide.title, color = Tile.Purple, onClick = { previewScene = PreviewScene.MUSIC; sideDialog = true })
             }
@@ -281,7 +284,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 tr("Часы, заряд и кнопки ниже. Выключено — нажатие ничего не делает",
                     "Clock, battery and the buttons below. Off — tapping does nothing"),
                 s.idleExpand, color = Tile.Blue) { v -> SettingsRepo.update { copy(idleExpand = v) } }
-            if (s.idleExpand) {
+            SettingsDisclosure(s.idleExpand, s.reduceEffects) {
                 QuickAction.entries.forEachIndexed { i, a ->
                     GroupToggle(if (i == QuickAction.entries.lastIndex) Pos.Last else Pos.Middle, a.settingsIcon, a.title,
                         a.hint, a in s.quickActions, color = Tile.Orange) { v ->

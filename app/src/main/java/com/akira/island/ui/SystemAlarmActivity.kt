@@ -13,7 +13,8 @@ internal class SystemAlarmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            IslandTheme {
+            IslandTheme(followSystem = true) {
+                AppSystemBars()
                 var failure by remember { mutableStateOf<String?>(null) }
                 SystemAlarmDialog(onDismiss = { finish() }, error = failure, onConfirm = { request ->
                     when (openAlarmCreation(this, request, tr("Выберите «Часы»", "Choose Clock"))) {

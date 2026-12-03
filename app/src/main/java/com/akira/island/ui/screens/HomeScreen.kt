@@ -93,6 +93,7 @@ import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
 import com.akira.island.ui.ToggleCard
 import com.akira.island.ui.Ui
+import com.akira.island.ui.readableAccent
 import com.akira.island.ui.UpdateSection
 import com.akira.island.update.UpdateChecker
 import kotlinx.coroutines.delay
@@ -452,13 +453,14 @@ private fun demos(context: Context): List<Demo> = listOf(
 
 @Composable
 internal fun Status(ok: Boolean) {
+    val color = if (ok) Tints.Green else Tints.Orange
     Box(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(if (ok) Tints.Green.copy(alpha = 0.18f) else Tints.Orange.copy(alpha = 0.18f))
+            .background(color.copy(alpha = 0.18f))
             .padding(horizontal = 10.dp, vertical = 4.dp),
     ) {
-        Text(if (ok) tr("Да", "Yes") else tr("Нет", "No"), color = if (ok) Tints.Green else Tints.Orange, style = MaterialTheme.typography.labelLarge)
+        Text(if (ok) tr("Да", "Yes") else tr("Нет", "No"), color = readableAccent(color), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -466,7 +468,7 @@ internal fun Status(ok: Boolean) {
 @Composable
 private fun CountBadge(n: Int) {
     Box(Modifier.size(26.dp).clip(CircleShape).background(Tile.Orange), contentAlignment = Alignment.Center) {
-        Text("$n", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Text("$n", color = if (Ui.isLight) Ui.Text else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
     }
 }
 

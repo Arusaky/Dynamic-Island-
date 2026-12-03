@@ -100,8 +100,8 @@ import kotlin.math.sqrt
 import kotlinx.coroutines.launch
 
 /** Анимация формы острова по настройкам «Стиль раскрытия», «Длительность» и «Упругость». */
-fun <T> islandSpec(s: IslandSettings): FiniteAnimationSpec<T> {
-    val damping = if (s.notch || s.reduceEffects) 1f else s.elasticity.damping
+fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationSpec<T> {
+    val damping = if (settle || s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
         ExpandStyle.SOFT -> softExpansionSpec(s)

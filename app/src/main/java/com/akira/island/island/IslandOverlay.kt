@@ -706,7 +706,7 @@ internal fun IslandBody(
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
     // Скругление читается при рисовании: кадр раскрытия перерисовывает рамку и стекло, а не пересобирает остров
-    val corner = animateDpAsState(cornerTarget, islandSpec(s), label = "corner")
+    val corner = animateDpAsState(cornerTarget, islandSpec(s, settle = !expanded), label = "corner")
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
     val scene = primary.motionFrame(expanded)
@@ -988,7 +988,9 @@ internal fun IslandBody(
                     else -> classicChange(s)
                 }
                 change.using(SizeTransform(clip = true) { _, _ ->
-                    if (softCard) softExpansionSpec(s, resizing) else islandSpec(s)
+                    // A new compact activity can replace the target before the island has finished closing.
+                    // Settle without a bounce so the shape cannot shrink through the compact capsule.
+                    if (softCard) softExpansionSpec(s, resizing) else islandSpec(s, settle = !targetState.expanded)
                 })
             },
         ) { frame ->

@@ -126,12 +126,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SettingsRepo.init(this)
-        openSettingsFrom(intent)
+        openSettingsFrom(intent, navigate = savedInstanceState == null)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        setContent { IslandTheme { AppRoot(launcherSettingsRequest) } }
+        setContent {
+            IslandTheme(followSystem = true) {
+                AppSystemBars()
+                AppRoot(launcherSettingsRequest)
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -140,9 +145,9 @@ class MainActivity : ComponentActivity() {
         openSettingsFrom(intent)
     }
 
-    private fun openSettingsFrom(intent: Intent) {
+    private fun openSettingsFrom(intent: Intent, navigate: Boolean = true) {
         LauncherVisibility.onSettingsOpened(this, intent)
-        if (SettingsRepo.setupPending) return
+        if (!navigate || SettingsRepo.setupPending) return
         if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES ||
             intent.action == Intent.ACTION_APPLICATION_PREFERENCES
         ) launcherSettingsRequest++
@@ -171,7 +176,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     }
 
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var stack by remember { mutableStateOf(listOf<Screen>()) }
+    var stack by rememberSaveable { mutableStateOf(listOf<Screen>()) }
     var forward by remember { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var bottomBarHeight by remember { mutableStateOf(0.dp) }

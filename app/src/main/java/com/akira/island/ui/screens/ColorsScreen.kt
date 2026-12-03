@@ -246,8 +246,9 @@ private fun IslandSettings.edge(card: Boolean, index: Int, value: Float): Island
 @Composable
 fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, onPick: (Long) -> Unit) {
     val compact = LocalCompactSettings.current
+    val enabled = LocalDisclosureActionsEnabled.current
     var picker by rememberSaveable { mutableStateOf(false) }
-    if (picker) HsvColorPickerDialog(selected, { picker = false }) { color ->
+    if (picker && enabled) HsvColorPickerDialog(selected, { picker = false }) { color ->
         onPick(color)
         picker = false
     }
@@ -262,7 +263,7 @@ fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, 
             val color = Color(c)
             val chosen = c == selected
             Box(Modifier.size(48.dp)
-                .selectable(chosen, role = Role.RadioButton, onClick = { onPick(c) })
+                .selectable(chosen, enabled = enabled, role = Role.RadioButton, onClick = { onPick(c) })
                 .semantics { contentDescription = "#%06X".format(c and 0xFFFFFF) },
                 contentAlignment = Alignment.Center) {
                 Box(Modifier.size(if (compact) 32.dp else 38.dp).background(color, CircleShape)
@@ -273,7 +274,7 @@ fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, 
                 }
             }
         }
-        Box(Modifier.size(48.dp).clickable(role = Role.Button) { picker = true }.testTag("open-hsv-picker"),
+        Box(Modifier.size(48.dp).clickable(enabled = enabled, role = Role.Button) { picker = true }.testTag("open-hsv-picker"),
             contentAlignment = Alignment.Center) {
             Box(Modifier.size(if (compact) 32.dp else 38.dp).border(1.dp, Ui.Outline, CircleShape),
                 contentAlignment = Alignment.Center) {

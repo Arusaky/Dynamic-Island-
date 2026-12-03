@@ -64,6 +64,7 @@ fun SettingsPreview(
 ) {
     val s by SettingsRepo.state.collectAsState()
     val compact = LocalCompactSettings.current
+    val palette = Ui
     val context = LocalContext.current
     val softPreview = onExpand != null && s.softExpansion
     val fixedViewport = previewPlacement || softPreview
@@ -78,7 +79,7 @@ fun SettingsPreview(
     Column(Modifier.fillMaxWidth().clip(shape)
         .background(Brush.linearGradient(listOf(Ui.PreviewStart, Ui.PreviewEnd)))
         .drawBehind {
-            drawRect(Brush.radialGradient(listOf(Ui.PreviewLight, Color.Transparent),
+            drawRect(Brush.radialGradient(listOf(palette.PreviewLight, Color.Transparent),
                 center = Offset(size.width * 0.85f, size.height * 0.05f), radius = size.width * 0.63f))
         }
         .border(1.dp, Ui.PreviewBorder, shape).padding(16.dp)) {

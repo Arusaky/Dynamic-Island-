@@ -37,7 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -123,7 +122,7 @@ fun UpdateSection() {
             }
             else -> {
                 if (d is DownloadState.Failed) {
-                    Text(d.message, color = Color(0xFFFF8A80), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
+                    Text(d.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 10.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     // Загрузка не обрывается, если уйти с экрана: она идёт в общей области приложения, как из острова
@@ -236,10 +235,14 @@ fun ReleaseNotes(markdown: String, modifier: Modifier = Modifier) {
 
 private val link = Regex("""\[([^\]]+)]\([^)]+\)""")
 
-private fun inline(text: String): AnnotatedString = buildAnnotatedString {
+@Composable
+private fun inline(text: String): AnnotatedString {
+    val emphasis = Ui.Text
     val clean = link.replace(text.replace("`", ""), "$1")
-    clean.split("**").forEachIndexed { i, part ->
-        if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = Ui.Text)) { append(part) } else append(part)
+    return buildAnnotatedString {
+        clean.split("**").forEachIndexed { i, part ->
+            if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = emphasis)) { append(part) } else append(part)
+        }
     }
 }
 

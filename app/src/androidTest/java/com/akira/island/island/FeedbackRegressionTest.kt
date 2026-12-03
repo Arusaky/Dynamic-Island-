@@ -306,6 +306,49 @@ class FeedbackRegressionTest {
         }
     }
 
+    @Test fun changingTheCompactActivityDuringCollapseKeepsTheIslandVisible() {
+        val expanded = mutableStateOf(false)
+        val activity = mutableStateOf<Act>(Act.Idle)
+        val bounds = AtomicReference(Rect.Zero)
+        val battery = BatteryInfo(level = 15, charging = true)
+        val settings = SettingsRepo.current.copy(
+            expandStyle = ExpandStyle.FRUIT, elasticity = Elasticity.HIGH, reduceEffects = false,
+        )
+        val extras = ExtrasRepo.state.value
+        try {
+            compose.runOnIdle { ExtrasRepo.state.value = ExtraSettings(briefEnabled = true) }
+            content {
+                Box(Modifier.fillMaxWidth().height(340.dp)) {
+                    IslandRow(remember { mutableStateOf(0.dp) }, settings, activity.value, expanded.value, null,
+                        battery, false, null, false, { bounds.set(it) }, {})
+                }
+            }
+            val idle = compose.runOnIdle { bounds.get() }
+            assertTrue(idle.height > 0f)
+            compose.runOnIdle { expanded.value = true }
+            compose.onNodeWithTag("brief-clock").assertIsDisplayed()
+            val card = compose.runOnIdle { bounds.get() }
+            assertTrue(card.height > idle.height * 2)
+
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread {
+                activity.value = Act.ChargingA(battery)
+                expanded.value = false
+            }
+            compose.mainClock.advanceTimeBy(80)
+            compose.runOnUiThread { activity.value = Act.Idle }
+            repeat(40) {
+                compose.mainClock.advanceTimeByFrame()
+                val height = compose.runOnIdle { bounds.get().height }
+                assertTrue("Frame $it shrank to $height px below idle height ${idle.height}", height >= idle.height - 1f)
+            }
+            assertEquals(idle.size, compose.runOnIdle { bounds.get().size })
+        } finally {
+            compose.mainClock.autoAdvance = true
+            compose.runOnUiThread { ExtrasRepo.state.value = extras }
+        }
+    }
+
     @Test fun idleTimerPickerDoesNotSqueezeItsCounter() {
         content {
             Box(Modifier.fillMaxSize().background(Color.Black).padding(top = 40.dp), contentAlignment = Alignment.TopCenter) {

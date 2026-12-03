@@ -9,6 +9,9 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.rounded.Height
 import androidx.compose.material.icons.rounded.RoundedCorner
@@ -34,7 +37,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
-import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Opacity
@@ -63,6 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.Tints
@@ -81,11 +84,13 @@ import com.akira.island.ui.GroupSlider
 import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
+import com.akira.island.ui.SettingsDisclosure
 import com.akira.island.ui.Screen
 import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.SettingsTabs
 import com.akira.island.ui.Tile
 import com.akira.island.ui.Ui
+import com.akira.island.ui.readableAccent
 
 /**
  * «Оформление»: где стоит остров и как он выглядит — положение и размер, цвет и стекло, анимации и эффекты.
@@ -281,7 +286,7 @@ fun EffectsScreen(onBack: () -> Unit) {
             Text(
                 tr("Сейчас включено «Уменьшить эффекты» в «Раскрытии острова» — пока оно включено, эффектов нет",
                     "Reduce effects is on in Island expansion — while it's on, there are no effects"),
-                color = Tints.Orange, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 8.dp),
+                color = readableAccent(Tints.Orange), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
 
@@ -348,6 +353,9 @@ private enum class GlowColorMode {
 private fun ArtworkGlowSettings(s: IslandSettings) {
     var showDetails by rememberSaveable { mutableStateOf(false) }
     var pickColorMode by rememberSaveable { mutableStateOf(false) }
+    val chevron by animateFloatAsState(
+        if (showDetails) 180f else 0f, if (s.reduceEffects) snap() else tween(220), label = "glow details",
+    )
     val colorTitle = tr("Цвет свечения", "Glow color")
     val colorMode = when {
         s.glowCustomColor -> GlowColorMode.CUSTOM
@@ -359,20 +367,23 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
         GroupToggle(if (s.fxGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
             tr("Свечение обложки", "Artwork glow"), tr("Ореол вокруг острова во время музыки", "A halo around the island during playback"),
             s.fxGlow, color = Tile.Purple) { value -> SettingsRepo.update { copy(fxGlow = value) } }
-        if (s.fxGlow) {
+        SettingsDisclosure(s.fxGlow, s.reduceEffects) {
             GroupItem(Pos.Middle, Icons.Rounded.Palette, colorTitle, colorMode.title, color = Tile.Purple,
                 onClick = { pickColorMode = true }) { Arrow() }
-            if (colorMode == GlowColorMode.CUSTOM) Swatches(
-                listOf(0xFFBF5AF2, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF375F, 0xFFFFFFFF), s.glowColor,
-            ) { value -> SettingsRepo.update { copy(glowColor = value) } }
+            SettingsDisclosure(colorMode == GlowColorMode.CUSTOM, s.reduceEffects) {
+                Swatches(listOf(0xFFBF5AF2, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF375F, 0xFFFFFFFF), s.glowColor) { value ->
+                    SettingsRepo.update { copy(glowColor = value) }
+                }
+            }
             GroupSlider(Pos.Middle, Icons.Rounded.Opacity, tr("Сила", "Intensity"), s.glowStrength.toFloat(), 0f..100f,
                 "${s.glowStrength}%", color = Tile.Purple) { SettingsRepo.update { copy(glowStrength = it.toInt()) } }
             GroupItem(if (showDetails) Pos.Middle else Pos.Last, Icons.Rounded.AutoAwesome,
                 tr("Дополнительные параметры", "Advanced settings"), color = Tile.Indigo, onClick = { showDetails = !showDetails }) {
-                Icon(if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                    contentDescription = if (showDetails) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), tint = Ui.Sub)
+                Icon(Icons.Rounded.ExpandMore,
+                    contentDescription = if (showDetails) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"),
+                    tint = Ui.Sub, modifier = Modifier.graphicsLayer { rotationZ = chevron })
             }
-            if (showDetails) {
+            SettingsDisclosure(showDetails, s.reduceEffects) {
                 GroupSlider(Pos.Middle, Icons.Rounded.WidthNormal, tr("Дальность", "Spread"), s.glowSpread.toFloat(), 0f..32f,
                     "${s.glowSpread} dp", color = Tile.Purple) { SettingsRepo.update { copy(glowSpread = it.toInt()) } }
                 GroupSlider(Pos.Middle, Icons.Rounded.BlurOn, tr("Мягкость", "Softness"), s.glowSoftness.toFloat(), 0f..100f,

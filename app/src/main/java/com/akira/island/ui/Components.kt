@@ -106,8 +106,9 @@ internal val LocalBottomBarHeight = compositionLocalOf { 0.dp }
 private val LocalSettingsGroup = staticCompositionLocalOf { false }
 private val SettingsGroupShape = RoundedCornerShape(20.dp)
 
-private fun Modifier.settingsSurface() =
-    clip(SettingsGroupShape).background(Ui.Card).border(1.dp, Ui.CardBorder, SettingsGroupShape)
+@Composable
+private fun Modifier.settingsSurface() = clip(SettingsGroupShape)
+    .background(Ui.Card).border(1.dp, Ui.CardBorder, SettingsGroupShape)
 
 @Composable
 private fun IslandSwitch(checked: Boolean, enabled: Boolean = true) {
@@ -243,6 +244,7 @@ fun SectionHeader(text: String, topSpace: Dp = 16.dp, trailing: (@Composable () 
 /** Short, related choices share an underline and keep full touch targets. */
 @Composable
 internal fun <T> SettingsTabs(values: List<T>, selected: T, title: (T) -> String, onSelect: (T) -> Unit) {
+    val palette = Ui
     Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup()) {
         values.forEach { value ->
             val active = value == selected
@@ -250,7 +252,7 @@ internal fun <T> SettingsTabs(values: List<T>, selected: T, title: (T) -> String
                 .drawBehind {
                     val thickness = (if (active) 2.dp else 1.dp).toPx()
                     val y = size.height - thickness / 2f
-                    drawLine(if (active) Ui.Primary else Ui.Divider, Offset(0f, y), Offset(size.width, y), thickness)
+                    drawLine(if (active) palette.Primary else palette.Divider, Offset(0f, y), Offset(size.width, y), thickness)
                 }
                 .selectable(active, role = Role.Tab, onClick = { onSelect(value) })
                 .padding(horizontal = 5.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
@@ -299,9 +301,11 @@ fun posOf(index: Int, count: Int): Pos = when {
     else -> Pos.Middle
 }
 
+@Composable
 private fun Modifier.settingsRow(pos: Pos, inGroup: Boolean, inset: Dp = 59.dp): Modifier {
     if (!inGroup) return settingsSurface()
     if (pos == Pos.Single || pos == Pos.Last) return this
+    val dividerColor = Ui.Divider
     return drawBehind {
         val divider = 1.dp.toPx()
         val endInset = 15.dp.toPx().coerceAtMost(size.width)
@@ -309,7 +313,7 @@ private fun Modifier.settingsRow(pos: Pos, inGroup: Boolean, inset: Dp = 59.dp):
         val y = size.height - divider / 2
         val from = if (layoutDirection == LayoutDirection.Ltr) startInset else endInset
         val to = if (layoutDirection == LayoutDirection.Ltr) size.width - endInset else size.width - startInset
-        drawLine(Ui.Divider, Offset(from, y), Offset(to, y), divider)
+        drawLine(dividerColor, Offset(from, y), Offset(to, y), divider)
     }
 }
 
@@ -324,11 +328,12 @@ fun Group(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 fun ItemIcon(icon: ImageVector, color: Color?, size: Dp = 32.dp) {
     val accent = color ?: Ui.Sub
+    val tint = if (Ui.isLight && color != null) lerp(color, Ui.Text, 0.41f) else accent
     Box(
         Modifier.size(size).background(lerp(Ui.IconBg, accent, 0.11f), RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, tint = accent, modifier = Modifier.size(if (size == 32.dp) 20.dp else size * 0.62f))
+        Icon(icon, null, tint = tint, modifier = Modifier.size(if (size == 32.dp) 20.dp else size * 0.62f))
     }
 }
 
@@ -347,10 +352,11 @@ fun GroupItem(
     newFeatureLabel: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
+    val enabled = LocalDisclosureActionsEnabled.current
     val action = when {
         onClick == null -> Modifier
-        checked != null -> Modifier.toggleable(checked, role = Role.Switch, onValueChange = { onClick() })
-        else -> Modifier.clickable(onClick = onClick)
+        checked != null -> Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
+        else -> Modifier.clickable(enabled = enabled, onClick = onClick)
     }
     Row(
         Modifier
@@ -466,12 +472,16 @@ internal fun NewFeatureDot(
 fun Badge(text: String, modifier: Modifier = Modifier, color: Color = Tile.Orange) {
     Text(
         text,
-        color = color,
+        color = readableAccent(color),
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier.clip(CircleShape).background(color.copy(alpha = 0.16f)).padding(horizontal = 8.dp, vertical = 2.dp),
     )
 }
+
+@Composable
+internal fun readableAccent(color: Color): Color =
+    if (Ui.isLight) lerp(color, Ui.Text, 0.58f) else color
 
 /** Круглая кнопка со значком в шапке страницы — в пару к кнопке «Назад», не отнимает место у заголовка. */
 @Composable
@@ -516,6 +526,7 @@ fun GroupSlider(
     onAccessibleChange: ((Float) -> Boolean)? = null,
     onChange: (Float) -> Unit,
 ) {
+    val enabled = LocalDisclosureActionsEnabled.current
     Column(
         Modifier.fillMaxWidth()
             .settingsRow(pos, LocalSettingsGroup.current, if (icon == null) 16.dp else 59.dp)
@@ -543,11 +554,12 @@ fun GroupSlider(
                 if (accessibilitySteps != steps) {
                     progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range, accessibilitySteps)
                 }
-                if (onAccessibleChange != null) {
+                if (enabled && onAccessibleChange != null) {
                     setProgress { target -> onAccessibleChange(target.coerceIn(range.start, range.endInclusive)) }
                 }
             },
             value = value,
+            enabled = enabled,
             onValueChange = onChange,
             valueRange = range,
             steps = steps,
