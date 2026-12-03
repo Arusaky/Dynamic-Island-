@@ -1,6 +1,7 @@
 package com.akira.island.ui.setup
 
 import com.akira.island.data.IslandMaterial
+import com.akira.island.data.withCalibrationHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Height
@@ -51,7 +52,7 @@ internal fun CapsuleSizeControls(s: IslandSettings) {
         }
         GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота капсулы", "Capsule height"),
             s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { value ->
-            SettingsRepo.update { copy(height = value / 10, fineHeight = value) }
+            SettingsRepo.update { withCalibrationHeight(value) }
         }
     }
 }

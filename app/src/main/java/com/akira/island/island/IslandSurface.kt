@@ -23,7 +23,6 @@ fun Modifier.islandSurface(
     artworkBackdrop: Modifier = Modifier,
     touchHighlight: Modifier = Modifier,
     rotation: Int = 0,
-    ambient: AmbientGlow? = null,
 ): Modifier {
     val outline = s.resolveOutline(card)
     val base = Color(if (card && s.expandedColorEnabled) s.expandedColor else s.color)
@@ -58,7 +57,5 @@ fun Modifier.islandSurface(
         .then(if (s.bottomGradient > 0) Modifier.background(screenVerticalGradient(rotation,
             0f to Color.Transparent, 1f to Color.Black.copy(alpha = s.bottomGradient.coerceIn(0, 80) / 100f))) else Modifier)
         .then(touchHighlight)
-        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, widthAt(0), widthAt(1), widthAt(2), widthAt(3),
-            brush = if (outline.fromActivity && ambient != null) { size -> if (ambient.ready) ambient.edgeBrush(size) else null } else null,
-        ) else Modifier)
+        .then(if (outline.visible) Modifier.islandEdgeOutline(shape, color, widthAt(0), widthAt(1), widthAt(2), widthAt(3)) else Modifier)
 }

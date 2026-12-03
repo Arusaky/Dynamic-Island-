@@ -601,7 +601,7 @@ fun TurnArrow(turn: Turn, color: Color, modifier: Modifier = Modifier) {
  * corners with each radius reduced by its adjacent edge width, so corners have no rectangular seams.
  * Shape state is read at draw time; animated rounding does not rebuild the content.
  */
-fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, bottom: Dp, left: Dp, brush: ((Size) -> Brush?)? = null): Modifier =
+fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, bottom: Dp, left: Dp): Modifier =
     drawWithCache {
         val t = top.toPx().coerceIn(0f, size.height / 2)
         val r = right.toPx().coerceIn(0f, size.width / 2)
@@ -636,9 +636,8 @@ fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, b
         onDrawWithContent {
             drawContent()
             if (t + r + b + l > 0f && color.alpha > 0f) {
-                val paint = brush?.invoke(size)
-                fun drawBorder() = if (paint != null) drawPath(outer, paint, alpha = color.alpha) else drawPath(outer, color)
-                if (hasInside) clipPath(inner, clipOp = ClipOp.Difference) { drawBorder() } else drawBorder()
+                if (hasInside) clipPath(inner, clipOp = ClipOp.Difference) { drawPath(outer, color) }
+                else drawPath(outer, color)
             }
         }
     }

@@ -34,6 +34,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Opacity
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.BlurCircular
@@ -78,6 +83,7 @@ import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
 import com.akira.island.ui.Screen
 import com.akira.island.ui.SectionHeader
+import com.akira.island.ui.SettingsTabs
 import com.akira.island.ui.Tile
 import com.akira.island.ui.Ui
 
@@ -105,9 +111,14 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
         }
 
         SectionHeader(tr("Цвет и материал", "Color and material"))
-        GroupItem(Pos.Single, Icons.Rounded.FormatColorFill, tr("Цвет и рамка", "Color and border"),
-            tr("Капсула и карточки: заливка, рамка, стекло и кнопки", "Capsule and cards: fill, border, glass and controls"),
-            color = Tile.Orange, newFeatures = setOf(NewFeature.PLAYER_GRADIENT), onClick = { open(Screen.COLORS) }) { Arrow() }
+        Group {
+            GroupItem(Pos.First, Icons.Rounded.FormatColorFill, tr("Цвет и рамка", "Color and border"),
+                tr("Капсула и карточки: заливка, рамка, стекло и кнопки", "Capsule and cards: fill, border, glass and controls"),
+                color = Tile.Orange, onClick = { open(Screen.COLORS) }) { Arrow() }
+            GroupItem(Pos.Last, Icons.Rounded.LibraryMusic, tr("Плеер", "Player"),
+                tr("Стиль, обложка и название песни в капсуле", "Style, artwork and song information in the capsule"),
+                color = Tile.Pink, newFeatures = setOf(NewFeature.PLAYER_GRADIENT), onClick = { open(Screen.PLAYER_LOOK) }) { Arrow() }
+        }
 
         SectionHeader(tr("Шрифт", "Font"))
         GroupItem(Pos.Single, Icons.Rounded.FontDownload, tr("Шрифт острова", "Island font"),
@@ -141,8 +152,9 @@ fun LookScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     var card by rememberSaveable { mutableStateOf(false) }
     var scene by rememberSaveable { mutableStateOf(PreviewScene.MUSIC) }
-    Page(tr("Размер и форма", "Size and shape"), onBack, preview = { SettingsPreview(card, scene, onScene = { scene = it }) }) {
-        ChoiceStrip(listOf(false, true), card, { if (it) tr("Карточка", "Card") else tr("Капсула", "Capsule") }) { card = it }
+    Page(tr("Размер и форма", "Size and shape"), onBack, preview = {
+        SettingsPreview(card, scene, onScene = { scene = it }, onCardChange = { card = it })
+    }) {
         if (!card) {
             SectionHeader(tr("Капсула с активностью", "Active capsule"))
             SettingsHint(tr("Прибавка к размеру пустой капсулы. Положение и базовый размер настраиваются на экране «Положение и размер».",
@@ -173,7 +185,7 @@ fun LookScreen(onBack: () -> Unit) {
         }
         SectionHeader(tr("Скругление углов", "Rounded corners"))
         val radius = if (card) s.expandedCornerRadius else s.cornerRadius
-        ChoiceStrip(listOf(true, false), radius < 0, { if (it) tr("Автоматически", "Automatic") else tr("Свой радиус", "Custom radius") }) { auto ->
+        SettingsTabs(listOf(true, false), radius < 0, { if (it) tr("Автоматически", "Automatic") else tr("Свой радиус", "Custom radius") }) { auto ->
             SettingsRepo.update { if (card) copy(expandedCornerRadius = if (auto) -1 else 32) else copy(cornerRadius = if (auto) -1 else height / 2) }
         }
         if (radius >= 0) GroupSlider(Pos.Single, Icons.Rounded.RoundedCorner, tr("Радиус углов", "Corner radius"), radius.toFloat(), if (card) 0f..60f else 0f..45f, "$radius dp", color = Tile.Purple) {
@@ -202,7 +214,14 @@ fun AnimScreen(onBack: () -> Unit) {
 
     Page(tr("Раскрытие острова", "Island expansion"), onBack, action = {
         Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { SettingsRepo.resetAnimations() })
-    }, preview = { SettingsPreview(previewOpen, onExpand = { previewOpen = !previewOpen }) }) {
+    }, preview = {
+        SettingsPreview(previewOpen, onExpand = { previewOpen = !previewOpen }, previewPlacement = true)
+    }) {
+        SectionHeader(tr("Размещение", "Placement"))
+        GroupToggle(Pos.Single, Icons.Rounded.Height, tr("Карточки под строкой состояния", "Cards below the status bar"),
+            tr("В портретной ориентации опускает широкие карточки ниже выреза", "Move wide cards below the cutout in portrait"),
+            s.expandBelowStatusBar, color = Tile.Blue) { SettingsRepo.update { copy(expandBelowStatusBar = it) } }
+        SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
                 badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT }, newFeatures = NewFeature.expansion,
@@ -266,9 +285,6 @@ fun EffectsScreen(onBack: () -> Unit) {
             )
         }
 
-        GroupToggle(Pos.Single, Icons.Rounded.Height, tr("Карточки под строкой состояния", "Cards below the status bar"),
-            tr("В портретной ориентации опускает широкие карточки ниже выреза", "Move wide cards below the cutout in portrait"),
-            s.expandBelowStatusBar, color = Tile.Blue) { SettingsRepo.update { copy(expandBelowStatusBar = it) } }
         SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupToggle(Pos.First, Icons.Rounded.BlurCircular, tr("Размытие при смене", "Blur on change"),
@@ -298,50 +314,80 @@ fun EffectsScreen(onBack: () -> Unit) {
                 s.fxShake, color = Tile.Orange) { v -> SettingsRepo.update { copy(fxShake = v) } }
         }
 
-        SectionHeader(tr("Свечение", "Glow"))
-        Group {
-            GroupToggle(Pos.First, Icons.Rounded.Flare, tr("Свечение обложки", "Artwork glow"),
-                tr("Мягкий ореол цвета обложки вокруг острова, пока играет музыка", "A soft halo in the artwork's color around the island while music plays"),
-                s.fxGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(fxGlow = v) } }
-            if (s.fxGlow) {
-                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Сила", "Intensity"), s.glowStrength.toFloat(), 0f..100f,
-                    "${s.glowStrength}%", color = Tile.Purple) { SettingsRepo.update { copy(glowStrength = it.toInt()) } }
-                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Дальность", "Spread"), s.glowSpread.toFloat(), 0f..32f,
-                    "${s.glowSpread} dp", color = Tile.Purple) { SettingsRepo.update { copy(glowSpread = it.toInt()) } }
-                GroupSlider(Pos.Middle, Icons.Rounded.Flare, tr("Мягкость", "Softness"), s.glowSoftness.toFloat(), 0f..100f,
-                    "${s.glowSoftness}%", color = Tile.Purple) { SettingsRepo.update { copy(glowSoftness = it.toInt()) } }
-                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Пульсация", "Pulse"),
-                    tr("Свечение плавно усиливается и затихает", "The glow slowly brightens and fades"),
-                    s.glowPulse, color = Tile.Purple) { SettingsRepo.update { copy(glowPulse = it) } }
-                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Баланс яркости", "Brightness balance"),
-                    tr("Снижает яркость насыщенных цветов свечения и рамки", "Dims intense glow and border colors"),
-                    s.glowBalance, color = Tile.Purple) { SettingsRepo.update { copy(glowBalance = it) } }
-                GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Свой цвет свечения", "Custom glow color"),
-                    tr("Использовать выбранный цвет для всех обложек", "Use the chosen color for all artwork"),
-                    s.glowCustomColor, color = Tile.Purple) { SettingsRepo.update { copy(glowCustomColor = it) } }
-                if (s.glowCustomColor) Swatches(listOf(0xFFBF5AF2, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF375F, 0xFFFFFFFF), s.glowColor) { value ->
-                    SettingsRepo.update { copy(glowColor = value) }
-                } else GroupToggle(Pos.Middle, Icons.Rounded.Flare, tr("Переливающееся свечение", "Ambient glow"),
-                    tr("Несколько цветов обложки перетекают друг в друга", "Blend several colors from the cover"),
-                    s.glowAmbient, color = Tile.Purple) { SettingsRepo.update { copy(glowAmbient = it) } }
-            }
-            GroupToggle(Pos.Last, Icons.Rounded.Contactless, tr("Волны оплаты", "Payment waves"),
-                tr("Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами на «Оплачено»",
-                    "NFC waves around the island while waiting for the reader, and a burst of sparks on Paid"),
-                s.fxPay, color = Tile.Teal) { v -> SettingsRepo.update { copy(fxPay = v) } }
-        }
+        ArtworkGlowSettings(s)
 
-        SectionHeader(tr("Батарея", "Battery"))
-        GroupToggle(Pos.Single, Icons.Rounded.BatterySaver, tr("Экономия заряда", "Battery saving"),
-            tr("В режиме энергосбережения Android остров сам обходится без живых эффектов",
-                "In Android's battery saver mode the island skips live effects by itself"),
-            s.batterySaver, color = Tile.Green) { v -> SettingsRepo.update { copy(batterySaver = v) } }
+        SectionHeader(tr("Системные эффекты", "System effects"))
+        Group {
+            GroupToggle(Pos.First, Icons.Rounded.Contactless, tr("Волны оплаты", "Payment waves"),
+                tr("Волны NFC и вспышка при успешной оплате", "NFC waves and a flash on successful payment"),
+                s.fxPay, color = Tile.Teal) { v -> SettingsRepo.update { copy(fxPay = v) } }
+            GroupToggle(Pos.Last, Icons.Rounded.BatterySaver, tr("Экономия заряда", "Battery saving"),
+                tr("Отключает живые эффекты в режиме энергосбережения Android",
+                    "Disables live effects in Android's battery saver mode"),
+                s.batterySaver, color = Tile.Green) { v -> SettingsRepo.update { copy(batterySaver = v) } }
+        }
     }
 
     if (rateDialog) {
         ChoiceDialog(tr("Частота эквалайзера", "Equalizer frame rate"), FxRate.entries, s.fxRate, { it.title },
             { v -> SettingsRepo.update { copy(fxRate = v) } }) { rateDialog = false }
     }
+}
+
+private enum class GlowColorMode {
+    ARTWORK, AMBIENT, CUSTOM;
+
+    val title: String get() = when (this) {
+        ARTWORK -> tr("Цвет обложки", "Artwork color")
+        AMBIENT -> tr("Переливающееся свечение", "Ambient glow")
+        CUSTOM -> tr("Свой цвет", "Custom color")
+    }
+}
+
+@Composable
+private fun ArtworkGlowSettings(s: IslandSettings) {
+    var showDetails by rememberSaveable { mutableStateOf(false) }
+    var pickColorMode by rememberSaveable { mutableStateOf(false) }
+    val colorTitle = tr("Цвет свечения", "Glow color")
+    val colorMode = when {
+        s.glowCustomColor -> GlowColorMode.CUSTOM
+        s.glowAmbient -> GlowColorMode.AMBIENT
+        else -> GlowColorMode.ARTWORK
+    }
+    SectionHeader(tr("Свечение", "Glow"))
+    Group {
+        GroupToggle(if (s.fxGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
+            tr("Свечение обложки", "Artwork glow"), tr("Ореол вокруг острова во время музыки", "A halo around the island during playback"),
+            s.fxGlow, color = Tile.Purple) { value -> SettingsRepo.update { copy(fxGlow = value) } }
+        if (s.fxGlow) {
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, colorTitle, colorMode.title, color = Tile.Purple,
+                onClick = { pickColorMode = true }) { Arrow() }
+            if (colorMode == GlowColorMode.CUSTOM) Swatches(
+                listOf(0xFFBF5AF2, 0xFF0A84FF, 0xFF30D158, 0xFFFF9F0A, 0xFFFF375F, 0xFFFFFFFF), s.glowColor,
+            ) { value -> SettingsRepo.update { copy(glowColor = value) } }
+            GroupSlider(Pos.Middle, Icons.Rounded.Opacity, tr("Сила", "Intensity"), s.glowStrength.toFloat(), 0f..100f,
+                "${s.glowStrength}%", color = Tile.Purple) { SettingsRepo.update { copy(glowStrength = it.toInt()) } }
+            GroupItem(if (showDetails) Pos.Middle else Pos.Last, Icons.Rounded.AutoAwesome,
+                tr("Дополнительные параметры", "Advanced settings"), color = Tile.Indigo, onClick = { showDetails = !showDetails }) {
+                Icon(if (showDetails) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = if (showDetails) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), tint = Ui.Sub)
+            }
+            if (showDetails) {
+                GroupSlider(Pos.Middle, Icons.Rounded.WidthNormal, tr("Дальность", "Spread"), s.glowSpread.toFloat(), 0f..32f,
+                    "${s.glowSpread} dp", color = Tile.Purple) { SettingsRepo.update { copy(glowSpread = it.toInt()) } }
+                GroupSlider(Pos.Middle, Icons.Rounded.BlurOn, tr("Мягкость", "Softness"), s.glowSoftness.toFloat(), 0f..100f,
+                    "${s.glowSoftness}%", color = Tile.Purple) { SettingsRepo.update { copy(glowSoftness = it.toInt()) } }
+                GroupToggle(Pos.Middle, Icons.Rounded.Waves, tr("Пульсация", "Pulse"),
+                    null, s.glowPulse, color = Tile.Purple) { SettingsRepo.update { copy(glowPulse = it) } }
+                GroupToggle(Pos.Last, Icons.Rounded.Flare, tr("Баланс яркости", "Brightness balance"),
+                    tr("Приглушает яркие цвета свечения и рамки", "Dims bright glow and border colors"),
+                    s.glowBalance, color = Tile.Purple) { SettingsRepo.update { copy(glowBalance = it) } }
+            }
+        }
+    }
+    if (pickColorMode && s.fxGlow) ChoiceDialog(colorTitle, GlowColorMode.entries, colorMode, { it.title }, { mode ->
+        SettingsRepo.update { copy(glowCustomColor = mode == GlowColorMode.CUSTOM, glowAmbient = mode == GlowColorMode.AMBIENT) }
+    }) { pickColorMode = false }
 }
 
 /** Название шрифта острова для подписи: у своего — имя файла. */

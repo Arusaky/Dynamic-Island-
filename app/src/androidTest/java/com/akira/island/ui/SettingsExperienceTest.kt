@@ -100,4 +100,56 @@ class SettingsExperienceTest {
         compose.onNodeWithText("Для разработчиков").assertExists()
         screenshot("events-debugging")
     }
+
+    @Test fun playerAppearanceHasOneHomeAndUpdatesExistingSettings() {
+        compose.onNodeWithText("Функции").performClick()
+        compose.onNodeWithText("Динамические карточки").performScrollTo().performClick()
+        compose.onNodeWithText("Управление проигрывателем").assertIsDisplayed()
+        compose.onNodeWithText("Стиль плеера").assertDoesNotExist()
+        compose.onNodeWithText("Виниловая обложка").assertDoesNotExist()
+        screenshot("dynamic-cards")
+        compose.onNodeWithContentDescription("Назад").performClick()
+
+        compose.onAllNodesWithText("Оформление").onLast().performClick()
+        compose.onNodeWithText("Плеер").performScrollTo().performClick()
+        compose.onNodeWithText("Стиль плеера").performScrollTo().performClick()
+        compose.onNodeWithText("Волны").performClick()
+        compose.onNodeWithText("Обложка").performScrollTo().performClick()
+        compose.onNodeWithText("Виниловая пластинка").performClick()
+        compose.runOnIdle {
+            assertEquals(PlayerStyle.WAVES, SettingsRepo.current.playerStyle)
+            assertTrue(SettingsRepo.current.vinylArt)
+            assertEquals(VinylStyle.RECORD, SettingsRepo.current.vinylStyle)
+        }
+        screenshot("player-appearance")
+        compose.onNodeWithText("Капсула").performClick()
+        compose.onNodeWithText("Песня в капсуле").performScrollTo().performClick()
+        compose.onNodeWithText("Название и исполнитель").performClick()
+        compose.runOnIdle { assertEquals(CompactTrackInfo.TITLE_ARTIST, SettingsRepo.current.compactTrackInfo) }
+    }
+
+    @Test fun searchOpensTheCapsulePlayerSettings() {
+        compose.onAllNodesWithText("Оформление").onLast().performClick()
+        compose.onNodeWithContentDescription("Поиск по настройкам").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Песня в капсуле")
+        compose.onNodeWithText("Песня в капсуле").performScrollTo().performClick()
+        compose.onNodeWithText("Стиль плеера").assertDoesNotExist()
+        compose.onNodeWithText("Песня в капсуле").assertIsDisplayed()
+    }
+
+    @Test fun cardPlacementIsInExpansionAndGlowDetailsStartCollapsed() {
+        compose.runOnIdle { SettingsRepo.update { copy(fxGlow = true, expandBelowStatusBar = false) } }
+        compose.onAllNodesWithText("Оформление").onLast().performClick()
+        compose.onNodeWithText("Эффекты", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Карточки под строкой состояния").assertDoesNotExist()
+        compose.onNodeWithText("Мягкость").assertDoesNotExist()
+        compose.onNodeWithText("Дополнительные параметры").performScrollTo().performClick()
+        compose.onNodeWithText("Мягкость").performScrollTo().assertIsDisplayed()
+        screenshot("glow-controls")
+        compose.onNodeWithContentDescription("Назад").performClick()
+
+        compose.onNodeWithText("Раскрытие острова").performScrollTo().performClick()
+        compose.onNodeWithText("Карточки под строкой состояния").performScrollTo().performClick()
+        compose.runOnIdle { assertTrue(SettingsRepo.current.expandBelowStatusBar) }
+    }
 }

@@ -27,7 +27,7 @@ import com.akira.island.service.glassBlurRadiusDp
 @Composable
 internal fun BlurStrengthPreview(strength: Int, enabled: Boolean) {
     val radius = with(LocalDensity.current) { glassBlurRadiusDp(strength).dp.toPx() }
-    Box(Modifier.fillMaxWidth().height(88.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF242532))
+    Box(Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF242532))
         .testTag("glass-blur-preview"), contentAlignment=Alignment.Center) {
         Canvas(Modifier.matchParentSize().graphicsLayer {
             renderEffect = if(Build.VERSION.SDK_INT>=31 && enabled && radius>0f)
@@ -37,7 +37,7 @@ internal fun BlurStrengthPreview(strength: Int, enabled: Boolean) {
             for(i in 0..5) drawCircle(if(i%2==0) Color(0xFFF2C681) else Color(0xFFBDEBE5),
                 size.height*.26f, Offset(size.width*(i+.5f)/6f, size.height*(if(i%2==0) .25f else .8f)))
         }
-        Text(tr("Чёткий текст", "Sharp text"), color=Color.White, fontSize=16.sp,
-            modifier=Modifier.background(Color.Black.copy(alpha=.4f),RoundedCornerShape(12.dp)).padding(horizontal=14.dp,vertical=8.dp))
+        Text(tr("Чёткий текст", "Sharp text"), color=Color.White, fontSize = 13.sp,
+            modifier=Modifier.background(Color.Black.copy(alpha=.4f),RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }

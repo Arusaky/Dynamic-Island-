@@ -62,7 +62,7 @@ internal fun ambientColors(art: ImageBitmap): IntArray? = runCatching {
 
 /**
  * Мягкая сетка AMBIENT_GRID × AMBIENT_GRID вокруг одного базового цвета — для активностей без обложки
- * (зарядка, таймер, погода, звонок, фонарик и т. д.), чтобы рамка Ambient переливалась и для них.
+ * чтобы свечение работало и без обложки.
  */
 internal fun ambientColorsFromTint(argb: Int): IntArray {
     val base = FloatArray(3)
@@ -88,9 +88,6 @@ class AmbientGlow {
     private val bitmap: Bitmap = Bitmap.createBitmap(AMBIENT_GRID, AMBIENT_GRID, Bitmap.Config.ARGB_8888)
     private val shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val matrix = android.graphics.Matrix()
-    // У рамки свой шейдер: у свечения другой масштаб (в него входит дальность)
-    private val edgeShader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-    private val edgeMatrix = android.graphics.Matrix()
     private var from: IntArray? = null
     private var to: IntArray? = null
     private val mixed = IntArray(count)
@@ -136,17 +133,7 @@ class AmbientGlow {
     private val glowBrush = object : ShaderBrush() {
         override fun createShader(size: Size): Shader = shader
     }
-    private val rimBrush = object : ShaderBrush() {
-        override fun createShader(size: Size): Shader = edgeShader
-    }
     internal val scratchPath = Path()
-    /** Кисть рамки: обложка, растянутая ровно по острову, каждая сторона — цветом своего края. */
-    fun edgeBrush(size: Size): ShaderBrush {
-        refresh()
-        edgeMatrix.setScale(size.width / AMBIENT_GRID, size.height / AMBIENT_GRID)
-        edgeShader.setLocalMatrix(edgeMatrix)
-        return rimBrush
-    }
 
     /** Кисть, растягивающая сетку на область свечения (от -reach до размера + reach). */
     fun brush(size: Size, reach: Float): ShaderBrush {

@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.akira.island.ui.screens
 
 import androidx.compose.foundation.background
@@ -27,9 +29,12 @@ import com.akira.island.data.SettingsRepo
 import com.akira.island.island.AppearancePreview
 import com.akira.island.island.ISLAND_PAD_DP
 import com.akira.island.island.softExpansion
+import com.akira.island.island.statusBarHeight
 import com.akira.island.island.expandedWidth
 import com.akira.island.island.IslandType
 import com.akira.island.island.PreviewScene
+import com.akira.island.ui.LocalCompactSettings
+import com.akira.island.ui.SettingsTabs
 import com.akira.island.ui.Ui
 
 /** Pinned local examples do not post events or change any live playback/notification state. */
@@ -44,36 +49,55 @@ fun SettingsPreview(
     notificationStyle: Boolean = false,
     twoActivities: Boolean = false,
     respectVisibility: Boolean = false,
+    onCardChange: ((Boolean) -> Unit)? = null,
+    previewPlacement: Boolean = false,
 ) {
     val s by SettingsRepo.state.collectAsState()
+    val compact = LocalCompactSettings.current
     val context = LocalContext.current
     val softPreview = onExpand != null && s.softExpansion
+    val fixedViewport = previewPlacement || softPreview
+    val dropRoom = if (previewPlacement) (statusBarHeight() + 4.dp - s.topOffsetDp.dp).coerceAtLeast(0.dp) else 0.dp
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     var light by remember { mutableStateOf(GlassTilt.Zero) }
     val lightX by animateFloatAsState(light.x, spring(dampingRatio = 1f, stiffness = 250f), label = "glassLightX")
     val lightY by animateFloatAsState(light.y, spring(dampingRatio = 1f, stiffness = 250f), label = "glassLightY")
     LaunchedEffect(s.liquidGlass, s.reduceEffects) { light = GlassTilt.Zero }
     LaunchedEffect(s) { IslandType.apply(context, s) }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF464361), Color(0xFF262B3A)))).padding(12.dp)) {
+    val palette = if (compact) listOf(Color(0xFF34334B), Color(0xFF252836)) else listOf(Color(0xFF464361), Color(0xFF262B3A))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(if (compact) 16.dp else 24.dp))
+        .background(Brush.linearGradient(palette)).padding(if (compact) 10.dp else 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Живой пример", "Live preview"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.weight(1f))
             if (onExpand != null) TextButton(onClick = onExpand, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
                 Text(if (card) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand"), color = Color.White, fontSize = 12.sp)
-            } else Text(if (event != null) tr("Пример события", "Sample event") else if (twoActivities && scene != PreviewScene.IDLE && scene != PreviewScene.MESSAGE) tr("Музыка + таймер", "Music + timer") else if (card) tr("Раскрытая карточка", "Expanded card") else tr("Капсула", "Capsule"), color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            } else if (onCardChange == null) {
+                val label = when {
+                    event != null -> tr("Пример события", "Sample event")
+                    twoActivities && scene != PreviewScene.IDLE && scene != PreviewScene.MESSAGE -> tr("Музыка + таймер", "Music + timer")
+                    card -> tr("Раскрытая карточка", "Expanded card")
+                    else -> tr("Капсула", "Capsule")
+                }
+                Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
+            }
         }
-        Box(Modifier.fillMaxWidth().height(if (card || softPreview) 155.dp else 85.dp), contentAlignment = Alignment.Center) {
+        val previewHeight = when {
+            previewPlacement -> 148.dp
+            card || softPreview -> if (compact) 128.dp else 155.dp
+            else -> if (compact) 62.dp else 85.dp
+        }
+        Box(Modifier.fillMaxWidth().height(previewHeight), contentAlignment = Alignment.Center) {
             // Preview the real dimensions, then scale down only to fit the sample board.
             if (!eventShown || respectVisibility && scene == PreviewScene.IDLE && s.hideIdle) Text(tr("Пример скрыт", "Preview hidden"), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp)
             else Layout(content = { AppearancePreview(s, card, scene, event, notificationStyle, twoActivities,
                 light = GlassTilt(lightX, lightY),
                 onLight = if (s.liquidGlass && !s.reduceEffects) ({ light = it }) else null,
-                fixedViewport = softPreview) }) { measurables, constraints ->
+                fixedViewport = fixedViewport) }) { measurables, constraints ->
                 val max = 600.dp.roundToPx()
                 // Keep the camera in the same place and at the same scale throughout the expansion preview.
-                val viewport = if (softPreview) Constraints.fixed(
+                val viewport = if (fixedViewport) Constraints.fixed(
                     (expandedWidth(screenWidth, s) + (2 * ISLAND_PAD_DP).dp).roundToPx().coerceIn(1, max),
-                    (210.dp * (s.contentScale / 100f) + (s.heightDp + 2 * ISLAND_PAD_DP).dp)
+                    (210.dp * (s.contentScale / 100f) + (s.heightDp + 2 * ISLAND_PAD_DP).dp + dropRoom)
                         .roundToPx().coerceIn(1, max),
                 ) else Constraints(maxWidth = max, maxHeight = max)
                 val p = measurables.single().measure(viewport)
@@ -83,7 +107,7 @@ fun SettingsPreview(
                 layout(w, h) { p.placeWithLayer(0, 0) { scaleX = k; scaleY = k; transformOrigin = TransformOrigin(0f, 0f) } }
             }
         }
-        if (onScene != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        if (onScene != null) FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             listOf(PreviewScene.IDLE, PreviewScene.MUSIC, PreviewScene.MESSAGE, PreviewScene.TIMER).forEach { candidate ->
                 TextButton(onClick = { onScene(candidate) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) {
                     Text(when (candidate) {
@@ -104,4 +128,6 @@ fun SettingsPreview(
             color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp, lineHeight = 14.sp,
         )
     }
+    if (onCardChange != null) SettingsTabs(listOf(false, true), card,
+        { if (it) tr("Карточка", "Card") else tr("Капсула", "Capsule") }, onCardChange)
 }

@@ -51,17 +51,44 @@ class PrAdditionSettingsCompatibilityTest {
         assertFalse(matte.withMaterial(IslandMaterial.PLAIN).usesBackdropBlur)
     }
 
+    @Test fun removedPreferencesAreIgnoredAndOtherAppearanceSettingsSurvive() {
+        val restored = json.decodeIslandSettings(
+            """{"outlineAmbient":true,"outlineAmbientExpandedOnly":true,"keepSizeCenter":false,"outline":true,"outlineFromArt":true,"glowAmbient":true,"frostedGlass":true,"expandBelowStatusBar":true,"playerStyle":"WAVES","fineOffsetY":100,"fineHeight":300}""",
+        )
+        assertTrue(restored.resolveOutline(false).visible)
+        assertTrue(restored.resolveOutline(false).fromActivity)
+        assertTrue(restored.glowAmbient)
+        assertTrue(restored.expandBelowStatusBar)
+        assertEquals(IslandMaterial.FROSTED, restored.material)
+        assertEquals(PlayerStyle.WAVES, restored.playerStyle)
+        val saved = json.encodeToString(restored)
+        assertFalse(saved.contains("outlineAmbient"))
+        assertFalse(saved.contains("keepSizeCenter"))
+        val resized = restored.withCalibrationHeight(340)
+        assertEquals(80, resized.fineOffsetY)
+        assertEquals(25f, resized.topOffsetDp + resized.heightDp / 2f, 0.0001f)
+    }
+
     @Test fun resizingAroundCenterDoesNotDriftAcrossFineSteps() {
-        val settings = IslandSettings(keepSizeCenter = true, fineOffsetY = 100, fineHeight = 300)
-        val resized = (301..320).fold(settings) { value, height -> value.withCalibrationHeight(height) }
+        val settings = IslandSettings(fineOffsetY = 100, fineHeight = 300)
+        val center = settings.topOffsetDp + settings.heightDp / 2f
+        val resized = (301..320).fold(settings) { value, height ->
+            value.withCalibrationHeight(height).also {
+                assertEquals(center, it.topOffsetDp + it.heightDp / 2f, 0.0001f)
+            }
+        }
         assertEquals(90, resized.fineOffsetY)
         assertEquals(0, resized.sizeCenterRemainder)
         assertEquals(100, resized.withCalibrationHeight(300).fineOffsetY)
     }
 
     @Test fun centeringKeepsNotchAndClampsTheTop() {
-        val settings = IslandSettings(keepSizeCenter = true, fineOffsetY = -95, fineHeight = 300)
-        assertEquals(-100, settings.withCalibrationHeight(800).fineOffsetY)
-        assertEquals(-95, settings.copy(notch = true).withCalibrationHeight(800).fineOffsetY)
+        val settings = IslandSettings(fineOffsetY = -95, fineHeight = 300)
+        assertEquals(-10f, settings.withCalibrationHeight(800).topOffsetDp, 0.0001f)
+        assertEquals(120f, settings.copy(fineOffsetY = 1200).withCalibrationHeight(180).topOffsetDp, 0.0001f)
+        val notch = settings.copy(notch = true, fineNotchOffsetY = 27)
+        val resized = notch.withCalibrationHeight(800)
+        assertEquals(80f, resized.heightDp, 0.0001f)
+        assertEquals(notch.topOffsetDp, resized.topOffsetDp, 0.0001f)
     }
 }

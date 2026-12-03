@@ -6,6 +6,7 @@ import com.akira.island.core.tr
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.encodeToString
@@ -378,8 +379,6 @@ data class IslandSettings(
     val glowAmbient: Boolean = false,
     val glowColor: Long = 0xFFBF5AF2,
     val glowBalance: Boolean = false,
-    val outlineAmbient: Boolean = false,
-    val outlineAmbientExpandedOnly: Boolean = false,
     /** Волны NFC вокруг острова, пока ждём терминал, и вспышка с искрами, когда оплата прошла */
     val fxPay: Boolean = true,
     /** Капсула вздрагивает при смене режима звука, колокольчик звонящего таймера качается */
@@ -534,7 +533,6 @@ data class IslandSettings(
     // Tenths of a dp. Null preserves the whole-dp values saved by earlier versions.
     val fineWidth: Int? = null,
     val fineHeight: Int? = null,
-    val keepSizeCenter: Boolean = false,
     val sizeCenterRemainder: Int = 0,
     val fineOffsetX: Int? = null,
     val fineOffsetY: Int? = null,
@@ -566,7 +564,10 @@ data class IslandSettings(
     val topOffsetDp: Float get() = if (notch) {
         fineNotchOffsetY?.coerceIn(-100, 300)?.div(10f) ?: notchOffsetY.coerceIn(-10, 30).toFloat()
     } else {
-        fineOffsetY?.coerceIn(-100, 1200)?.div(10f) ?: offsetY.toFloat()
+        fineOffsetY?.let { fine ->
+            val top = fine.coerceIn(-100, 1200)
+            (2 * top + sizeCenterRemainder.coerceIn(0, 1)).coerceAtMost(2400) / 20f
+        } ?: offsetY.toFloat()
     }
     val topOffset: Int get() = kotlin.math.round(topOffsetDp).toInt()
 
@@ -725,11 +726,10 @@ object SettingsRepo {
 internal fun IslandSettings.withCalibrationHeight(value: Int): IslandSettings {
     val next = value.coerceIn(180, 900)
     val resized = copy(height = next / 10, fineHeight = next)
-    if (!keepSizeCenter || notch) return resized.copy(sizeCenterRemainder = 0)
-    val previousTop = (fineOffsetY ?: offsetY * 10).coerceIn(-100, 1200)
-    val previousHeight = (fineHeight ?: height * 10).coerceIn(180, 900)
-    val twiceTop = 2 * previousTop + previousHeight - next + sizeCenterRemainder.coerceIn(0, 1)
-    val target = Math.floorDiv(twiceTop, 2)
-    val top = target.coerceIn(-100, 1200)
-    return resized.copy(offsetY = top / 10, fineOffsetY = top, sizeCenterRemainder = if (top == target) twiceTop - 2 * top else 0)
+    val currentHeight = (heightDp * 10).roundToInt()
+    if (notch || next == currentHeight) return resized
+    val currentTop = (topOffsetDp * 20).roundToInt()
+    val nextTop = (currentTop + currentHeight - next).coerceIn(-200, 2400)
+    val top = Math.floorDiv(nextTop, 2)
+    return resized.copy(offsetY = top / 10, fineOffsetY = top, sizeCenterRemainder = nextTop - 2 * top)
 }

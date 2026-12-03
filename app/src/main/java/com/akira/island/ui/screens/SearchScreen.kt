@@ -11,6 +11,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.akira.island.core.Lang
 import com.akira.island.core.tr
+import com.akira.island.data.CompactTrackInfo
+import com.akira.island.data.PlayerStyle
+import com.akira.island.data.VinylStyle
 import com.akira.island.data.matchesSettingsSearch
 import com.akira.island.ui.*
 
@@ -56,11 +59,21 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Положение и размер", "Position and size"), appearance, Screen.SIZE, "камера вырез капля отступ сверху смещение notch camera ширина высота top offset position width height"),
         SearchItem(tr("Размер и форма", "Size and shape"), appearance, Screen.LOOK, "радиус скругление углы карточка текст icons radius rounded corners card scale"),
         SearchItem(tr("Цвет и рамка", "Color and border"), appearance, Screen.COLORS, "заливка контур стороны прозрачность тень градиент fill outline opacity shadow gradient"),
-        SearchItem(tr("Градиент плеера", "Player gradient"), appearance, Screen.COLORS, "обложка фон блик музыка touch artwork player background"),
+        SearchItem(tr("Стиль плеера", "Player style"), appearance, Screen.PLAYER_LOOK,
+            PlayerStyle.entries.joinToString(" ") { it.title }),
+        SearchItem(tr("Обложка", "Artwork"), appearance, Screen.PLAYER_LOOK,
+            VinylStyle.entries.joinToString(" ") { it.title }),
+        SearchItem(tr("Песня в капсуле", "Song in the capsule"), appearance, Screen.PLAYER_CAPSULE,
+            (CompactTrackInfo.entries.map { it.title } + listOf(
+                tr("Ограничить ширину капсулы", "Limit capsule width"),
+                tr("Ширина капсулы с песней", "Capsule width with song"),
+            )).joinToString(" ")),
+        SearchItem(tr("Градиент плеера", "Player gradient"), appearance, Screen.PLAYER_LOOK, "обложка фон блик музыка touch artwork player background"),
         SearchItem(tr("Цвет текста", "Text color"), appearance, Screen.COLORS, "цвет шрифт текст капсула карточка сводка font text color capsule card brief"),
         SearchItem("Liquid Glass", appearance, Screen.COLORS, "стекло плотность блики прозрачность glass reflections density material"),
         SearchItem(tr("Шрифт острова", "Island font"), appearance, Screen.FONT, "системный жирный начертание текст font bold typeface text"),
         SearchItem(tr("Раскрытие острова", "Island expansion"), appearance, Screen.ANIM, "жидкое анимация пружина упругость скорость liquid expansion animation spring motion speed elasticity HyperOS"),
+        SearchItem(tr("Карточки под строкой состояния", "Cards below the status bar"), appearance, Screen.ANIM, "положение статус бар размещение placement wide card"),
         SearchItem(tr("Эффекты", "Effects"), appearance, Screen.EFFECTS, "эквалайзер кадры батарея свечение blur fps frame rate battery glow equalizer"),
         SearchItem(tr("Динамические карточки", "Dynamic cards"), features, Screen.CARDS, "музыка плеер звонок таймер диктофон music player call timer recorder navigation навигация"),
         SearchItem(tr("Приложения для плеера", "Media apps"), features, Screen.CARDS, "фильтр музыка плеер выбранные apps filter playback"),

@@ -154,12 +154,13 @@ class PrAdditionsIntegrationDeviceTest {
             SettingsRepo.update { copy(textColorEnabled = true, textColor = original, glassBlurStrength = 72) }
             compose.activity.setContent { IslandTheme { ColorsScreen {} } }
         }
-        compose.onAllNodesWithTag("open-hsv-picker").onFirst().performScrollTo().performClick()
+        val textColorPicker = compose.onNode(hasTestTag("open-hsv-picker") and hasAnyAncestor(hasTestTag("text-color-swatches")))
+        textColorPicker.performScrollTo().performClick()
         compose.onNodeWithTag("hsv-hue").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
         compose.runOnIdle { assertEquals(original, SettingsRepo.current.textColor) }
         compose.onNodeWithTag("hsv-cancel").performClick()
         compose.runOnIdle { assertEquals(original, SettingsRepo.current.textColor) }
-        compose.onAllNodesWithTag("open-hsv-picker").onFirst().performClick()
+        textColorPicker.performScrollTo().performClick()
         compose.onNodeWithTag("hsv-hue").performSemanticsAction(SemanticsActions.SetProgress) { it(120f) }
         compose.onNodeWithTag("hsv-saturation").performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
         compose.onNodeWithTag("hsv-value").performSemanticsAction(SemanticsActions.SetProgress) { it(.5f) }

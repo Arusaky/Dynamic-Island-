@@ -11,12 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Height
@@ -32,7 +31,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,8 +47,10 @@ import com.akira.island.island.rememberHaptic
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupStepSlider
 import com.akira.island.ui.GroupToggle
+import com.akira.island.ui.IconAction
 import com.akira.island.ui.Page
 import com.akira.island.ui.Pos
+import com.akira.island.ui.SectionHeader
 import com.akira.island.ui.Tile
 import com.akira.island.ui.Ui
 
@@ -97,16 +97,11 @@ fun SizeScreen(onBack: () -> Unit) {
             tr("Положение и размер", "Position and size"),
             onBack = cancel,
             action = {
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).background(Ui.Card).clickable {
-                        set { withPlacement(IslandSettings()) }
-                    },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Rounded.Restore, tr("Сбросить", "Reset"), tint = Ui.Text)
-                }
+                IconAction(Icons.Rounded.Restore, tr("Сбросить", "Reset")) { set { withPlacement(IslandSettings()) } }
             },
+            bottomSpace = 84.dp,
         ) {
+            SectionHeader(tr("Положение", "Position"))
             Group {
                 // Камера слева или справа — сдвиньте капсулу к ней; широкие плашки всё равно остаются на экране
                 GroupStepSlider(
@@ -126,19 +121,15 @@ fun SizeScreen(onBack: () -> Unit) {
                     s.notch, color = Tile.Teal,
                 ) { v -> set { copy(notch = v) } }
             }
-            Spacer(Modifier.height(16.dp))
+            SectionHeader(tr("Размер", "Size"))
             Group {
                 GroupStepSlider(Pos.First, Icons.Rounded.Straighten, tr("Ширина", "Width"), s.fineWidth ?: s.width * 10, 500..4000,
                     color = Tile.Purple, newFeature = NewFeature.FINE_SIZE) { v ->
                     set { copy(width = v / 10, fineWidth = v) }
                 }
-                GroupStepSlider(if (s.notch) Pos.Last else Pos.Middle, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
+                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
                     set { withCalibrationHeight(v) }
                 }
-                if (!s.notch) GroupToggle(Pos.Last, Icons.Rounded.Height,
-                    tr("Сохранять центр при изменении высоты", "Keep center when resizing"),
-                    tr("Верх и низ капсулы меняются вокруг камеры", "Resize both edges around the camera"),
-                    s.keepSizeCenter, color = Tile.Pink) { value -> set { copy(keepSizeCenter = value) } }
             }
         }
 
@@ -146,12 +137,12 @@ fun SizeScreen(onBack: () -> Unit) {
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 24.dp)
-                .shadow(12.dp, CircleShape)
-                .clip(CircleShape)
+                .padding(bottom = 14.dp)
+                .shadow(6.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .background(Ui.Primary)
                 .clickable { haptic(); onBack() }
-                .padding(horizontal = 30.dp, vertical = 16.dp),
+                .padding(horizontal = 24.dp, vertical = 13.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Rounded.Check, null, tint = Ui.OnPrimary, modifier = Modifier.size(22.dp))
@@ -164,7 +155,7 @@ fun SizeScreen(onBack: () -> Unit) {
 /** Всё, что настраивается на этом экране, — из [from]: для «назад» и «Сбросить». */
 private fun IslandSettings.withPlacement(from: IslandSettings) =
     copy(offsetX = from.offsetX, offsetY = from.offsetY, notchOffsetY = from.notchOffsetY,
-        width = from.width, height = from.height, notch = from.notch, keepSizeCenter = from.keepSizeCenter,
+        width = from.width, height = from.height, notch = from.notch,
         sizeCenterRemainder = from.sizeCenterRemainder,
         fineWidth = from.fineWidth, fineHeight = from.fineHeight, fineOffsetX = from.fineOffsetX,
         fineOffsetY = from.fineOffsetY, fineNotchOffsetY = from.fineNotchOffsetY)

@@ -1,6 +1,5 @@
 package com.akira.island.island
 
-import com.akira.island.data.resolveOutline
 import com.akira.island.data.CompactTrackInfo
 import com.akira.island.data.PlayerStyle
 import androidx.compose.animation.core.animate
@@ -726,26 +725,23 @@ internal fun IslandBody(
         Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
     // Свечение цвета обложки, пока играет музыка («Эффекты»): с треком цвет плавно меняется, с паузой гаснет
-    val playingArt = (primary as? Act.MediaA)?.m?.takeIf { it.playing }?.accent
+    val playingMedia = (primary as? Act.MediaA)?.m?.takeIf { it.playing }
     val lastArt = remember { arrayOf(Color.White) }
-    if (playingArt != null) lastArt[0] = playingArt
-    val glowOn = s.fxGlow && !s.reduceEffects && !calibrating && playingArt != null
+    if (playingMedia != null) lastArt[0] = playingMedia.accent
+    val glowOn = s.fxGlow && !s.reduceEffects && !calibrating && playingMedia != null
     val glowAlpha = animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
     val glowTint = animateColorAsState(if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
     val glowClock = rememberFxClock(glowOn && s.glowPulse)
     val ambientOn = glowOn && s.glowAmbient && !s.glowCustomColor
-    val outline = remember(s, large) { s.resolveOutline(large) }
-    val ambientEdge = !calibrating && s.outlineAmbient && outline.visible && outline.fromActivity &&
-        (!s.outlineAmbientExpandedOnly || large)
-    val ambient = if (ambientOn || ambientEdge) remember { AmbientGlow() } else null
-    val ambientBitmap = if (ambient != null) primary.ambientBitmap() else null
-    val ambientFallback = accent ?: Color(outline.color)
-    LaunchedEffect(ambient, ambientBitmap, ambientFallback, s.reduceEffects) {
-        if (ambient == null) return@LaunchedEffect
+    val ambient = if (ambientOn) remember { AmbientGlow() } else null
+    val ambientBitmap = playingMedia?.art
+    val ambientFallback = playingMedia?.accent
+    LaunchedEffect(ambient, ambientBitmap, ambientFallback) {
+        if (ambient == null || ambientFallback == null) return@LaunchedEffect
         val colors = ambientBitmap?.let { withContext(Dispatchers.Default) { ambientColors(it) } }
         val first = !ambient.ready
         ambient.retarget(colors ?: ambientColorsFromTint(ambientFallback.toArgb()))
-        if (first || s.reduceEffects) ambient.progress = 1f
+        if (first) ambient.progress = 1f
         else animate(0f, 1f, animationSpec = tween(500, easing = FastOutSlowInEasing)) { value, _ -> ambient.progress = value }
     }
 
@@ -863,8 +859,7 @@ internal fun IslandBody(
                 if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
                 else Modifier.islandSurface(s, large, shape, accent,
                     tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value },
-                    artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation,
-                    ambient = ambient.takeIf { ambientEdge }),
+                    artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation),
             )
             .then(
                 if (egg && !calibrating) {
@@ -1242,18 +1237,6 @@ private fun Act.surfaceAccent(): Color? = when (this) {
 
 private fun glowBreath(timeMs: Long): Float =
     0.85f + 0.15f * kotlin.math.sin(2 * Math.PI * (timeMs % 3_200L) / 3_200.0).toFloat()
-
-private fun Act.ambientBitmap(): androidx.compose.ui.graphics.ImageBitmap? = when (this) {
-    is Act.MediaA -> m.art
-    is Act.NoticeA -> n.message?.avatar ?: n.message?.appIcon ?: n.appIcon
-    is Act.InboxA -> items.firstOrNull()?.let { it.avatar ?: it.appIcon }
-    is Act.CallA -> c.avatar
-    is Act.LiveA -> l.art ?: l.icon
-    is Act.ProgressA -> p.icon
-    is Act.ChronoA -> c.icon
-    is Act.PayA -> p.icon
-    else -> null
-}
 
 @Composable
 private fun Bubble(act: Act, s: IslandSettings) {
