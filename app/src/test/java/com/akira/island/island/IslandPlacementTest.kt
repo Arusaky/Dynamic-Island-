@@ -5,8 +5,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.unit.dp
+import com.akira.island.core.BatteryInfo
 
 class IslandPlacementTest {
+    @Test fun idleAndActiveCapsulesUseTheirOwnHeightWhenPlacingTheSecondActivity() {
+        val settings = IslandSettings(fineHeight = 287, activeExtra = 12)
+        assertEquals(28.7f, compactCapsuleHeight(Act.Idle, settings).value, 0.001f)
+        assertEquals(40.7f, compactCapsuleHeight(Act.ChargingA(BatteryInfo(75)), settings).value, 0.001f)
+    }
+
     @Test fun expandingOverTheBubbleKeepsItsAnchorOnEitherSide() {
         for (left in listOf(false, true)) {
             val compact = islandPlacement(400, 128, 128, 32, 38, 12, 0, left)

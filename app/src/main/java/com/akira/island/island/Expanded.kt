@@ -209,10 +209,11 @@ private fun InboxExpanded(items: List<InboxItem>) {
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable {
-                        if (!Controls.send(context, item.intent)) Controls.openApp(context, item.pkg)
-                        Inbox.remove(item.key)
-                        Controls.collapse()
+                    .clickable(enabled = !locked) {
+                        if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
+                            Inbox.remove(item.key)
+                            Controls.collapse()
+                        }
                     }
                     .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

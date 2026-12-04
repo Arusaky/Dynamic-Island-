@@ -153,6 +153,9 @@ val Digits: TextStyle
 /** Высота капсулы, когда в ней что-то есть: чуть толще пустой, чтобы не выглядеть тонкой полоской. */
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
+internal fun compactCapsuleHeight(act: Act, s: IslandSettings): Dp =
+    if (act is Act.Idle) s.heightDp.dp else activeHeight(s)
+
 /** Свободное место над камерой посередине — содержимое туда не заходит. */
 fun compactGap(s: IslandSettings): Dp = s.cameraGap.dp.coerceAtLeast(8.dp)
 
@@ -182,7 +185,7 @@ fun CompactContent(act: Act, s: IslandSettings, wideWidth: Dp, belowStatusBar: B
 
 @Composable
 private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, belowStatusBar: Boolean) {
-    val h = activeHeight(s)
+    val h = compactCapsuleHeight(act, s)
     val gap = compactGap(s)
     val side = sideMax(s)
     val icon = h * 0.5f
@@ -195,14 +198,14 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
             if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
                 val rate by com.akira.island.service.NetworkRates.state.collectAsState()
-                CompactRow(s.heightDp.dp, gap, side,
+                CompactRow(h, gap, side,
                     left = { IdleNetworkText("↓", rate?.incoming, Tints.Blue) },
                     right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
                 )
             } else if (s.idleClockBattery) {
                 val now = rememberWallNow(1000)
                 val context = LocalContext.current
-                CompactRow(s.heightDp.dp, gap, side,
+                CompactRow(h, gap, side,
                     left = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (s.evLock && keyguard) {
@@ -222,7 +225,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                         }
                     },
                 )
-            } else Box(Modifier.size(s.widthDp.dp, s.heightDp.dp), contentAlignment = Alignment.CenterStart) {
+            } else Box(Modifier.size(s.widthDp.dp, h), contentAlignment = Alignment.CenterStart) {
                 AnimatedVisibility(s.evLock && keyguard, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                     Icon(Ios.lock, null, tint = Color.White, modifier = Modifier.padding(start = s.heightDp.dp * 0.38f).size(s.heightDp.dp * 0.46f))
                 }

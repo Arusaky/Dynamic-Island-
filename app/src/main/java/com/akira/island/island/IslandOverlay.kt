@@ -400,7 +400,8 @@ fun IslandOverlay(
     if (secondary != null) lastSecondary[0] = secondary
     val bubbleVisible = secondary != null && !showExpanded
     // Место под пузырь читается при измерении: кадр анимации не пересобирает остров
-    val slot = animateDpAsState(if (bubbleVisible) activeHeight(s) + 6.dp else 0.dp, islandSpec(s), label = "slot")
+    val slot = animateDpAsState(if (bubbleVisible) compactCapsuleHeight(primary, s) + 6.dp else 0.dp,
+        islandSpec(s), label = "slot")
 
     val pinAvailable = pinned != null && acts.any { it.id == pinned && !it.transient }
     LaunchedEffect(pinned, pinAvailable, s.bubble, s.bubbleGestures) {
@@ -550,6 +551,7 @@ internal fun IslandRow(
     val wrapPreview = LocalIslandPreview.current && !fixedViewport
     val left = s.bubbleSide == BubbleSide.LEFT
     val detail by IslandBus.messageDetail.collectAsState()
+    val bubbleDiameter = compactCapsuleHeight(primary, s)
     val landscape = !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value
     val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
         shouldDropBelowStatusBar(primary, showExpanded, s, detail && !LocalIslandPreview.current)
@@ -559,7 +561,7 @@ internal fun IslandRow(
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
-            BubbleSlot(bubbleVisible, bubbleAct, s, onBubbleBounds, left)
+            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left)
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow)
         },
@@ -567,7 +569,7 @@ internal fun IslandRow(
         val pad = ISLAND_PAD_DP.dp.roundToPx()
         val offset = s.offsetXDp.dp.roundToPx()
         val bubbleSpace = if (primary is Act.MediaA && !showExpanded && bubbleVisible &&
-            s.compactTrackInfo != CompactTrackInfo.NONE) (activeHeight(s) + 6.dp).roundToPx() else 0
+            s.compactTrackInfo != CompactTrackInfo.NONE) (bubbleDiameter + 6.dp).roundToPx() else 0
         val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
             else islandBodyWidthLimit(constraints.maxWidth, pad, bubbleSpace)
         val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
@@ -632,7 +634,7 @@ internal fun islandPlacement(
 }
 
 @Composable
-private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, onBounds: (Rect) -> Unit, left: Boolean) {
+private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, onBounds: (Rect) -> Unit, left: Boolean) {
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
     Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
@@ -653,7 +655,7 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, onBounds:
         ) {
             if (act != null) Box(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
-            }) { Bubble(act, s) }
+            }) { IslandTextTheme(s) { BubbleContent(act, s, diameter) } }
         }
     }
 }
@@ -1171,7 +1173,11 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
                 when (s.tapAction) {
                     TapAction.OPEN_APP, TapAction.DISMISS_NOTIFICATION -> perform(context, s.tapAction, act)
                     TapAction.NOTHING -> Unit
-                    else -> IslandBus.messageDetail.value = true
+                    else -> {
+                        if (IslandBus.notice.value?.id != act.n.id) return
+                        if (IslandBus.messageDetail.value) Controls.openNotice(context, act.n)
+                        else IslandBus.messageDetail.value = true
+                    }
                 }
                 return
             }
@@ -1241,13 +1247,7 @@ private fun glowBreath(timeMs: Long): Float =
     0.85f + 0.15f * kotlin.math.sin(2 * Math.PI * (timeMs % 3_200L) / 3_200.0).toFloat()
 
 @Composable
-private fun Bubble(act: Act, s: IslandSettings) {
-    IslandTextTheme(s) { BubbleContent(act, s) }
-}
-
-@Composable
-private fun BubbleContent(act: Act, s: IslandSettings) {
-    val h = activeHeight(s)
+private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val haptic = rememberHaptic()
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current

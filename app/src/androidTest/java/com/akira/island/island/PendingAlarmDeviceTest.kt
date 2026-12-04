@@ -27,7 +27,7 @@ class PendingAlarmDeviceTest {
         try {
             compose.runOnUiThread {
                 SettingsRepo.update { IslandSettings(language=AppLanguage.EN, cardAlarm=true, bubble=true,
-                    reduceEffects=true, hideIdle=true, autoUpdateCheck=false, historyMinutes=0,
+                    reduceEffects=true, hideIdle=true, autoUpdateCheck=false, historyMinutes=0, fineHeight=287, activeExtra=12,
                     cardMedia=false,cardCharging=false,cardLive=false,cardCall=false,cardProgress=false,cardTorch=false) }
                 ExtrasRepo.update { ExtraSettings() }
                 IslandBus.notice.value=null; IslandBus.locked.value=false
@@ -40,6 +40,7 @@ class PendingAlarmDeviceTest {
             compose.onNodeWithContentDescription("Alarm").assertIsDisplayed()
             compose.onRoot().captureToImage()
             assertTrue(body.get().width>0); assertTrue(bubble.get().width>0)
+            assertEquals(body.get().height, bubble.get().height, 1f)
             compose.onRoot().performTouchInput { click(body.get().center) }
             compose.runOnIdle { assertTrue(IslandBus.expanded.value); assertEquals("idle",IslandBus.focus.value) }
             compose.runOnUiThread { Controls.collapse() }

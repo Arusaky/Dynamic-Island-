@@ -66,6 +66,56 @@ class FeedbackRegressionTest {
         File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    @Test fun failedNotificationLaunchKeepsTheMessageAvailable() {
+        val context = compose.activity
+        val expired = PendingIntent.getActivity(context, 95, Intent(context, MainActivity::class.java).setAction("expired-message"),
+            PendingIntent.FLAG_IMMUTABLE).also { it.cancel() }
+        val message = AppMessage("expired", "example.missing.player", "Messages", "Hello", null, null, expired)
+        val notice = Notice("Messages", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        compose.runOnIdle {
+            IslandBus.notice.value = notice
+            IslandBus.messageDetail.value = true
+            try {
+                Controls.openNotice(context, notice)
+                assertEquals(notice, IslandBus.notice.value)
+                assertTrue(IslandBus.messageDetail.value)
+            } finally {
+                IslandBus.messageDetail.value = false
+                IslandBus.notice.value = null
+            }
+        }
+    }
+
+    @Test fun secondMessageTapDispatchesTheNotificationTarget() {
+        val context = compose.activity
+        val target = PendingIntent.getBroadcast(context, 96, Intent("message-open-test").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        val message = AppMessage("open", "example.missing.player", "Messages", "Hello", null, null, target)
+        val notice = Notice("Messages", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        val bounds = AtomicReference(Rect.Zero)
+        val settings = SettingsRepo.current.copy(tapAction = TapAction.EXPAND, messageStyle = MessageStyle.PILL)
+        try {
+            compose.runOnUiThread { IslandBus.notice.value = notice }
+            content { IslandBody(Act.NoticeA(notice), false, settings, null, BatteryInfo(), false, { bounds.set(it) }) }
+            fun tapMessage() = compose.onRoot().performTouchInput { click(bounds.get().center) }
+            tapMessage()
+            compose.runOnIdle {
+                assertEquals(notice, IslandBus.notice.value)
+                assertTrue(IslandBus.messageDetail.value)
+            }
+            tapMessage()
+            compose.runOnIdle {
+                assertNull(IslandBus.notice.value)
+                assertFalse(IslandBus.messageDetail.value)
+            }
+        } finally {
+            target.cancel()
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+        }
+    }
+
     @Test fun detailedNotificationKeepsReplyAndReadWithoutThreeUtilityButtons() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val action = PendingIntent.getBroadcast(context, 93, Intent("feedback-test-read").setPackage(context.packageName), PendingIntent.FLAG_IMMUTABLE)

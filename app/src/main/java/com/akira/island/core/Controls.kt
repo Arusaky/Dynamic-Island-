@@ -21,6 +21,13 @@ import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.view.KeyEvent
+import android.widget.Toast
+
+/** Retry rejected dispatches only, since a dispatched media command may run asynchronously. */
+internal fun dispatchMediaCommand(preferTransport: Boolean, transport: () -> Unit, mediaKey: () -> Boolean) {
+    if (preferTransport && runCatching(transport).isSuccess) return
+    if (!runCatching(mediaKey).getOrDefault(false) && !preferTransport) runCatching(transport)
+}
 
 /** Команды, которые капсула отдаёт системе: плеер, таймер, фонарик, громкость. */
 object Controls {
@@ -96,9 +103,10 @@ object Controls {
                 pause -> KeyEvent.KEYCODE_MEDIA_PAUSE
                 else -> KeyEvent.KEYCODE_MEDIA_PLAY
             }
-            if (actions and action != 0L || !controller.dispatchMediaPress(key)) {
-                if (pause) controller.transportControls.pause() else controller.transportControls.play()
-            }
+            dispatchMediaCommand(actions and action != 0L,
+                { if (pause) controller.transportControls.pause() else controller.transportControls.play() },
+                { controller.dispatchMediaPress(key) },
+            )
         }
     }
 
@@ -113,16 +121,16 @@ object Controls {
 
     private fun MediaController.transportOrKey(action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
         val actions = playbackState?.actions ?: 0L
-        if (actions and action != 0L || !dispatchMediaPress(key)) {
-            transportControls.command()
-        }
+        dispatchMediaCommand(actions and action != 0L, { transportControls.command() }, { dispatchMediaPress(key) })
     }
 
     private fun MediaController.dispatchMediaPress(key: Int): Boolean {
         val now = SystemClock.uptimeMillis()
         val handled = dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0))
-        dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
-        return handled
+        val releaseHandled = runCatching {
+            dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
+        }.getOrDefault(false)
+        return handled || releaseHandled
     }
 
     fun seekTo(ms: Long, pkg: String? = null) {
@@ -181,11 +189,24 @@ object Controls {
     // Прочее
 
     fun openApp(context: Context, pkg: String) {
-        val intent = if (pkg == context.packageName) LauncherVisibility.settingsIntent(context)
-            else context.packageManager.getLaunchIntentForPackage(pkg) ?: return
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        runCatching { context.startActivity(intent) }
-        collapse()
+        if (launchApp(context, pkg)) collapse()
+    }
+
+    private fun launchApp(context: Context, pkg: String): Boolean {
+        val opened = runCatching {
+            val intent = if (pkg == context.packageName) LauncherVisibility.settingsIntent(context)
+                else context.packageManager.getLaunchIntentForPackage(pkg)
+            if (intent == null) return@runCatching false
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+        if (opened || pkg == context.packageName || Build.VERSION.SDK_INT < 33) return opened
+        // The launcher sender can resolve installed apps that are not visible to PackageManager queries.
+        return runCatching {
+            val sender = context.packageManager.getLaunchIntentSenderForPackage(pkg)
+            context.startIntentSender(sender, null, Intent.FLAG_ACTIVITY_NEW_TASK, Intent.FLAG_ACTIVITY_NEW_TASK, 0)
+        }.isSuccess
     }
 
     /** Нажать кнопку из уведомления (ответить, отклонить, открыть). */
@@ -204,13 +225,20 @@ object Controls {
 
     internal fun openNotice(context: Context, notice: Notice) {
         val message = notice.message ?: return
-        if (IslandBus.locked.value || IslandBus.reply.value != null) return
-        if (!send(context, message.intent)) openApp(context, message.pkg)
+        if (IslandBus.notice.value?.id != notice.id || !openNotificationTarget(context, message.intent, message.pkg)) return
         if (IslandBus.notice.value?.id == notice.id) {
             IslandBus.messageDetail.value = false
             IslandBus.noticeHold.value = false
             IslandBus.notice.value = null
+            collapse()
         }
+    }
+
+    internal fun openNotificationTarget(context: Context, intent: PendingIntent?, pkg: String): Boolean {
+        if (IslandBus.locked.value || IslandBus.reply.value != null) return false
+        if (send(context, intent) || launchApp(context, pkg)) return true
+        Toast.makeText(context, tr("Не удалось открыть приложение", "Couldn't open the app"), Toast.LENGTH_SHORT).show()
+        return false
     }
 
     /** Отправить ответ через кнопку «Ответить» из уведомления — так же, как это делает шторка. */
