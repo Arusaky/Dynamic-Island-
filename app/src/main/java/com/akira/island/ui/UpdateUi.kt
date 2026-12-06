@@ -1,6 +1,10 @@
 package com.akira.island.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.res.painterResource
+import com.akira.island.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -198,7 +202,14 @@ fun NotesDialog(onDismiss: () -> Unit) {
         title = { Text(trf("Что нового в {0}", "What's new in {0}", current)) },
         text = {
             if (notes != null) {
-                ReleaseNotes(notes, Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()))
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    Image(
+                        painterResource(R.drawable.release174_player),
+                        contentDescription = tr("Плеер «Волны» с виниловой обложкой", "Waves player with vinyl artwork"),
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1000f / 460f),
+                    )
+                    ReleaseNotes(notes)
+                }
             } else {
                 Text(tr("Список изменений не найден", "No list of changes found"), color = Ui.Sub, fontSize = 14.sp)
             }

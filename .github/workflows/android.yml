@@ -144,6 +144,10 @@ jobs:
           v="${TAG#v}"
           section() { awk -v v="$v" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' "$1"; }
           {
+            cover="app/src/main/res/drawable-nodpi/release${v//./}_player.webp"
+            if [[ -f "$cover" ]]; then
+              printf '![Dynamic Island %s](https://raw.githubusercontent.com/%s/%s/%s)\n\n' "$v" "$GITHUB_REPOSITORY" "$TAG" "$cover"
+            fi
             echo "## 🇬🇧 English"
             section CHANGELOG.en.md
             printf '\n**Install:** download `DynamicIsland.apk` below and open it on your phone. A new version installs over the old one, your settings are kept. **Coming from 1.6.0 or older:** uninstall the old version first — once, because the app now has a new signing key.\n\n---\n\n'

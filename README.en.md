@@ -10,7 +10,7 @@
 
 Notifications with reply · navigation · payments · music with lyrics · calls · timers · downloads · charging · flashlight · system events
 
-[![Version 1.7.2](https://img.shields.io/badge/version-1.7.2-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
+[![Version 1.7.4](https://img.shields.io/badge/version-1.7.4-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Akira9021/Dynamic-Island-/total?style=for-the-badge&label=downloads&color=34C759&labelColor=1C1B22)](https://github.com/Akira9021/Dynamic-Island-/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Akira9021/Dynamic-Island-/android.yml?style=for-the-badge&label=build&labelColor=1C1B22)](https://github.com/Akira9021/Dynamic-Island-/actions)
 <br>
@@ -19,11 +19,11 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 ![No ads](https://img.shields.io/badge/ads-0-black?style=flat-square)
 
-<img src="docs/preview-1.7.0.png" width="820" alt="Dynamic Island 1.7.0: illustrated shortcuts, clock, weather and custom text color previews">
+<img src="app/src/main/res/drawable-nodpi/release174_player.webp" width="820" alt="Waves player with vinyl artwork">
 
 ### [⬇️ Download the latest version](https://github.com/Akira9021/Dynamic-Island-/releases/latest)
 
-[What's new](#-whats-new-in-170) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#-settings) · [How it works](#-how-it-works)
+[What's new](#-whats-new-in-174) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#-settings) · [How it works](#-how-it-works)
 
 </div>
 
@@ -32,32 +32,22 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 
 ---
 
-## ✨ What's new in 1.7.0
+## ✨ What's new in 1.7.4
 
-- 🫧 **Liquid Glass**: refined highlights and transparency, glass density and system blur strength controls. Available for the island, expanded cards and secondary activity on supported devices.
-- 📌 **Pinned apps and contacts**: a compact shortcut row below the date.
-- 🕒 **Brief**: separate compact clock, steps and weather pages, clock styles and extra controls.
-- 🌤 **Weather**: city selection, a standalone card or Brief page, manual refresh and retries after errors.
-- 🎵 **Lyrics**: a continuous soft highlighting wave and smooth line transitions; unsynced lyrics remain scrollable.
-- 🎨 **Custom colors and fonts**: text color, HEX/HSV picker, system or custom fonts, weight and element sizing.
-- 📶 **Hotspot**: persistent state, a settings shortcut and client counts when reliable system information is available.
-- ⬇️ **Transfer speed in expanded download cards**: app-provided details or optional approximate total network rates ↓/↑, preserving actual download percentages.
-- 🔓 **Face ID · face only**: optional verified face-unlock animation using separately configured Shizuku. PIN and fingerprint unlock are not presented as Face ID.
-  - To check compatibility, turn on the island and face recognition, start Shizuku 13 or newer using ADB, and grant access. Tap **Check**, turn off the screen, then unlock with your face.
-  - **Shizuku connection failed** means the app could not connect to the service. Restart Shizuku and retry. **System event stream is unavailable** means the service connected but could not read the required event stream.
-  - If the source is connected and you still see **Waiting** after a few face unlocks, compatibility with that firmware is unconfirmed. Some Samsung One UI builds do not expose the required signals. The animation preview shows how the effect looks.
-- ⏰ **Create alarms**, auto-hide the idle island, scroll to top in supported apps and keep cards open on outside touch.
-- 🔋 **Battery**: an icon filled according to the current charge and optional approximate charging-time estimates.
-- 🔔 **Notifications**: history, display styles, duration, silent messages, per-app rules and missing-notification diagnostics.
-- 🌍 **Languages**: Indonesian, Portuguese, Kazakh, French and Spanish; improved language switching.
-- 💜 **Support the developer**: Telegram and Boosty in About, with English and Russian text.
+- On first launch, grant permissions, choose an island material and select your activities. Ukrainian is now available throughout setup and the app.
+- Choose a frosted finish and adjust the capsule size and position in 0.1 dp steps. On supported devices, the app uses your Android system palette.
+- Try the Waves player style and vinyl artwork. Drag across the player to move the artwork glow. Save a Spotify track when the player exposes a save action to Android.
+- The experimental equalizer uses track beat data without audio access. When beat data is unavailable, the familiar animation plays.
+- See the weather alongside the timer, stopwatch and flashlight in the expanded island. Wi-Fi, headphones and USB each have a single switch for connection and disconnection events.
+
+<img src="app/src/main/res/drawable-nodpi/release174_appearance.webp" width="820" alt="Light and dark system themes">
+
+[Full release notes](CHANGELOG.en.md)
 
 > [!IMPORTANT]
 > Updates from 1.6.1–1.6.5 use a compatible signing certificate and do not require uninstalling. Android may require you to allow restricted settings and re-enable Accessibility. The final upgrade flow on a physical device still needs verification.
 
-The promotional illustration uses example readings. Weather source: [Open-Meteo](https://open-meteo.com/) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
-
-All changes — in [CHANGELOG.en.md](CHANGELOG.en.md).
+---
 
 ## 📱 Features
 
