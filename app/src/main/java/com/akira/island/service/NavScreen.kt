@@ -2,11 +2,17 @@ package com.akira.island.service
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Bitmap
+import android.graphics.HardwareRenderer
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.RenderNode
+import android.media.ImageReader
 import android.os.Build
 import android.os.SystemClock
 import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 import com.akira.island.core.IslandBus
 import com.akira.island.core.LiveInfo
@@ -15,18 +21,25 @@ import com.akira.island.core.Turn
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
+import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
 /** Что удалось прочитать с экрана навигатора: расстояние до манёвра, улица, прибытие и поворот. */
+@Immutable
 data class ScreenNav(
     val pkg: String,
     val label: String,
@@ -136,6 +149,7 @@ object NavScreenParser {
     private val minutes = Regex("""^\d{1,3}\s?(мин|min)\.?$""", RegexOption.IGNORE_CASE)
     private val hours = Regex("""^\d{1,3}\s?(ч|h)\.?(\s?\d{1,2}\s?(мин|min)\.?)?$""", RegexOption.IGNORE_CASE)
     private val letters = Regex("""\p{L}{3,}""")
+    private val whitespace = Regex("""\s+""")
     private val noise = setOf(
         "следуйте по шагам", "двигайтесь по шагам", "продолжить по gps", "прибытие", "в пути", "маршрут", "обзор", "меню", "поиск", "назад",
     )
@@ -171,9 +185,9 @@ object NavScreenParser {
         }
         val time = all.firstOrNull { clock.matches(it.text) }?.text
         val left = (all.firstOrNull { hours.matches(it.text) } ?: all.firstOrNull { minutes.matches(it.text) })
-            ?.text?.replace(Regex("""\s+"""), " ")
+            ?.text?.replace(whitespace, " ")
         val eta = listOfNotNull(time?.let { trf("Прибытие в {0}", "Arrive {0}", it) }, left?.let(LiveParser::units),
-            total?.text?.replace(Regex("""\s+"""), " ")?.let(LiveParser::units))
+            total?.text?.replace(whitespace, " ")?.let(LiveParser::units))
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
         // Направление — только из подсказки: в подписях кнопок («← шаг влево») тоже бывают «влево» и «вправо»
         val instruction = LiveParser.instructionOf(texts.map { it.text })
@@ -189,7 +203,7 @@ object NavScreenParser {
                 Rect(d.left - (d.height * 1.8f).toInt(), d.top - d.height / 4, d.left - d.height / 10, d.bottom + d.height / 4)
             }
         }
-        return Result(dist?.text?.replace(Regex("""\s+"""), " "), street, eta, turn, icon, instruction)
+        return Result(dist?.text?.replace(whitespace, " "), street, eta, turn, icon, instruction)
     }
 
     private fun overlap(a1: Int, a2: Int, b1: Int, b2: Int) = min(a2, b2) - max(a1, b1)
@@ -266,10 +280,16 @@ object TurnClassifier {
  * приложений из списка навигаторов; другие экраны остров не читает. Стрелку поворота определяет
  * по снимку экрана (Android 11+) — только области значка манёвра и только когда манёвр сменился.
  */
-class NavScreenReader(private val service: AccessibilityService, private val scope: CoroutineScope) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class NavScreenReader(
+    private val service: AccessibilityService,
+    private val scope: CoroutineScope,
+    private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+    private val workerExecutor: Executor? = null,
+) {
     private var job: Job? = null
     private var clearJob: Job? = null
-    private var current: String? = null
+    @Volatile private var current: String? = null
     private var lastShot = 0L
     private var lastStreet: String? = null
     private var lastMeters = -1.0
@@ -285,7 +305,7 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
         stop()
         clearJob?.cancel()
         current = pkg
-        job = scope.launch {
+        job = scope.launch(worker) {
             visiblePolling(IslandBus.screenOn, SettingsRepo.state.map { it.cardLive }.distinctUntilChanged(), 1500, { read(pkg) })
         }
     }
@@ -296,16 +316,16 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
         job = null
         val pkg = current ?: return
         current = null
-        clearJob = scope.launch {
+        clearJob = scope.launch(worker) {
             delay(15_000)
-            NavScreen.data.value = NavScreen.data.value - pkg
+            NavScreen.data.update { it - pkg }
         }
     }
 
     private fun read(pkg: String) {
         val root = service.rootInActiveWindow ?: return
         val items = ArrayList<ScreenItem>()
-        if (root.packageName?.toString() == pkg) collect(root, items, 0)
+        if (root.packageName?.toString() == pkg) collect(root, items, 0, Rect())
         @Suppress("DEPRECATION")
         root.recycle()
         if (items.isEmpty()) return
@@ -337,27 +357,26 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
             turn = r.turn ?: turns[pkg],
             instruction = r.instruction,
         )
-        if (sn != prev) NavScreen.data.value = NavScreen.data.value + (pkg to sn)
+        if (sn != prev) NavScreen.data.update { it + (pkg to sn) }
         // Расстояние появилось впервые — показываем широкую плашку, потом остров сожмётся в капсулу
         if (prev?.distance == null && sn.distance != null) {
             NavScreen.mergedFor(pkg)?.let { LiveParser.postBanner(service, it) }
         }
     }
 
-    private fun collect(node: AccessibilityNodeInfo, out: MutableList<ScreenItem>, depth: Int) {
+    private fun collect(node: AccessibilityNodeInfo, out: MutableList<ScreenItem>, depth: Int, scratch: Rect) {
         if (out.size > 400 || depth > 40) return
         val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
         val cls = node.className?.toString().orEmpty()
         if (node.isVisibleToUser && (text.isNotEmpty() || "Image" in cls)) {
-            val b = Rect()
-            node.getBoundsInScreen(b)
-            if (b.width() > 0 && b.height() > 0) {
-                out += ScreenItem(text, b.left, b.top, b.right, b.bottom, image = text.isEmpty() && "Image" in cls)
+            node.getBoundsInScreen(scratch)
+            if (scratch.width() > 0 && scratch.height() > 0) {
+                out += ScreenItem(text, scratch.left, scratch.top, scratch.right, scratch.bottom, image = text.isEmpty() && "Image" in cls)
             }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, out, depth + 1)
+            collect(child, out, depth + 1, scratch)
             @Suppress("DEPRECATION")
             child.recycle()
         }
@@ -365,28 +384,41 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
 
     private fun classifyFromScreen(pkg: String, icon: Rect) {
         if (Build.VERSION.SDK_INT < 30) return
+        val executor = workerExecutor ?: Executor { r -> scope.launch(worker) { r.run() } }
         runCatching {
-            service.takeScreenshot(Display.DEFAULT_DISPLAY, service.mainExecutor, object : AccessibilityService.TakeScreenshotCallback {
+            service.takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : AccessibilityService.TakeScreenshotCallback {
                 override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
                     val buffer = result.hardwareBuffer
-                    val turn = runCatching {
-                        val hw = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace) ?: return@runCatching null
-                        val soft = hw.copy(Bitmap.Config.ARGB_8888, false)
-                        hw.recycle()
-                        val x = icon.left.coerceIn(0, soft.width - 1)
-                        val y = icon.top.coerceIn(0, soft.height - 1)
-                        val w = (icon.right.coerceAtMost(soft.width) - x).coerceAtLeast(1)
-                        val h = (icon.bottom.coerceAtMost(soft.height) - y).coerceAtLeast(1)
-                        val px = IntArray(w * h)
-                        soft.getPixels(px, 0, w, x, y, w, h)
-                        soft.recycle()
-                        TurnClassifier.classify(px, w, h)
-                    }.getOrNull()
-                    buffer.close()
+                    var hw: Bitmap? = null
+                    var soft: Bitmap? = null
+                    val turn = try {
+                        hw = Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                        if (hw != null) {
+                            val x = icon.left.coerceIn(0, (hw.width - 1).coerceAtLeast(0))
+                            val y = icon.top.coerceIn(0, (hw.height - 1).coerceAtLeast(0))
+                            val w = (icon.right.coerceAtMost(hw.width) - x).coerceAtLeast(1)
+                            val h = (icon.bottom.coerceAtMost(hw.height) - y).coerceAtLeast(1)
+                            val px = runCatching { cropHardwareIcon(hw, x, y, w, h) }.getOrNull() ?: run {
+                                soft = hw.copy(Bitmap.Config.ARGB_8888, false)
+                                val s = soft ?: return@run null
+                                IntArray(w * h).also { s.getPixels(it, 0, w, x, y, w, h) }
+                            }
+                            px?.let { TurnClassifier.classify(it, w, h) }
+                        } else null
+                    } catch (_: Throwable) {
+                        null
+                    } finally {
+                        soft?.recycle()
+                        hw?.recycle()
+                        buffer.close()
+                    }
                     if (turn != null) {
-                        turns[pkg] = turn
-                        NavScreen.data.value[pkg]?.let { sn ->
-                            if (sn.turn != turn) NavScreen.data.value = NavScreen.data.value + (pkg to sn.copy(turn = turn))
+                        scope.launch(worker) {
+                            turns[pkg] = turn
+                            NavScreen.data.update { cur ->
+                                val sn = cur[pkg] ?: return@update cur
+                                if (sn.turn == turn) cur else cur + (pkg to sn.copy(turn = turn))
+                            }
                         }
                     }
                 }
@@ -396,8 +428,33 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
         }
     }
 
+    @RequiresApi(29)
+    private fun cropHardwareIcon(hw: Bitmap, x: Int, y: Int, w: Int, h: Int): IntArray? {
+        val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 1)
+        val renderer = HardwareRenderer()
+        val node = RenderNode("nav-turn-crop")
+        var image: android.media.Image? = null
+        return try {
+            node.setPosition(0, 0, w, h)
+            val canvas = node.beginRecording(w, h)
+            canvas.drawBitmap(hw, Rect(x, y, x + w, y + h), Rect(0, 0, w, h), null)
+            node.endRecording()
+            renderer.setSurface(reader.surface)
+            renderer.setContentRoot(node)
+            renderer.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+            image = reader.acquireLatestImage() ?: return null
+            val plane = image.planes[0]
+            packRgbaBufferToArgb(plane.buffer, w, h, plane.rowStride, plane.pixelStride)
+        } finally {
+            image?.close()
+            node.discardDisplayList()
+            renderer.destroy()
+            reader.close()
+        }
+    }
+
     private fun meters(d: String): Double {
-        val m = Regex("""(\d+(?:[.,]\d+)?)\s?(км|km|м|m|mi|ft)""", RegexOption.IGNORE_CASE).find(d) ?: return -1.0
+        val m = metersRe.find(d) ?: return -1.0
         val v = m.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return -1.0
         return when (m.groupValues[2].lowercase()) {
             "км", "km" -> v * 1000
@@ -406,4 +463,31 @@ class NavScreenReader(private val service: AccessibilityService, private val sco
             else -> v
         }
     }
+
+    private companion object {
+        val metersRe = Regex("""(\d+(?:[.,]\d+)?)\s?(км|km|м|m|mi|ft)""", RegexOption.IGNORE_CASE)
+    }
+}
+
+internal fun packRgbaBufferToArgb(
+    buffer: ByteBuffer,
+    width: Int,
+    height: Int,
+    rowStride: Int,
+    pixelStride: Int,
+): IntArray {
+    val out = IntArray(width * height)
+    for (y in 0 until height) {
+        val rowBase = y * rowStride
+        val outBase = y * width
+        for (x in 0 until width) {
+            val i = rowBase + x * pixelStride
+            val r = buffer.get(i).toInt() and 0xFF
+            val g = buffer.get(i + 1).toInt() and 0xFF
+            val b = buffer.get(i + 2).toInt() and 0xFF
+            val a = buffer.get(i + 3).toInt() and 0xFF
+            out[outBase + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
+    }
+    return out
 }

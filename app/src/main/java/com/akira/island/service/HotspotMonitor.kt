@@ -6,10 +6,12 @@ import android.content.pm.ApplicationInfo
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Passive sources only: no polling, private APIs, root, permissions or raw notification logs. */
 object HotspotMonitor {
     private val tracker = HotspotTracker()
+    private val systemAppCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
     private val mutable = MutableStateFlow(HotspotStatus())
     val state = mutable.asStateFlow()
     private val sources = setOf("android", "com.android.systemui", "com.android.settings",
@@ -18,7 +20,7 @@ object HotspotMonitor {
 
     private fun publish(status: HotspotStatus) {
         mutable.value = status
-        SystemEventObservation.state.value = SystemEventObservation.state.value.copy(hotspot = status.enabled)
+        SystemEventObservation.state.update { it.copy(hotspot = status.enabled) }
     }
 
     @Synchronized fun broadcastStarted() = publish(tracker.broadcastUnavailable())
@@ -37,10 +39,12 @@ object HotspotMonitor {
 
     private fun snapshot(context: Context, sbn: StatusBarNotification): HotspotSnapshot? {
         if (sbn.packageName !in sources) return null
-        val system = runCatching {
-            val info = context.packageManager.getApplicationInfo(sbn.packageName, 0)
-            info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-        }.getOrDefault(false)
+        val system = systemAppCache.getOrPut(sbn.packageName) {
+            runCatching {
+                val info = context.packageManager.getApplicationInfo(sbn.packageName, 0)
+                info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            }.getOrDefault(false)
+        }
         if (!system) return null
         val n = sbn.notification ?: return null
         val ex = n.extras ?: return null

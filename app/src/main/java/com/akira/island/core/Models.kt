@@ -4,11 +4,13 @@ import android.media.session.MediaSession
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.media.session.PlaybackState
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import java.util.concurrent.atomic.AtomicLong
 
+@Immutable
 data class MediaInfo(
     val key: String,
     val pkg: String,
@@ -43,13 +45,16 @@ internal fun isPlaybackLoading(state: Int?): Boolean =
     state == PlaybackState.STATE_BUFFERING || state == PlaybackState.STATE_CONNECTING
 
 /** Своя кнопка плеера: что отправить ему и включена ли она уже (трек уже нравится). */
+@Immutable
 data class PlayerAction(val action: String, val on: Boolean, val notificationIntent: PendingIntent? = null)
 
+@Immutable
 data class LyricLine(val timeMs: Long, val text: String)
 
 enum class LyricsStatus { LOADING, MISSING, FOUND }
 
 /** [synced] = false — обычный текст без временных меток; его нельзя показывать как караоке. */
+@Immutable
 data class Lyrics(val key: String, val lines: List<LyricLine>, val synced: Boolean = true) {
     /** Индекс строки, которая поётся в момент [pos], или -1 до первой строки. */
     fun indexAt(pos: Long): Int {
@@ -69,6 +74,7 @@ data class Lyrics(val key: String, val lines: List<LyricLine>, val synced: Boole
     }
 }
 
+@Immutable
 data class ProgressInfo(
     val key: String,
     val pkg: String,
@@ -93,6 +99,7 @@ enum class RecordingKind {
     }
 }
 
+@Immutable
 data class ChronoInfo(
     val key: String,
     val pkg: String,
@@ -135,6 +142,7 @@ data class ChronoInfo(
 }
 
 /** Звонок из уведомления звонилки: входящий или идущий разговор. */
+@Immutable
 data class CallInfo(
     val key: String,
     val pkg: String,
@@ -156,6 +164,7 @@ enum class LiveKind { NAV, RIDE, DELIVERY }
 enum class Turn { STRAIGHT, LEFT, RIGHT, UTURN }
 
 /** «Живая активность» из постоянного уведомления: навигатор, такси, доставка. */
+@Immutable
 data class LiveInfo(
     val key: String,
     val pkg: String,
@@ -178,6 +187,7 @@ data class LiveInfo(
     val expiresAt: Long = 0,
 )
 
+@Immutable
 data class TorchState(
     val on: Boolean = false,
     val cameraId: String? = null,
@@ -185,6 +195,7 @@ data class TorchState(
     val maxLevel: Int = 1,
 )
 
+@Immutable
 data class TimerState(
     val totalMs: Long,
     /** SystemClock.elapsedRealtime() окончания */
@@ -196,11 +207,13 @@ data class TimerState(
     val paused: Boolean get() = pausedLeft != null && !ringing
 }
 
+@Immutable
 data class StopwatchState(val startedAt: Long?, val accumulated: Long) {
     fun elapsed(now: Long): Long = accumulated + (startedAt?.let { now - it } ?: 0)
     val running: Boolean get() = startedAt != null
 }
 
+@Immutable
 data class BatteryInfo(
     val level: Int = -1,
     val charging: Boolean = false,
@@ -218,6 +231,7 @@ data class BatteryInfo(
 internal const val CHARGING_WAVE_MS = 1_050
 
 /** One compact cue on the cable event's elapsed-time clock. */
+@Immutable
 internal data class ChargingPulse(val battery: BatteryInfo, val startedAt: Long, val durationMs: Int) {
     fun isCurrent(now: Long): Boolean = now - startedAt in 0 until durationMs.toLong()
 }
@@ -245,18 +259,21 @@ enum class NoticeStyle {
 }
 
 /** На экране — оплата телефоном: в каком приложении и его значок. Держится, пока не заплатили или не ушли. */
+@Immutable
 data class PayReady(val pkg: String, val icon: ImageBitmap?)
 
 /**
  * Ближайший будильник (AlarmManager.getNextAlarmClock): когда прозвенит, какое приложение его поставило
  * и что открыть нажатием — обычно экран будильников «Часов».
  */
+@Immutable
 data class AlarmInfo(val triggerAt: Long, val pkg: String?, val show: PendingIntent?)
 
 /**
  * Кнопка из уведомления: «Ответить», «Пометить прочитанным» и т. п.
  * [inputs] не пуст у кнопки с полем ответа — тогда остров показывает строку ввода.
  */
+@Immutable
 class MsgAction(
     val title: String,
     val intent: PendingIntent,
@@ -266,9 +283,11 @@ class MsgAction(
 }
 
 /** Идёт ввод ответа на уведомление [noticeId] через кнопку [action]. */
+@Immutable
 class ReplyState(val noticeId: Long, val action: MsgAction)
 
 /** Уведомление другого приложения, показанное в острове. */
+@Immutable
 data class AppMessage(
     val key: String,
     val pkg: String,
@@ -288,6 +307,7 @@ data class AppMessage(
 )
 
 /** Уведомление в «Истории уведомлений»: ждёт в острове, пока его не прочитают, не очистят или не выйдет время. */
+@Immutable
 data class InboxItem(
     val key: String,
     val pkg: String,
@@ -307,6 +327,7 @@ data class InboxItem(
  * [battery] рисует справа батарейку, [ring] — кольцо (например, заряд наушников),
  * [caption] — мелкая серая строка над подписью («Подключено»).
  */
+@Immutable
 data class Notice(
     val title: String,
     val state: String? = null,

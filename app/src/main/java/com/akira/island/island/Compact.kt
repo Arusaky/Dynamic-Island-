@@ -84,12 +84,10 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.unit.Density
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -188,23 +186,29 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
     val h = compactCapsuleHeight(act, s)
     val gap = compactGap(s)
     val side = sideMax(s)
+    val baseW = s.widthDp.dp + s.activeWidth.dp
     val icon = h * 0.5f
     when (act) {
         // Пустая капсула: при желании часы слева от камеры, актуальный заряд справа.
         is Act.Idle -> {
             val realKeyguard by IslandBus.keyguard.collectAsState()
             val keyguard = LocalPreviewKeyguard.current ?: realKeyguard
-            val realBattery by IslandBus.battery.collectAsState()
+            val realBattery by IslandBus.batterySummary.collectAsState(
+                initial = IslandBus.battery.value.let { com.akira.island.core.BatteryInfo(it.level, it.charging) },
+            )
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
             if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
                 val rate by com.akira.island.service.NetworkRates.state.collectAsState()
                 CompactRow(h, gap, side,
                     left = { IdleNetworkText("↓", rate?.incoming, Tints.Blue) },
                     right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
+                    baseWidth = baseW,
                 )
             } else if (s.idleClockBattery) {
                 val now = rememberWallNow(1000)
                 val context = LocalContext.current
+                val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
+                val timeText = remember(now / 60_000L, timeFormat) { timeFormat.format(Date(now)) }
                 CompactRow(h, gap, side,
                     left = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -212,7 +216,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                                 Icon(Ios.lock, null, tint = Color.White, modifier = Modifier.size(12.dp))
                                 Spacer(Modifier.width(4.dp))
                             }
-                            Text(DateFormat.getTimeFormat(context).format(Date(now)), color = Color.White, fontSize = 13.sp, style = Digits)
+                            Text(timeText, color = Color.White, fontSize = 13.sp, style = Digits)
                         }
                     },
                     right = {
@@ -224,6 +228,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                             }
                         }
                     },
+                    baseWidth = baseW,
                 )
             } else Box(Modifier.size(s.widthDp.dp, h), contentAlignment = Alignment.CenterStart) {
                 AnimatedVisibility(s.evLock && keyguard, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
@@ -236,6 +241,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             left = { Icon(Icons.Rounded.WifiTethering, tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(icon)) },
             right = { Text(act.status.clients?.toString() ?: tr("Вкл", "On"), color = Color.White,
                 fontSize = 17.sp, style = Digits) },
+            baseWidth = baseW,
         )
 
         is Act.MediaA -> MediaCompact(act.m, s)
@@ -243,17 +249,16 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
         is Act.TimerA -> {
             val now = rememberNow(250, active = !act.t.paused && !act.t.ringing)
             if (act.t.ringing) {
-                val wobble = rememberInfiniteTransition(label = "bell")
-                val angle = if (s.reduceEffects || !s.fxShake) null
-                else wobble.animateFloat(-18f, 18f, infiniteRepeatable(tween(120), RepeatMode.Reverse), label = "a")
+                val bellClock = rememberFxClock(!s.reduceEffects && s.fxShake)
                 CompactRow(h, gap, side * 1.4f,
                     left = {
                         Icon(act.t.statusIcon, tr("Время вышло", "Time's up"), tint = Tints.Orange, modifier = Modifier.size(icon).graphicsLayer {
-                            rotationZ = angle?.value ?: 0f
+                            rotationZ = if (s.reduceEffects || !s.fxShake) 0f else -18f + 36f * pingPong(bellClock.value, 120)
                             transformOrigin = TransformOrigin(0.5f, 0.1f)
                         })
                     },
                     right = { Text(tr("Таймер", "Timer"), color = Tints.Orange, fontSize = 16.sp, fontWeight = FontWeight.SemiBold.island) },
+                    baseWidth = baseW,
                 )
             } else {
                 val left = act.t.left(now)
@@ -261,6 +266,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                 CompactRow(h, gap, side * 1.4f,
                     left = { Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"), tint = color, modifier = Modifier.size(icon)) },
                     right = { TimeText(formatDuration(left + 999), color, 18, FontWeight.Bold.island) },
+                    baseWidth = baseW,
                 )
             }
         }
@@ -270,6 +276,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             CompactRow(h, gap, side * 1.4f,
                 left = { Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"), tint = Tints.Orange, modifier = Modifier.size(icon)) },
                 right = { TimeText(formatDuration(act.w.elapsed(now)), Tints.Orange, 18, FontWeight.Bold.island) },
+                baseWidth = baseW,
             )
         }
 
@@ -289,6 +296,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                     }
                 },
                 right = { TimeText(formatDuration(act.c.elapsed(now)), tint, 18, FontWeight.Bold.island) },
+                baseWidth = baseW,
             )
         }
 
@@ -305,12 +313,14 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                     }
                 },
                 right = { Equalizer(Tints.Green, true, s.liveEqualizer, Modifier.size(h * 0.7f, h * 0.42f), bars = 6) },
+                baseWidth = baseW,
             )
         }
 
         is Act.TorchA -> CompactRow(h, gap, side,
             left = { Icon(Ios.flashlight, null, tint = Tints.Yellow, modifier = Modifier.size(icon)) },
             right = { GlowDot(Tints.Yellow, h * 0.26f, !s.reduceEffects) },
+            baseWidth = baseW,
         )
 
         is Act.ProgressA -> CompactRow(h, gap, side,
@@ -324,6 +334,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                     ProgressRing(fraction, Tints.Blue, Modifier.size(h * 0.52f), stroke = 3.dp)
                 }
             },
+            baseWidth = baseW,
         )
 
         is Act.ChargingA -> {
@@ -342,6 +353,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                             } else TimeText(tr("Зарядка", "Charging"), Tints.Green, 13)
                         }
                     },
+                    baseWidth = baseW,
                 )
             }
         }
@@ -358,6 +370,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
         is Act.InboxA -> CompactRow(h, gap, side * 1.4f,
             left = { AppStack(act.items, h * 0.56f, islandFill(s)) },
             right = { TimeText("${act.items.size}", Tints.Blue, 16) },
+            baseWidth = baseW,
         )
 
     }
@@ -388,6 +401,27 @@ private fun GlowDot(color: Color, size: Dp, animate: Boolean) {
  * чтобы не заходить на камеру.
  * Отступ от края равен отступу сверху — содержимое вписано в скругление, как требует Apple.
  */
+internal data class CompactRowMetrics(val width: Int, val scale: Float)
+
+internal fun computeCompactRowMetrics(
+    leftW: Int,
+    rightW: Int,
+    baseW: Int,
+    pad: Int,
+    gap: Int,
+    maxW: Int,
+    shrink: Boolean,
+    restrictWidth: Boolean,
+): CompactRowMetrics {
+    val sideNeed = maxOf(leftW, rightW)
+    val sideRoom = (baseW - gap) / 2 - pad
+    val k = if (shrink && sideNeed > sideRoom && sideRoom > 0) (sideRoom.toFloat() / sideNeed).coerceIn(0.7f, 1f) else 1f
+    val scaledSide = if (k < 1f) kotlin.math.ceil(sideNeed * k).toInt() else sideNeed
+    val needed = 2 * (pad + scaledSide) + gap
+    val w = maxOf(needed, baseW).let { if (restrictWidth) it.coerceAtMost(maxW) else it }
+    return CompactRowMetrics(w, k)
+}
+
 @Composable
 fun CompactRow(
     h: Dp,
@@ -397,38 +431,43 @@ fun CompactRow(
     right: @Composable BoxScope.() -> Unit,
     shrink: Boolean = true,
     restrictWidth: Boolean = false,
+    baseWidth: Dp? = null,
 ) {
     // Капсула с активностью шире спокойной на «Ширину с активностью»; длинный текст раздвинет её сам
-    val st = SettingsRepo.state.collectAsState().value
-    val baseWidth = st.widthDp.dp + st.activeWidth.dp
-    val density = LocalDensity.current
-    SubcomposeLayout { constraints ->
+    val effectiveBase = baseWidth ?: SettingsRepo.state.collectAsState().value.let { it.widthDp.dp + it.activeWidth.dp }
+    Layout(
+        content = {
+            Box(contentAlignment = Alignment.Center, content = left)
+            Box(contentAlignment = Alignment.Center, content = right)
+        },
+    ) { measurables, constraints ->
         val hPx = h.roundToPx()
         val pad = (h * 0.3f).roundToPx()
         val gapPx = gap.roundToPx()
         val loose = Constraints(maxWidth = side.roundToPx().coerceAtLeast(1), maxHeight = hPx)
-        var l = subcompose("l") { Box(contentAlignment = Alignment.Center, content = left) }.first().measure(loose)
-        var r = subcompose("r") { Box(contentAlignment = Alignment.Center, content = right) }.first().measure(loose)
-        val base = baseWidth.roundToPx()
-        val sideNeed = maxOf(l.width, r.width)
-        // В узкой капсуле содержимое сначала уменьшается (до 70%) — как будто нарисовано мельче, —
-        // и только если и так не помещается, капсулу раздвигает
-        val sideRoom = (base - gapPx) / 2 - pad
-        val k = if (shrink && sideNeed > sideRoom && sideRoom > 0) (sideRoom.toFloat() / sideNeed).coerceIn(0.7f, 1f) else 1f
-        if (k < 1f) {
-            val small = Density(density.density * k, density.fontScale)
-            l = subcompose("ls") {
-                CompositionLocalProvider(LocalDensity provides small) { Box(contentAlignment = Alignment.Center, content = left) }
-            }.first().measure(loose)
-            r = subcompose("rs") {
-                CompositionLocalProvider(LocalDensity provides small) { Box(contentAlignment = Alignment.Center, content = right) }
-            }.first().measure(loose)
-        }
-        val needed = 2 * (pad + maxOf(l.width, r.width)) + gapPx
-        val w = maxOf(needed, base).let { if (restrictWidth) it.coerceAtMost(constraints.maxWidth) else it }
-        layout(w, hPx) {
-            l.place(pad, (hPx - l.height) / 2)
-            r.place(w - pad - r.width, (hPx - r.height) / 2)
+        val l = measurables[0].measure(loose)
+        val r = measurables[1].measure(loose)
+        val metrics = computeCompactRowMetrics(l.width, r.width, effectiveBase.roundToPx(), pad, gapPx, constraints.maxWidth, shrink, restrictWidth)
+        val k = metrics.scale
+        layout(metrics.width, hPx) {
+            val ly = (hPx - l.height) / 2
+            val ry = (hPx - r.height) / 2
+            val rx = metrics.width - pad - r.width
+            if (k < 1f) {
+                l.placeWithLayer(pad, ly) {
+                    scaleX = k
+                    scaleY = k
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                }
+                r.placeWithLayer(rx, ry) {
+                    scaleX = k
+                    scaleY = k
+                    transformOrigin = TransformOrigin(1f, 0.5f)
+                }
+            } else {
+                l.place(pad, ly)
+                r.place(rx, ry)
+            }
         }
     }
 }
@@ -443,6 +482,7 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
         CompactRow(h, compactGap(s), sideMax(s),
             left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
             right = { PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent) },
+            baseWidth = s.widthDp.dp + s.activeWidth.dp,
         )
         return
     }
@@ -457,6 +497,7 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
         val side = ((limit - gap) / 2 - h * 0.3f).coerceAtLeast(1.dp)
         val textMax = (side - maxOf(art, h * 0.6f) - 6.dp).coerceIn(0.dp, h * 2.6f)
         CompactRow(h, gap, side, shrink = false, restrictWidth = true,
+            baseWidth = s.widthDp.dp + s.activeWidth.dp,
             left = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) }
@@ -593,6 +634,7 @@ private fun PillNotice(n: Notice, s: IslandSettings) {
         },
         // Как в ролике: подпись в полный размер, пилюля для неё чуть шире
         shrink = false,
+        baseWidth = s.widthDp.dp + s.activeWidth.dp,
     )
 }
 
@@ -1187,6 +1229,7 @@ private fun LiveCompact(l: LiveInfo, s: IslandSettings) {
                 GlowDot(tint, h * 0.22f, !s.reduceEffects)
             }
         },
+        baseWidth = s.widthDp.dp + s.activeWidth.dp,
     )
 }
 
@@ -1236,10 +1279,10 @@ private fun LiveBanner(n: Notice, l: LiveInfo, s: IslandSettings, wideWidth: Dp)
 @Composable
 private fun IncomingCall(c: CallInfo, s: IslandSettings, wideWidth: Dp) {
     val context = LocalContext.current
-    val breath = rememberInfiniteTransition(label = "answer")
-    val wave = if (s.reduceEffects) null else breath.animateFloat(0f, 1f, infiniteRepeatable(tween(500, easing = LinearEasing)), label = "w")
+    val breathClock = rememberFxClock(!s.reduceEffects)
     val pulse = Modifier.graphicsLayer {
-        val k = wave?.let { 1f + 0.06f * kotlin.math.sin(it.value * 2 * Math.PI).toFloat().coerceAtLeast(0f) } ?: 1f
+        val p = ((breathClock.value % 500L).let { if (it < 0L) it + 500L else it }) / 500f
+        val k = if (s.reduceEffects) 1f else 1f + 0.06f * kotlin.math.sin(p * 2 * Math.PI).toFloat().coerceAtLeast(0f)
         scaleX = k
         scaleY = k
     }
@@ -1289,5 +1332,6 @@ private fun MessageIcon(m: AppMessage, s: IslandSettings) {
         left = { AppIcon(m.appIcon, h * 0.55f, Ios.chatbubble, Tints.Blue) },
         right = { Text(count.toString(), color = Color.White, fontSize = 15.sp, style = Digits,
             maxLines = 1, softWrap = false) },
+        baseWidth = s.widthDp.dp + s.activeWidth.dp,
     )
 }

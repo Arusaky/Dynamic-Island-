@@ -10,10 +10,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -66,6 +70,9 @@ object IslandBus {
     /** Человек читает или отвечает — уведомление не убирается по таймеру */
     val noticeHold = MutableStateFlow(false)
     val battery = MutableStateFlow(BatteryInfo())
+    val batterySummary: Flow<BatteryInfo> = battery
+        .map { BatteryInfo(it.level, it.charging) }
+        .distinctUntilChanged()
     internal val chargingPulse = MutableStateFlow<ChargingPulse?>(null)
     /** Режим звука (AudioManager.RINGER_MODE_*) и «Не беспокоить» — для кнопок раскрытого острова */
     val ringer = MutableStateFlow(2)
@@ -110,7 +117,7 @@ object IslandBus {
             for (queued in queue) {
                 val n = queued.notice
                 val key = n.message?.key
-                fun removed() = key != null && (messageRevisions[key] ?: 0L) != queued.revision
+                fun removed() = key != null && synchronized(messageRevisions) { (messageRevisions[key] ?: 0L) != queued.revision }
                 if (removed()) continue
                 val s = SettingsRepo.current
                 // «Задержка появления»; подтверждения того, что вы только что сделали (отправлено, оплачено), — сразу
@@ -158,13 +165,16 @@ object IslandBus {
     private val posted = MutableStateFlow(0)
 
     fun post(n: Notice) {
-        queue.trySend(QueuedNotice(n, n.message?.key?.let { messageRevisions[it] } ?: 0L))
-        posted.value++
+        val rev = n.message?.key?.let { key -> synchronized(messageRevisions) { messageRevisions[key] } } ?: 0L
+        queue.trySend(QueuedNotice(n, rev))
+        posted.update { it + 1 }
     }
 
     /** Invalidate queued copies too, so a notification dismissed in the shade cannot reappear later. */
     fun removeMessage(key: String) {
-        messageRevisions[key] = (messageRevisions[key] ?: 0L) + 1L
+        synchronized(messageRevisions) {
+            messageRevisions[key] = (messageRevisions[key] ?: 0L) + 1L
+        }
         if (notice.value?.message?.key == key) {
             notice.value = null
             messageDetail.value = false

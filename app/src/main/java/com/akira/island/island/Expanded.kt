@@ -24,6 +24,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -39,6 +40,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlin.math.abs
 import kotlin.math.sin
@@ -318,17 +320,39 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, seco
     if (m.durationMs > 0) MediaSeek(m, clock, secondaryText, s)
 }
 
+internal fun visibleLyricsStatus(
+    mediaKey: String,
+    settings: IslandSettings,
+    status: Pair<String, LyricsStatus>?,
+): LyricsStatus? {
+    if (!settings.lyricsEnabled || status?.first != mediaKey) return null
+    return when (status.second) {
+        LyricsStatus.LOADING -> LyricsStatus.LOADING
+        LyricsStatus.MISSING -> if (settings.lyricsHideNotFound) null else LyricsStatus.MISSING
+        LyricsStatus.FOUND -> null
+    }
+}
+
 @Composable
 private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock: State<Long>) {
     val lines = lyrics?.takeIf { it.key == m.key && s.lyricsEnabled && it.lines.isNotEmpty() }
     val status by IslandBus.lyricsStatus.collectAsState()
     if (lines != null) {
         Spacer(Modifier.height(14.dp))
-        KaraokeLine(lines, m.positionAt(clock.value), s, m.playing, m.durationMs)
-    } else if (s.lyricsEnabled && status?.first == m.key) {
-        Spacer(Modifier.height(12.dp))
-        Text(if (status?.second == LyricsStatus.LOADING) tr("Ищу текст песни…", "Looking for lyrics…") else tr("Текст песни не найден", "No lyrics found"),
-            color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+        val livePositionProvider = remember(m) { { m.positionAt(SystemClock.elapsedRealtime()) } }
+        KaraokeLine(lines, clock, livePositionProvider, s, m.playing, m.durationMs, m)
+    } else {
+        when (visibleLyricsStatus(m.key, s, status)) {
+            LyricsStatus.LOADING -> {
+                Spacer(Modifier.height(12.dp))
+                Text(tr("Ищу текст песни…", "Looking for lyrics…"), color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+            }
+            LyricsStatus.MISSING -> {
+                Spacer(Modifier.height(12.dp))
+                Text(tr("Текст песни не найден", "No lyrics found"), color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+            }
+            LyricsStatus.FOUND, null -> Unit
+        }
     }
 }
 
@@ -449,15 +473,24 @@ private fun CallExpanded(c: CallInfo) {
  * Мягкая непрерывная подсветка внутри строки и плавная смена по настоящим LRC-меткам.
  */
 @Composable
-private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: Boolean, durationMs: Long) {
+private fun KaraokeLine(
+    lyrics: Lyrics,
+    clock: State<Long>,
+    livePositionProvider: () -> Long,
+    s: IslandSettings,
+    playing: Boolean,
+    durationMs: Long,
+    media: MediaInfo,
+) {
     if (!lyrics.synced) {
+        val unsyncedText = remember(lyrics.key, lyrics.lines) { lyrics.lines.joinToString("\n") { it.text } }
         Text(tr("Текст без синхронизации", "Unsynced lyrics"), color = Dim, fontSize = 11.sp)
-        Text(lyrics.lines.joinToString("\n") { it.text }, color = Color.White.copy(alpha = 0.8f),
+        Text(unsyncedText, color = Color.White.copy(alpha = 0.8f),
             fontSize = 14.sp, lineHeight = 19.sp,
             modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
         return
     }
-    val index = lyrics.indexAt(pos)
+    val index by remember(lyrics, media, clock) { derivedStateOf { lyrics.indexAt(media.positionAt(clock.value)) } }
     val text = lyrics.lines.getOrNull(index)?.text?.ifBlank { null } ?: "• • •"
     AnimatedContent(
         // Snapshot the outgoing text too: a new track can have the same line index.
@@ -479,7 +512,7 @@ private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: B
             val end = if (line.second < 0) start else lyrics.lines.getOrNull(line.second + 1)?.timeMs ?: durationMs
             start to end
         }
-        SmoothKaraokeText(line.third, pos, interval.first, interval.second, playing,
+        SmoothKaraokeText(line.third, livePositionProvider, clock, interval.first, interval.second, playing,
             current = line.first == lyrics.key && line.second == index, settings = s)
     }
 }
@@ -530,10 +563,11 @@ private fun SeekBar(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        val wavePath = remember(waveTime != null) { if (waveTime != null) androidx.compose.ui.graphics.Path() else null }
         Box(Modifier.fillMaxWidth().height(if (waveTime != null) 16.dp else thick).drawBehind {
             val shown = (drag ?: fraction()).coerceIn(0f, 1f)
             if (waveTime != null) {
-                drawPlayerWave(shown, if (enabled) color else color.copy(alpha = 0.55f), dragging, waveTime.value)
+                drawPlayerWave(shown, if (enabled) color else color.copy(alpha = 0.55f), dragging, waveTime.value, wavePath)
                 return@drawBehind
             }
             val radius = CornerRadius(size.height / 2)
@@ -549,13 +583,13 @@ private fun SeekBar(
 private fun TimerExpanded(t: TimerState, s: IslandSettings) {
     val now = rememberNow(1_000, active = t.pausedLeft == null && !t.ringing)
     if (t.ringing) {
-        val wobble = rememberInfiniteTransition(label = "bell")
-        val angle = if (s.reduceEffects || !s.fxShake) null
-        else wobble.animateFloat(-16f, 16f, infiniteRepeatable(tween(110), RepeatMode.Reverse), label = "a")
+        val bellClock = rememberFxClock(!s.reduceEffects && s.fxShake)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(50.dp).clip(CircleShape).background(Tints.Orange.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
                 Icon(Ios.bell, null, tint = Tints.Orange,
-                    modifier = Modifier.size(28.dp).graphicsLayer { rotationZ = angle?.value ?: 0f })
+                    modifier = Modifier.size(28.dp).graphicsLayer {
+                        rotationZ = if (s.reduceEffects || !s.fxShake) 0f else -16f + 32f * pingPong(bellClock.value, 110)
+                    })
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
@@ -628,9 +662,7 @@ private fun TorchCard(t: TorchState, s: IslandSettings) {
     LaunchedEffect(t.level) { level = t.level.toFloat() }
     val share = if (t.on) (if (max > 1) level / max else 1f) else 0f
     val intensity by animateFloatAsState(share, spring(dampingRatio = 0.7f, stiffness = 300f), label = "glow")
-    // Свечение «дышит», как в ролике
-    val breath = rememberInfiniteTransition(label = "breath")
-    val wave = if (s.reduceEffects) null else breath.animateFloat(0f, 1f, infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "w")
+    val breathClock = rememberFxClock(!s.reduceEffects)
     val flare = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val label = if (max > 1 && t.on) trf("Фонарик · {0}%", "Flashlight · {0}%", (share * 100).toInt()) else tr("Фонарик", "Flashlight")
@@ -665,22 +697,29 @@ private fun TorchCard(t: TorchState, s: IslandSettings) {
                 }
             },
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Жёлтое свечение за фонариком: круг 120 dp, ярче с яркостью фонарика и на каждом шаге
-            val pulse = wave?.let { 0.85f + 0.15f * sin(it.value * 2 * Math.PI).toFloat() } ?: 1f
-            val glow = (0.35f + 0.65f * intensity) * pulse * (1f + 0.4f * flare.value)
-            val r = 60.dp.toPx() * (1f + 0.15f * flare.value)
-            val c = Offset(size.width / 2, 40.dp.toPx() + 60.dp.toPx())
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Tints.Yellow.copy(alpha = (0.55f * glow).coerceAtMost(1f)),
-                    0.55f to Tints.Yellow.copy(alpha = (0.3f * glow).coerceAtMost(1f)),
-                    1f to Tints.Yellow.copy(alpha = 0f),
-                    center = c, radius = r,
-                ),
-                radius = r, center = c,
+        Spacer(Modifier.fillMaxSize().drawWithCache {
+            val glowBrush = Brush.radialGradient(
+                0f to Tints.Yellow.copy(alpha = 0.55f),
+                0.55f to Tints.Yellow.copy(alpha = 0.30f),
+                1f to Color.Transparent,
+                center = Offset.Zero,
+                radius = 1f,
             )
-        }
+            val baseR = 60.dp.toPx()
+            val c = Offset(size.width / 2f, 100.dp.toPx())
+            onDrawBehind {
+                val phase = ((breathClock.value % 1050L).let { if (it < 0L) it + 1050L else it }) / 1050f
+                val pulse = if (s.reduceEffects) 1f else 0.85f + 0.15f * sin(phase * 2 * Math.PI).toFloat()
+                val glow = ((0.35f + 0.65f * intensity) * pulse * (1f + 0.4f * flare.value)).coerceIn(0f, 1f)
+                val r = baseR * (1f + 0.15f * flare.value)
+                withTransform({
+                    translate(c.x, c.y)
+                    scale(r, r, Offset.Zero)
+                }) {
+                    drawCircle(glowBrush, radius = 1f, center = Offset.Zero, alpha = glow)
+                }
+            }
+        })
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
                 Ios.flashlight, null, tint = if (t.on) Tints.Yellow else Color.White.copy(alpha = 0.4f),
@@ -902,24 +941,34 @@ private fun LiveExpanded(l: LiveInfo) {
 @Composable
 private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val context = LocalContext.current
+    val liveBattery by IslandBus.battery.collectAsState()
+    val fullBattery = if (LocalIslandPreview.current) battery else liveBattery
     val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
     val locked by IslandBus.locked.collectAsState()
     val now = rememberWallNow(1000)
-    val time = DateFormat.getTimeFormat(context).format(Date(now))
+    val minute = now / 60_000L
+    val timeFormat = remember(context) { DateFormat.getTimeFormat(context) }
+    val time = remember(minute, timeFormat) { timeFormat.format(Date(now)) }
     // «Пятница, 24 октября» или «Friday, October 24» — на языке острова
-    val pattern = when (Lang.code) {
-        "en" -> "EEEE, MMMM d"
-        "pt" -> "EEEE, d 'de' MMMM"
-        else -> "EEEE, d MMMM"
+    val langCode = Lang.code
+    val locale = Lang.locale
+    val dateFormat = remember(langCode, locale) {
+        val pattern = when (langCode) {
+            "en" -> "EEEE, MMMM d"
+            "pt" -> "EEEE, d 'de' MMMM"
+            else -> "EEEE, d MMMM"
+        }
+        SimpleDateFormat(pattern, locale)
     }
-    val date = SimpleDateFormat(pattern, Lang.locale).format(Date(now))
-        .replaceFirstChar { it.titlecase(Lang.locale) }
+    val date = remember(minute, dateFormat, locale) {
+        dateFormat.format(Date(now)).replaceFirstChar { it.titlecase(locale) }
+    }
     val alarm by IslandBus.nextAlarm.collectAsState()
     val weatherInMenu = !extras.briefEnabled && extras.weatherEnabled && extras.weatherCity.isNotBlank() && !locked
     val scroll = rememberScrollState()
     Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0).testTag("expanded-idle-menu")) {
         if (extras.briefEnabled) {
-            BriefPanel(s, extras, battery, now, time, date, alarm)
+            BriefPanel(s, extras, fullBattery, now, time, date, alarm)
         } else Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(clockText(time, 36.sp), color = Color.White, fontSize = 36.sp, style = Digits)
@@ -937,25 +986,25 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
                     }
                 }
             }
-            if (battery.level >= 0) {
+            if (fullBattery.level >= 0) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    BatteryGlyph(battery.level, when {
-                        battery.charging -> Tints.Green
-                        battery.level <= 15 -> Tints.Red
+                    BatteryGlyph(fullBattery.level, when {
+                        fullBattery.charging -> Tints.Green
+                        fullBattery.level <= 15 -> Tints.Red
                         else -> Color.White
                     }, Modifier.size(26.dp, 13.dp).testTag("expanded-idle-battery-icon"))
                     Spacer(Modifier.width(4.dp))
-                    Text("${battery.level}%", color = Color.White, fontSize = 16.sp, style = Digits)
+                    Text("${fullBattery.level}%", color = Color.White, fontSize = 16.sp, style = Digits)
                 }
             }
         }
         if (!extras.briefEnabled) PinnedShortcutRow()
-        if (battery.charging) {
+        if (fullBattery.charging) {
             val measurements = listOfNotNull(
-                battery.powerWatts?.let { trf("{0} Вт на батарее", "{0} W at battery", String.format(java.util.Locale.ROOT, "%.1f", it)) },
-                battery.currentMa?.let { trf("{0} мА", "{0} mA", it.toInt()) },
-                battery.remainingMs?.takeIf { it > 0 && (!battery.remainingApproximate || s.adaptiveChargeEta) }?.let {
-                    if (battery.remainingApproximate) trf("Примерно до полного заряда: {0}", "Approximately until full: {0}", formatDuration(it))
+                fullBattery.powerWatts?.let { trf("{0} Вт на батарее", "{0} W at battery", String.format(java.util.Locale.ROOT, "%.1f", it)) },
+                fullBattery.currentMa?.let { trf("{0} мА", "{0} mA", it.toInt()) },
+                fullBattery.remainingMs?.takeIf { it > 0 && (!fullBattery.remainingApproximate || s.adaptiveChargeEta) }?.let {
+                    if (fullBattery.remainingApproximate) trf("Примерно до полного заряда: {0}", "Approximately until full: {0}", formatDuration(it))
                     else trf("До полного заряда: {0}", "Until full: {0}", formatDuration(it))
                 },
             )
@@ -1120,10 +1169,11 @@ internal fun rememberMarqueeOverflow(text: String): MarqueeOverflow = remember(t
 internal fun Modifier.marqueeFade(overflow: MarqueeOverflow): Modifier = this
     .onSizeChanged { overflow.box = it.width }
     .graphicsLayer { compositingStrategy = if (overflow.overflowing) CompositingStrategy.Offscreen else CompositingStrategy.Auto }
-    .drawWithContent {
-        drawContent()
-        if (overflow.overflowing) {
-            drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
-                0.96f to Color.White, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    .drawWithCache {
+        val fade = Brush.horizontalGradient(0f to Color.Transparent, 0.04f to Color.White,
+            0.96f to Color.White, 1f to Color.Transparent)
+        onDrawWithContent {
+            drawContent()
+            if (overflow.overflowing) drawRect(fade, blendMode = BlendMode.DstIn)
         }
     }

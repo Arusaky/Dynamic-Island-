@@ -6,11 +6,12 @@ import com.akira.island.core.IslandBus
 import com.akira.island.core.InboxItem
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
@@ -20,11 +21,12 @@ import java.util.Locale
 object NotifDebug {
     val log = MutableStateFlow<List<String>>(emptyList())
 
-    private val clock = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+    private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
     fun add(pkg: String, result: String) {
         val label = NotifApps.label(pkg)
-        log.value = (listOf("${clock.format(Date())} · $label\n$result") + log.value).take(30)
+        val entry = "${LocalTime.now().format(clock)} · $label\n$result"
+        log.update { (listOf(entry) + it).take(30) }
     }
 }
 
@@ -43,7 +45,7 @@ object NotifApps {
     private val json = Json { ignoreUnknownKeys = true }
     private val serializer = MapSerializer(String.serializer(), String.serializer())
 
-    fun load(context: Context) {
+    @Synchronized fun load(context: Context) {
         if (loaded) return
         loaded = true
         val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null) ?: return
@@ -52,7 +54,7 @@ object NotifApps {
 
     fun label(pkg: String): String = apps.value[pkg] ?: pkg
 
-    fun seen(context: Context, pkg: String, label: String) {
+    @Synchronized fun seen(context: Context, pkg: String, label: String) {
         load(context)
         if (apps.value[pkg] == label) return
         val next = LinkedHashMap(apps.value).apply {
@@ -79,15 +81,17 @@ object Inbox {
             key = m.key, pkg = m.pkg, appName = m.appName, title = title, text = m.text, avatar = m.avatar,
             appIcon = m.appIcon, intent = m.intent, time = System.currentTimeMillis(), sensitive = m.sensitive,
         )
-        IslandBus.inbox.value = (IslandBus.inbox.value.filter { it.key != m.key } + item).takeLast(LIMIT)
+        IslandBus.inbox.update { (it.filter { cur -> cur.key != m.key } + item).takeLast(LIMIT) }
     }
 
     fun remove(key: String) {
-        if (IslandBus.inbox.value.any { it.key == key }) IslandBus.inbox.value = IslandBus.inbox.value.filter { it.key != key }
+        IslandBus.inbox.update { list ->
+            if (list.any { it.key == key }) list.filter { it.key != key } else list
+        }
     }
 
     fun clear() {
-        IslandBus.inbox.value = emptyList()
+        IslandBus.inbox.update { emptyList() }
     }
 
     /** Сколько ещё ждать до того, как истечёт самое старое; null — ждать нечего (или «пока не прочитаете»). */
@@ -101,13 +105,14 @@ object Inbox {
     /** Убрать истёкшие; при выключенной истории — всё. */
     fun prune(now: Long) {
         val minutes = SettingsRepo.current.historyMinutes
-        val list = IslandBus.inbox.value
-        if (list.isEmpty()) return
-        val keep = when {
-            minutes == 0 -> emptyList()
-            minutes < 0 -> list
-            else -> list.filter { now - it.time < minutes * 60_000L }
+        IslandBus.inbox.update { list ->
+            if (list.isEmpty()) return@update list
+            val keep = when {
+                minutes == 0 -> emptyList()
+                minutes < 0 -> list
+                else -> list.filter { now - it.time < minutes * 60_000L }
+            }
+            if (keep.size != list.size) keep else list
         }
-        if (keep.size != list.size) IslandBus.inbox.value = keep
     }
 }

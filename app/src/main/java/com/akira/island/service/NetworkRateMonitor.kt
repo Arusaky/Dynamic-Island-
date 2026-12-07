@@ -20,6 +20,7 @@ internal class NetworkRateMonitor(
     private val read: () -> TrafficSnapshot = { TrafficSnapshot(TrafficStats.getTotalRxBytes(), TrafficStats.getTotalTxBytes(), SystemClock.elapsedRealtime()) },
     private val publish: (NetworkRate?) -> Unit = { NetworkRates.value.value = it },
     private val interval: Long = 1000,
+    private val readDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private var job: Job? = null
     fun start(scope: CoroutineScope) {
@@ -32,7 +33,7 @@ internal class NetworkRateMonitor(
                     val counter = NetworkRateCounter()
                     var warmSamples = 0
                     while (currentCoroutineContext().isActive) {
-                        val snapshot = runCatching { read() }.getOrNull()
+                        val snapshot = withContext(readDispatcher) { runCatching { read() }.getOrNull() }
                         val rate = if (snapshot == null) { counter.reset(); null }
                             else counter.sample(snapshot.rx, snapshot.tx, snapshot.elapsed)
                         publish(rate)

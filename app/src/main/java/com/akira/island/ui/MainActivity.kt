@@ -159,6 +159,12 @@ class MainActivity : ComponentActivity() {
         // «Не выгружать остров»: из фона Android может не запустить службу — запускаем, пока приложение открыто
         KeepAliveService.sync(this)
     }
+
+    override fun onStop() {
+        super.onStop()
+        SettingsRepo.flush()
+        com.akira.island.data.ExtrasRepo.flush()
+    }
 }
 
 @Composable

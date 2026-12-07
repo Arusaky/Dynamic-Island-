@@ -1,16 +1,11 @@
 package com.akira.island.island
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -53,11 +48,11 @@ fun PayEffects(primary: Act, body: () -> Rect, s: IslandSettings) {
 /** Волны NFC: новая каждые 0,9 с, расходится от краёв острова и гаснет за 1,35 с. */
 @Composable
 private fun PayWaves(body: () -> Rect, notch: Boolean) {
-    val clock = rememberInfiniteTransition(label = "nfc")
-    val t by clock.animateFloat(0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "t")
+    val time = rememberFxClock(true)
     Canvas(Modifier.fillMaxSize()) {
         val b = body()
         if (b.isEmpty) return@Canvas
+        val t = ((time.value % 900L).let { if (it < 0L) it + 900L else it }) / 900f
         for (j in 0..1) {
             val p = (t + j) / 1.5f
             if (p >= 1f) continue
@@ -92,14 +87,16 @@ private fun PayBurst(body: () -> Rect, color: Color, notch: Boolean) {
         // 22 искры веером вниз: зелёные и белые, как в ролике
         val c = b.center
         for (i in 0 until 22) {
-            val a = Math.toRadians(8.0 + 164.0 * i / 21).toFloat()
             val spread = 18.dp.toPx() + e * (40.dp.toPx() + Seeds[i] * 50.dp.toPx())
-            val x = c.x + cos(a) * (b.width / 2 + spread)
-            val y = c.y + sin(a) * (b.height / 2 + spread * 0.8f)
+            val x = c.x + SparkCos[i] * (b.width / 2 + spread)
+            val y = c.y + SparkSin[i] * (b.height / 2 + spread * 0.8f)
             drawCircle(if (i % 2 == 0) color else Color.White, radius = 2.dp.toPx(), center = Offset(x, y), alpha = 1f - e)
         }
     }
 }
+
+private val SparkCos = FloatArray(22) { i -> cos(Math.toRadians(8.0 + 164.0 * i / 21)).toFloat() }
+private val SparkSin = FloatArray(22) { i -> sin(Math.toRadians(8.0 + 164.0 * i / 21)).toFloat() }
 
 /** Случайные, но одни и те же на каждом кадре — искры не мерцают. */
 private val Seeds = FloatArray(22) { i -> ((sin(i * 127.1 + 311.7) * 43758.5453) % 1.0).let { if (it < 0) it + 1.0 else it }.toFloat() }
