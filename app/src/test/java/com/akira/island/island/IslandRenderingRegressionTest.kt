@@ -8,7 +8,10 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.akira.island.core.LyricsStatus
+import com.akira.island.data.IslandSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -28,5 +31,15 @@ class IslandRenderingRegressionTest {
         assertTrue(equalizerTint(Color.Black).luminance() >= 0.24f)
         val bright = Color(0xFF8CE5FF)
         assertEquals(bright, equalizerTint(bright))
+    }
+
+    @Test
+    fun hidesMissingLyricsStatusOnlyWhenEnabled() {
+        assertEquals(LyricsStatus.MISSING, visibleLyricsStatus("k", IslandSettings(lyricsEnabled = true, lyricsHideNotFound = false), "k" to LyricsStatus.MISSING))
+        assertNull(visibleLyricsStatus("k", IslandSettings(lyricsEnabled = true, lyricsHideNotFound = true), "k" to LyricsStatus.MISSING))
+        assertEquals(LyricsStatus.LOADING, visibleLyricsStatus("k", IslandSettings(lyricsEnabled = true, lyricsHideNotFound = true), "k" to LyricsStatus.LOADING))
+        assertNull(visibleLyricsStatus("k", IslandSettings(lyricsEnabled = false, lyricsHideNotFound = false), "k" to LyricsStatus.MISSING))
+        assertNull(visibleLyricsStatus("k", IslandSettings(lyricsEnabled = true, lyricsHideNotFound = false), "other" to LyricsStatus.MISSING))
+        assertNull(visibleLyricsStatus("k", IslandSettings(lyricsEnabled = true, lyricsHideNotFound = false), "k" to LyricsStatus.FOUND))
     }
 }

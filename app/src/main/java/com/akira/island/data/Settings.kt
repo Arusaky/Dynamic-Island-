@@ -405,6 +405,7 @@ data class IslandSettings(
     // Текст песен
     val lyricsEnabled: Boolean = true,
     val lyricsScroll: Boolean = false,
+    val lyricsHideNotFound: Boolean = false,
 
     // Поведение
     val hideIdle: Boolean = false,

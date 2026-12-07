@@ -320,6 +320,19 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, seco
     if (m.durationMs > 0) MediaSeek(m, clock, secondaryText, s)
 }
 
+internal fun visibleLyricsStatus(
+    mediaKey: String,
+    settings: IslandSettings,
+    status: Pair<String, LyricsStatus>?,
+): LyricsStatus? {
+    if (!settings.lyricsEnabled || status?.first != mediaKey) return null
+    return when (status.second) {
+        LyricsStatus.LOADING -> LyricsStatus.LOADING
+        LyricsStatus.MISSING -> if (settings.lyricsHideNotFound) null else LyricsStatus.MISSING
+        LyricsStatus.FOUND -> null
+    }
+}
+
 @Composable
 private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock: State<Long>) {
     val lines = lyrics?.takeIf { it.key == m.key && s.lyricsEnabled && it.lines.isNotEmpty() }
@@ -328,10 +341,18 @@ private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock:
         Spacer(Modifier.height(14.dp))
         val livePositionProvider = remember(m) { { m.positionAt(SystemClock.elapsedRealtime()) } }
         KaraokeLine(lines, clock, livePositionProvider, s, m.playing, m.durationMs, m)
-    } else if (s.lyricsEnabled && status?.first == m.key) {
-        Spacer(Modifier.height(12.dp))
-        Text(if (status?.second == LyricsStatus.LOADING) tr("Ищу текст песни…", "Looking for lyrics…") else tr("Текст песни не найден", "No lyrics found"),
-            color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+    } else {
+        when (visibleLyricsStatus(m.key, s, status)) {
+            LyricsStatus.LOADING -> {
+                Spacer(Modifier.height(12.dp))
+                Text(tr("Ищу текст песни…", "Looking for lyrics…"), color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+            }
+            LyricsStatus.MISSING -> {
+                Spacer(Modifier.height(12.dp))
+                Text(tr("Текст песни не найден", "No lyrics found"), color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
+            }
+            LyricsStatus.FOUND, null -> Unit
+        }
     }
 }
 
