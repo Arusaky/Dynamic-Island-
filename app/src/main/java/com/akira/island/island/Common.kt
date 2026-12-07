@@ -181,50 +181,85 @@ internal fun shouldEmitFxFrame(
     return frameNanos - lastEmitNanos >= stepNanos - tolerance
 }
 
+internal fun effectiveFxFps(
+    configuredFps: Int,
+    expanded: Boolean,
+    previewActive: Boolean,
+): Int {
+    if (expanded || previewActive) return configuredFps
+    return when {
+        configuredFps == 0 -> 60
+        configuredFps > 30 -> 30
+        else -> configuredFps
+    }
+}
+
+internal fun nextFxDelayMs(fps: Int, vsyncNanos: Long): Long {
+    if (fps <= 0) return 0L
+    val stepMs = 1_000L / fps
+    val vsyncMs = (vsyncNanos / 1_000_000L).coerceIn(4L, 20L)
+    return (stepMs - vsyncMs).coerceAtLeast(0L)
+}
+
 private object FxClock {
     val time = mutableLongStateOf(0L)
     private var subscribers = 0
+    private var previewSubscribers = 0
     private var posted = false
-    private var observingScreen = false
+    private var observingBus = false
     private var lastFrameNanos = 0L
     private var lastEmitNanos = 0L
+    private var lastDelayMs = 0L
+    private var calibrationSamples = 0
     private var estimatedVsyncNanos = 16_666_667L
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameNanos: Long) {
             posted = false
             if (subscribers <= 0 || !IslandBus.screenOn.value) return
-            if (lastFrameNanos > 0L) {
+            if (lastDelayMs == 0L && lastFrameNanos > 0L) {
                 val delta = frameNanos - lastFrameNanos
                 if (delta in 4_000_000L..25_000_000L) {
                     estimatedVsyncNanos = (estimatedVsyncNanos * 3L + delta) / 4L
+                    calibrationSamples++
                 }
             }
             lastFrameNanos = frameNanos
-            if (shouldEmitFxFrame(frameNanos, lastEmitNanos, SettingsRepo.current.fxRate.fps, estimatedVsyncNanos)) {
+            val fps = effectiveFxFps(SettingsRepo.current.fxRate.fps, IslandBus.expanded.value, previewSubscribers > 0)
+            if (shouldEmitFxFrame(frameNanos, lastEmitNanos, fps, estimatedVsyncNanos)) {
                 lastEmitNanos = frameNanos
                 time.longValue = frameNanos / 1_000_000L
             }
+            val delayMs = if (calibrationSamples < 3) 0L else nextFxDelayMs(fps, estimatedVsyncNanos)
+            lastDelayMs = delayMs
             posted = true
-            Choreographer.getInstance().postFrameCallback(this)
+            if (delayMs > 0L) Choreographer.getInstance().postFrameCallbackDelayed(this, delayMs)
+            else Choreographer.getInstance().postFrameCallback(this)
         }
     }
 
-    fun subscribe() {
+    fun subscribe(preview: Boolean) {
         subscribers++
-        if (!observingScreen) {
-            observingScreen = true
+        if (preview) previewSubscribers++
+        if (!observingBus) {
+            observingBus = true
             IslandBus.scope.launch {
                 IslandBus.screenOn.collect { on ->
                     if (on) ensurePosted() else stopPosting()
+                }
+            }
+            IslandBus.scope.launch {
+                IslandBus.expanded.collect { exp ->
+                    if (exp && posted && lastDelayMs > 0L) rescheduleImmediate()
                 }
             }
         }
         ensurePosted()
     }
 
-    fun unsubscribe() {
+    fun unsubscribe(preview: Boolean) {
         subscribers = (subscribers - 1).coerceAtLeast(0)
+        if (preview) previewSubscribers = (previewSubscribers - 1).coerceAtLeast(0)
         if (subscribers == 0) stopPosting()
     }
 
@@ -232,8 +267,17 @@ private object FxClock {
         if (subscribers > 0 && IslandBus.screenOn.value && !posted) {
             posted = true
             lastFrameNanos = 0L
+            lastDelayMs = 0L
             Choreographer.getInstance().postFrameCallback(frameCallback)
         }
+    }
+
+    private fun rescheduleImmediate() {
+        Choreographer.getInstance().removeFrameCallback(frameCallback)
+        posted = true
+        lastDelayMs = 0L
+        lastFrameNanos = 0L
+        Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     private fun stopPosting() {
@@ -242,18 +286,20 @@ private object FxClock {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
         }
         lastFrameNanos = 0L
+        lastDelayMs = 0L
     }
 }
 
 @Composable
 fun rememberFxClock(active: Boolean): State<Long> {
+    val preview = LocalIslandPreview.current
     val frozen = remember { mutableLongStateOf(0L) }
-    DisposableEffect(active) {
+    DisposableEffect(active, preview) {
         if (!active) return@DisposableEffect onDispose {}
-        FxClock.subscribe()
+        FxClock.subscribe(preview)
         onDispose {
             frozen.longValue = FxClock.time.longValue
-            FxClock.unsubscribe()
+            FxClock.unsubscribe(preview)
         }
     }
     return if (active) FxClock.time else frozen
@@ -408,16 +454,20 @@ fun ProgressRing(
     animate: Boolean = true,
 ) {
     val time = if (progress == null && animate) rememberFxClock(true) else null
-    Canvas(modifier) {
+    Spacer(modifier.drawWithCache {
         val px = stroke.toPx()
         val inset = px / 2
         val arcSize = Size((size.width - px).coerceAtLeast(0f), (size.height - px).coerceAtLeast(0f))
-        drawArc(track, 0f, 360f, false, Offset(inset, inset), arcSize, style = Stroke(px))
-        val sweep = progress?.let { 360f * it.coerceIn(0f, 1f) } ?: 105f
-        val rotation = (time?.value?.rem(1_150)?.toFloat() ?: 0f) * (360f / 1_150f)
-        if (sweep > 0f) drawArc(color, -90f + rotation, sweep, false, Offset(inset, inset), arcSize,
-            style = Stroke(px, cap = StrokeCap.Round))
-    }
+        val topLeft = Offset(inset, inset)
+        val trackStroke = Stroke(px)
+        val progressStroke = Stroke(px, cap = StrokeCap.Round)
+        onDrawBehind {
+            drawArc(track, 0f, 360f, false, topLeft, arcSize, style = trackStroke)
+            val sweep = progress?.let { 360f * it.coerceIn(0f, 1f) } ?: 105f
+            val rotation = (time?.value?.rem(1_150)?.toFloat() ?: 0f) * (360f / 1_150f)
+            if (sweep > 0f) drawArc(color, -90f + rotation, sweep, false, topLeft, arcSize, style = progressStroke)
+        }
+    })
 }
 
 @Composable

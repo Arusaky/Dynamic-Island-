@@ -103,7 +103,13 @@ class CallMonitor(private val context: Context, private val scope: CoroutineScop
             val name = c.getString(0) ?: return@use null
             val photo = c.getString(1)?.let { p ->
                 runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(p))?.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+                    val photoUri = Uri.parse(p)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    context.contentResolver.openInputStream(photoUri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = computeInSampleSize(bounds.outWidth, bounds.outHeight, 160)
+                    }
+                    context.contentResolver.openInputStream(photoUri)?.use { BitmapFactory.decodeStream(it, null, opts) }?.asImageBitmap()
                 }.getOrNull()
             }
             name to photo
@@ -122,4 +128,13 @@ class CallMonitor(private val context: Context, private val scope: CoroutineScop
     companion object {
         const val KEY = "telephony"
     }
+}
+
+internal fun computeInSampleSize(width: Int, height: Int, reqSize: Int): Int {
+    if (width <= 0 || height <= 0 || reqSize <= 0) return 1
+    var sample = 1
+    while (width / (sample * 2) >= reqSize && height / (sample * 2) >= reqSize) {
+        sample *= 2
+    }
+    return sample
 }

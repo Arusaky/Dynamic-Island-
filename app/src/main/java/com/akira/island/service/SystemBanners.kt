@@ -58,10 +58,7 @@ object SystemBanners {
 
     /** Приложения «Часы» — те, что умеют ставить таймер, и те, что уже присылали сигнал. */
     fun clockApps(context: Context, seen: Map<String, Seen>): List<String> {
-        val timers = runCatching {
-            @Suppress("DEPRECATION")
-            context.packageManager.queryIntentActivities(Intent(AlarmClock.ACTION_SET_TIMER), 0).map { it.activityInfo.packageName }
-        }.getOrDefault(emptyList())
+        val timers = ClockApps.packages(context)
         return (timers + seen.filterValues { !it.call }.keys).distinct().filter { it != SYSTEM_UI && it != ANDROID && it != context.packageName }
     }
 

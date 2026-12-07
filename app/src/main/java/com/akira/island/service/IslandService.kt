@@ -1111,6 +1111,10 @@ class TouchRoot(
 ) : View(context) {
     private val origin = IntArray(2)
 
+    init {
+        setWillNotDraw(true)
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onOutside()
