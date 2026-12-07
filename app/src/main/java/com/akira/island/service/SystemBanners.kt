@@ -11,6 +11,7 @@ import android.telecom.TelecomManager
 import com.akira.island.core.tr
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Всплывающие плашки системы, которые дублируют остров: входящий вызов, сигнал таймера и будильника,
@@ -35,7 +36,7 @@ object SystemBanners {
         if (!incomingCall && n.category != Notification.CATEGORY_ALARM) return
         val channel = n.channelId ?: return
         val item = Seen(channel, incomingCall)
-        if (seen.value[sbn.packageName] != item) seen.value = seen.value + (sbn.packageName to item)
+        seen.update { if (it[sbn.packageName] == item) it else it + (sbn.packageName to item) }
     }
 
     /**
@@ -43,7 +44,7 @@ object SystemBanners {
      * список в «Системных плашках» не пустой; запись — только когда канал новый.
      */
     fun onMessage(pkg: String, channel: String?, popsUp: Boolean) {
-        if (popUp.value[pkg] != popsUp) popUp.value = popUp.value + (pkg to popsUp)
+        popUp.update { if (it[pkg] == popsUp) it else it + (pkg to popsUp) }
         if (channel != null && SettingsRepo.current.msgChannels[pkg] != channel) {
             SettingsRepo.update { copy(msgChannels = msgChannels + (pkg to channel)) }
         }

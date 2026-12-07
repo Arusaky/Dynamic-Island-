@@ -2,7 +2,10 @@ package com.akira.island.island
 
 import android.graphics.Bitmap
 import android.graphics.BitmapShader
+import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,12 +15,15 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.Dp
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -133,6 +139,9 @@ class AmbientGlow {
     private val glowBrush = object : ShaderBrush() {
         override fun createShader(size: Size): Shader = shader
     }
+    private val gpuShader: AmbientGlowShader? by lazy {
+        if (Build.VERSION.SDK_INT >= 33) runCatching { AmbientGlowShader() }.getOrNull() else null
+    }
     internal val scratchPath = Path()
 
     /** Кисть, растягивающая сетку на область свечения (от -reach до размера + reach). */
@@ -142,6 +151,99 @@ class AmbientGlow {
         matrix.postTranslate(-reach, -reach)
         shader.setLocalMatrix(matrix)
         return glowBrush
+    }
+
+    @RequiresApi(33)
+    fun gpuBrush(size: Size, corner: Float, notch: Boolean, reach: Float, peak: Float, falloff: Float): ShaderBrush? {
+        val runtime = gpuShader ?: return null
+        refresh()
+        matrix.setScale((size.width + 2 * reach) / AMBIENT_GRID, (size.height + 2 * reach) / AMBIENT_GRID)
+        shader.setLocalMatrix(matrix)
+        runtime.configure(size, corner, notch, reach, peak, falloff, shader)
+        return runtime
+    }
+}
+
+internal fun ambientGlowPeak(alpha: Float, strength: Float): Float =
+    (1f - 0.94f.pow(20f * strength.coerceIn(0f, 1f))) * alpha.coerceIn(0f, 1f)
+
+internal fun ambientGlowFalloff(softness: Int): Float =
+    2f.pow((50 - softness.coerceIn(0, 100)) / 25f)
+
+internal fun solidGlowParams(alpha: Float, strength: Int, softness: Int): Pair<Float, Float> {
+    val op = (0.06f * alpha.coerceIn(0f, 1f) * strength.coerceAtLeast(0) / 50f).coerceAtMost(0.35f)
+    val peak = 1f - (1f - op).pow(10f)
+    val falloff = 1.6f * 2f.pow((50 - softness.coerceIn(0, 100)) / 50f)
+    return peak to falloff
+}
+
+private const val GLOW_SDF_BODY = """
+    uniform float2 boxSize;
+    uniform float corner;
+    uniform float notch;
+    uniform float reach;
+    uniform float peak;
+    uniform float falloff;
+    float sdfAlpha(float2 xy) {
+        float2 p = xy - (boxSize * 0.5 + reach);
+        float c = clamp(corner, 0.0, min(boxSize.x, boxSize.y) * 0.5);
+        float r = (notch > 0.5 && p.y < 0.0) ? 0.0 : c;
+        float2 q = abs(p) - boxSize * 0.5 + r;
+        float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+        if (d >= reach) return 0.0;
+        float u = clamp(d / max(reach, 1.0), 0.0, 1.0);
+        return clamp(peak * pow(1.0 - u, falloff), 0.0, 1.0);
+    }
+"""
+
+@RequiresApi(33)
+internal class SolidGlowShader : ShaderBrush() {
+    private val runtime = RuntimeShader(
+        GLOW_SDF_BODY + """
+            uniform float4 tint;
+            half4 main(float2 xy) {
+                float a = sdfAlpha(xy);
+                return half4(tint.rgb * a, a);
+            }
+        """,
+    )
+
+    override fun createShader(size: Size): Shader = runtime
+
+    fun configure(size: Size, corner: Float, notch: Boolean, reach: Float, color: Color, peak: Float, falloff: Float) {
+        runtime.setFloatUniform("boxSize", size.width, size.height)
+        runtime.setFloatUniform("corner", corner)
+        runtime.setFloatUniform("notch", if (notch) 1f else 0f)
+        runtime.setFloatUniform("reach", reach)
+        runtime.setFloatUniform("peak", peak)
+        runtime.setFloatUniform("falloff", falloff)
+        runtime.setFloatUniform("tint", color.red, color.green, color.blue, 1f)
+    }
+}
+
+@RequiresApi(33)
+internal class AmbientGlowShader : ShaderBrush() {
+    private val runtime = RuntimeShader(
+        "uniform shader ambient;\n" + GLOW_SDF_BODY + """
+            half4 main(float2 xy) {
+                float a = sdfAlpha(xy);
+                if (a <= 0.0005) return half4(0.0);
+                half4 c = ambient.eval(xy);
+                return half4(c.rgb * a, a);
+            }
+        """,
+    )
+
+    override fun createShader(size: Size): Shader = runtime
+
+    fun configure(size: Size, corner: Float, notch: Boolean, reach: Float, peak: Float, falloff: Float, ambient: Shader) {
+        runtime.setFloatUniform("boxSize", size.width, size.height)
+        runtime.setFloatUniform("corner", corner)
+        runtime.setFloatUniform("notch", if (notch) 1f else 0f)
+        runtime.setFloatUniform("reach", reach)
+        runtime.setFloatUniform("peak", peak)
+        runtime.setFloatUniform("falloff", falloff)
+        runtime.setInputShader("ambient", ambient)
     }
 }
 
@@ -160,9 +262,18 @@ internal fun DrawScope.ambientIslandGlow(
 ) {
     val reach = spread.toPx()
     if (reach <= 0f || alpha <= 0f || strength <= 0f || !glow.ready) return
-    val peak = (1f - 0.94f.pow(20f * strength.coerceIn(0f, 1f))) * alpha.coerceIn(0f, 1f)
+    val peak = ambientGlowPeak(alpha, strength)
+    val falloff = ambientGlowFalloff(softness)
+    if (Build.VERSION.SDK_INT >= 33 && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
+        val gpu = glow.gpuBrush(size, corner, notch, reach, peak, falloff)
+        if (gpu != null) {
+            translate(-reach, -reach) {
+                drawRect(gpu, size = Size(size.width + 2 * reach, size.height + 2 * reach))
+            }
+            return
+        }
+    }
     val rings = (spread.value / 1.25f).roundToInt().coerceIn(10, 32)
-    val falloff = 2f.pow((50 - softness.coerceIn(0, 100)) / 25f)
     fun target(k: Int) = if (k > rings) 0f else peak * (1f - (k - 1f) / rings).pow(falloff)
     val brush = glow.brush(size, reach)
     val path = glow.scratchPath

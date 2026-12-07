@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.service.notification.StatusBarNotification
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Passive sources only: no polling, private APIs, root, permissions or raw notification logs. */
 object HotspotMonitor {
@@ -18,7 +19,7 @@ object HotspotMonitor {
 
     private fun publish(status: HotspotStatus) {
         mutable.value = status
-        SystemEventObservation.state.value = SystemEventObservation.state.value.copy(hotspot = status.enabled)
+        SystemEventObservation.state.update { it.copy(hotspot = status.enabled) }
     }
 
     @Synchronized fun broadcastStarted() = publish(tracker.broadcastUnavailable())

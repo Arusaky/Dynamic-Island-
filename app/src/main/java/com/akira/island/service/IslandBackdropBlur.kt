@@ -53,6 +53,11 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
     private var appliedBlurRadius = -1
     private var positionBiasX = 0
     private var positionBiasY = 0
+    private val screenLoc = IntArray(2)
+    private val localLoc = IntArray(2)
+    private val actualLoc = IntArray(2)
+    private val targetRect = Rect()
+    private var needsAlign = false
     private fun setBlurRadius(window: android.view.Window, radius: Int) {
         if (Build.VERSION.SDK_INT >= 31 && appliedBlurRadius != radius) {
             window.setBackgroundBlurRadius(radius)
@@ -63,21 +68,23 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
     // Keep native blur off until the *actual* frame agrees with the Compose card on screen.
     private val align = ViewTreeObserver.OnPreDrawListener {
         val w = dialog?.window
-        if (w != null && wanted && !closed && Build.VERSION.SDK_INT >= 31) {
-            val screen = IntArray(2); val local = IntArray(2); val actual = IntArray(2)
-            parent.getLocationOnScreen(screen); parent.getLocationInWindow(local)
-            w.decorView.getLocationOnScreen(actual)
-            positionBiasX = actual[0] - (screen[0] - local[0]) - w.attributes.x
-            positionBiasY = actual[1] - (screen[1] - local[1]) - w.attributes.y
-            val dx = screen[0] - local[0] + bounds.left - actual[0]
-            val dy = screen[1] - local[1] + bounds.top - actual[1]
+        if (needsAlign && w != null && wanted && !closed && Build.VERSION.SDK_INT >= 31) {
+            parent.getLocationOnScreen(screenLoc); parent.getLocationInWindow(localLoc)
+            w.decorView.getLocationOnScreen(actualLoc)
+            positionBiasX = actualLoc[0] - (screenLoc[0] - localLoc[0]) - w.attributes.x
+            positionBiasY = actualLoc[1] - (screenLoc[1] - localLoc[1]) - w.attributes.y
+            val dx = screenLoc[0] - localLoc[0] + bounds.left - actualLoc[0]
+            val dy = screenLoc[1] - localLoc[1] + bounds.top - actualLoc[1]
             val sized = w.decorView.width == bounds.width() && w.decorView.height == bounds.height()
             if (dx == 0 && dy == 0 && sized) {
                 setBlurRadius(w, requestedBlurRadius())
+                needsAlign = false
             } else {
                 setBlurRadius(w, 0)
                 if (corrections++ < 2) w.attributes = w.attributes.apply {
                     x += dx; y += dy; width = bounds.width(); height = bounds.height()
+                } else {
+                    needsAlign = false
                 }
             }
         }
@@ -85,7 +92,10 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
     }
     private val listener = Consumer<Boolean> { render() }
     private val attach = object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) = render()
+        override fun onViewAttachedToWindow(v: View) {
+            needsAlign = true
+            render()
+        }
         override fun onViewDetachedFromWindow(v: View) {
             runCatching { dialog?.dismiss() }; dialog = null
         }
@@ -109,12 +119,13 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         val bottom = cornerPx.coerceAtLeast(0f)
         val top = topCornerPx.coerceAtLeast(0f)
         val horizontalInset = backdropHorizontalInset(area.width(), area.height(), bottom, top)
-        val target = Rect(area).apply { inset(horizontalInset, 0) }
+        targetRect.set(area)
+        targetRect.inset(horizontalInset, 0)
         val clippedBottom = if (horizontalInset > 0) 0f else bottom
         val clippedTop = if (horizontalInset > 0) 0f else top
         val strength = strengthPercent.coerceIn(0, 100)
-        if (bounds == target && corner == clippedBottom && topCorner == clippedTop && wanted == enabled && blurStrength == strength) return
-        bounds.set(target); corner = clippedBottom; topCorner = clippedTop; wanted = enabled; blurStrength = strength
+        if (bounds == targetRect && corner == clippedBottom && topCorner == clippedTop && wanted == enabled && blurStrength == strength) return
+        bounds.set(targetRect); corner = clippedBottom; topCorner = clippedTop; wanted = enabled; blurStrength = strength
         render()
     }
 
@@ -127,6 +138,7 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
         runCatching {
             val d = dialog ?: Dialog(context, R.style.IslandBackdrop).also {
                 appliedBlurRadius = -1
+                needsAlign = true
                 val w = checkNotNull(it.window)
                 w.setType(WindowManager.LayoutParams.TYPE_APPLICATION_MEDIA)
                 w.setBackgroundDrawable(background)
@@ -165,11 +177,15 @@ internal class IslandBackdropBlur(private val context: Context, private val pare
                     token = parent.windowToken
                     width = bounds.width(); height = bounds.height(); x = targetX; y = targetY
                 }
+                needsAlign = true
             }
             // Blur is the initial material, not a second effect enabled after the glass appears.
             // The pre-draw alignment guard still suppresses it if the platform places a frame wrong.
             setBlurRadius(w, requestedBlurRadius())
-            if (!showing) d.show()
+            if (!showing) {
+                needsAlign = true
+                d.show()
+            }
         }.onFailure {
             failed = true
             rejection.value = true

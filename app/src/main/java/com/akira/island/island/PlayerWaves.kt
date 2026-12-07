@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
-internal fun DrawScope.drawPlayerWave(progress: Float, color: Color, dragging: Boolean, timeMs: Long) {
+internal fun DrawScope.drawPlayerWave(progress: Float, color: Color, dragging: Boolean, timeMs: Long, scratchPath: Path? = null) {
     val end = size.width * progress
     val centerY = size.height / 2f
     val thickness = (if (dragging) 4.dp else 3.dp).toPx()
@@ -35,7 +35,8 @@ internal fun DrawScope.drawPlayerWave(progress: Float, color: Color, dragging: B
     val period = 16.dp.toPx()
     val segments = (end / 2.dp.toPx()).toInt().coerceIn(2, 160)
     val phase = (timeMs % 2_000L).toFloat() / 2_000f
-    val wave = Path().apply {
+    val wave = (scratchPath ?: Path()).apply {
+        rewind()
         moveTo(0f, centerY)
         for (i in 1..segments) {
             val x = i * end / segments

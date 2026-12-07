@@ -7,6 +7,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.content.Context
 import android.provider.Settings
+import android.view.Choreographer
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -39,6 +40,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -46,7 +48,6 @@ import com.akira.island.core.MediaInfo
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,6 +94,7 @@ import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import com.akira.island.core.IslandBus
 import kotlin.math.pow
@@ -167,26 +169,94 @@ fun rememberNowState(periodMs: Long, active: Boolean = true): State<Long> {
  * Между кадрами корутина спит почти до следующего нужного, а не просыпается на каждом кадре экрана.
  * Читать значение нужно при рисовании, тогда меняется только картинка.
  */
-@Composable
-fun rememberFxClock(active: Boolean): State<Long> {
-    val time = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active) {
-        var last = 0L
-        while (active) {
-            if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            val fps = SettingsRepo.current.fxRate.fps
-            val step = if (fps > 0) 1000L / fps else 0L
-            // Кадр экрана раньше срока пропускаем: на 120 Гц при 60 кадрах рисуется каждый второй
-            withInfiniteAnimationFrameMillis { t ->
-                if (t - last >= step - 3) {
-                    time.longValue = t
-                    last = t
+internal fun shouldEmitFxFrame(
+    frameNanos: Long,
+    lastEmitNanos: Long,
+    fps: Int,
+    vsyncNanos: Long,
+): Boolean {
+    if (fps <= 0 || lastEmitNanos == 0L || frameNanos < lastEmitNanos) return true
+    val stepNanos = 1_000_000_000L / fps
+    val tolerance = (vsyncNanos * 2L / 5L).coerceIn(1_000_000L, stepNanos / 2L)
+    return frameNanos - lastEmitNanos >= stepNanos - tolerance
+}
+
+private object FxClock {
+    val time = mutableLongStateOf(0L)
+    private var subscribers = 0
+    private var posted = false
+    private var observingScreen = false
+    private var lastFrameNanos = 0L
+    private var lastEmitNanos = 0L
+    private var estimatedVsyncNanos = 16_666_667L
+
+    private val frameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameNanos: Long) {
+            posted = false
+            if (subscribers <= 0 || !IslandBus.screenOn.value) return
+            if (lastFrameNanos > 0L) {
+                val delta = frameNanos - lastFrameNanos
+                if (delta in 4_000_000L..25_000_000L) {
+                    estimatedVsyncNanos = (estimatedVsyncNanos * 3L + delta) / 4L
                 }
             }
-            if (step > 0) delay(step - 6)
+            lastFrameNanos = frameNanos
+            if (shouldEmitFxFrame(frameNanos, lastEmitNanos, SettingsRepo.current.fxRate.fps, estimatedVsyncNanos)) {
+                lastEmitNanos = frameNanos
+                time.longValue = frameNanos / 1_000_000L
+            }
+            posted = true
+            Choreographer.getInstance().postFrameCallback(this)
         }
     }
-    return time
+
+    fun subscribe() {
+        subscribers++
+        if (!observingScreen) {
+            observingScreen = true
+            IslandBus.scope.launch {
+                IslandBus.screenOn.collect { on ->
+                    if (on) ensurePosted() else stopPosting()
+                }
+            }
+        }
+        ensurePosted()
+    }
+
+    fun unsubscribe() {
+        subscribers = (subscribers - 1).coerceAtLeast(0)
+        if (subscribers == 0) stopPosting()
+    }
+
+    private fun ensurePosted() {
+        if (subscribers > 0 && IslandBus.screenOn.value && !posted) {
+            posted = true
+            lastFrameNanos = 0L
+            Choreographer.getInstance().postFrameCallback(frameCallback)
+        }
+    }
+
+    private fun stopPosting() {
+        if (posted) {
+            posted = false
+            Choreographer.getInstance().removeFrameCallback(frameCallback)
+        }
+        lastFrameNanos = 0L
+    }
+}
+
+@Composable
+fun rememberFxClock(active: Boolean): State<Long> {
+    val frozen = remember { mutableLongStateOf(0L) }
+    DisposableEffect(active) {
+        if (!active) return@DisposableEffect onDispose {}
+        FxClock.subscribe()
+        onDispose {
+            frozen.longValue = FxClock.time.longValue
+            FxClock.unsubscribe()
+        }
+    }
+    return if (active) FxClock.time else frozen
 }
 
 /**
@@ -449,27 +519,28 @@ fun PillButton(
  */
 @Composable
 fun ContactlessWaves(color: Color, animate: Boolean, modifier: Modifier = Modifier) {
-    val transition = rememberInfiniteTransition(label = "waves")
-    val moving = if (animate) transition.animateFloat(0f, 1f, infiniteRepeatable(tween(800, easing = LinearEasing)), label = "phase") else null
-    Canvas(modifier) {
-        val phase = moving?.value ?: 0.6f
-        // Сетка 24×24, как у значка в ролике: центр дуг слева посередине
+    val clock = rememberFxClock(animate)
+    Spacer(modifier.drawWithCache {
         val k = size.minDimension / 24f
-        val c = Offset(4f * k, size.height / 2)
-        for (i in 0..3) {
-            val r = (4f + 4.2f * i) * k
-            val bright = 0.35f + 0.65f * (1f - kotlin.math.abs(phase - (i + 1) / 5f) * 4f).coerceIn(0f, 1f)
-            drawArc(
-                color.copy(alpha = if (animate) bright else 1f),
-                startAngle = -43f,
-                sweepAngle = 86f,
-                useCenter = false,
-                topLeft = Offset(c.x - r, c.y - r),
-                size = Size(2 * r, 2 * r),
-                style = Stroke(width = 2.2f * k, cap = StrokeCap.Round),
-            )
+        val c = Offset(4f * k, size.height / 2f)
+        val stroke = Stroke(width = 2.2f * k, cap = StrokeCap.Round)
+        onDrawBehind {
+            val phase = if (animate) ((clock.value % 800L).let { if (it < 0L) it + 800L else it }) / 800f else 0.6f
+            for (i in 0..3) {
+                val r = (4f + 4.2f * i) * k
+                val bright = 0.35f + 0.65f * (1f - kotlin.math.abs(phase - (i + 1) / 5f) * 4f).coerceIn(0f, 1f)
+                drawArc(
+                    color.copy(alpha = if (animate) bright else 1f),
+                    startAngle = -43f,
+                    sweepAngle = 86f,
+                    useCenter = false,
+                    topLeft = Offset(c.x - r, c.y - r),
+                    size = Size(2 * r, 2 * r),
+                    style = stroke,
+                )
+            }
         }
-    }
+    })
 }
 
 /** Зелёный круг выпрыгивает с пружиной, следом прорисовывается галочка — как «Оплачено» в ролике. */
@@ -483,26 +554,49 @@ fun CheckBadge(color: Color, animate: Boolean, modifier: Modifier = Modifier) {
         delay(100)
         draw.animateTo(1f, tween(300, easing = LinearEasing))
     }
-    Canvas(modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+    Spacer(modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }.drawWithCache {
         val w = size.width
-        drawCircle(color)
         val tick = Path().apply {
             moveTo(w * 0.31f, w * 0.513f)
             lineTo(w * 0.445f, w * 0.65f)
             lineTo(w * 0.704f, w * 0.364f)
         }
         val part = Path()
-        val measure = PathMeasure()
-        measure.setPath(tick, false)
-        measure.getSegment(0f, measure.length * draw.value, part, true)
-        drawPath(part, Color.White, style = Stroke(width = w * 0.093f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-    }
+        val measure = PathMeasure().apply { setPath(tick, false) }
+        val stroke = Stroke(width = w * 0.093f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        onDrawBehind {
+            drawCircle(color)
+            part.rewind()
+            measure.getSegment(0f, measure.length * draw.value, part, true)
+            drawPath(part, Color.White, style = stroke)
+        }
+    })
 }
 
 /**
  * Строка, которая уменьшает шрифт (от [max] до [min]), если не помещается, — вместо многоточия.
  * Многоточие остаётся на крайний случай: очень длинный текст или крупный шрифт Android.
  */
+internal fun binarySearchFitHalfSp(minSp: Float, maxSp: Float, fits: (Float) -> Boolean): Float {
+    if (maxSp <= minSp) return minSp
+    if (fits(maxSp)) return maxSp
+    var lo = kotlin.math.ceil(minSp * 2f).toInt()
+    val hiFloor = kotlin.math.floor(maxSp * 2f).toInt()
+    var hi = if (hiFloor * 0.5f >= maxSp) hiFloor - 1 else hiFloor
+    var best = minSp
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        val candidate = mid * 0.5f
+        if (fits(candidate)) {
+            best = candidate
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    return best
+}
+
 @Composable
 fun FitText(
     text: String,
@@ -518,14 +612,10 @@ fun FitText(
     val base = LocalTextStyle.current.merge(style)
     BoxWithConstraints(modifier) {
         val room = constraints.maxWidth
-        val size = remember(text, room, max, min, base) {
-            var sz = max.value
-            while (sz > min.value &&
-                measurer.measure(text, base.copy(fontSize = sz.sp, fontWeight = weight), maxLines = 1).size.width > room
-            ) {
-                sz -= 0.5f
-            }
-            sz.sp
+        val size = remember(text, room, max, min, weight, base) {
+            binarySearchFitHalfSp(min.value, max.value) { sz ->
+                measurer.measure(text, base.copy(fontSize = sz.sp, fontWeight = weight), maxLines = 1).size.width <= room
+            }.sp
         }
         // Тот же стиль, по которому мерили: шрифт темы и его межбуквенный интервал
         Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false,

@@ -22,12 +22,14 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -43,6 +45,55 @@ import androidx.compose.ui.unit.sp
 import com.akira.island.data.IslandSettings
 import com.akira.island.lyrics.animateLyricSweep
 import com.akira.island.lyrics.lyricSweepFraction
+
+@Composable
+internal fun SmoothKaraokeText(
+    text: String,
+    positionProvider: () -> Long,
+    coarseClock: State<Long>,
+    startMs: Long,
+    endMs: Long,
+    playing: Boolean,
+    current: Boolean,
+    settings: IslandSettings,
+) {
+    val wave = !settings.reduceEffects && endMs > startMs
+    val fx = rememberFxClock(wave && playing && current)
+    val lastSweep = remember { floatArrayOf(if (wave) lyricSweepFraction(positionProvider(), startMs, endMs) else 1f) }
+    val lastFollow = remember { floatArrayOf(lyricSweepFraction(positionProvider(), startMs, endMs)) }
+    val sweep: () -> Float = {
+        if (!current) lastSweep[0]
+        else if (!wave) 1f
+        else {
+            if (playing) fx.value
+            lyricSweepFraction(positionProvider(), startMs, endMs).also { lastSweep[0] = it }
+        }
+    }
+    val follow: () -> Float = {
+        if (!current) lastFollow[0]
+        else {
+            if (playing) {
+                if (wave) fx.value else coarseClock.value
+            }
+            lyricSweepFraction(positionProvider(), startMs, endMs).also { lastFollow[0] = it }
+        }
+    }
+    val mask = remember { LyricSweepMask() }
+    if (settings.lyricsScroll) {
+        ScrollingKaraokeLine(text, wave, mask, sweep, follow)
+        return
+    }
+    Text(text, color = Color.White, fontSize = 14.5.sp, lineHeight = 18.sp,
+        fontWeight = FontWeight.SemiBold.island, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        onTextLayout = { mask.layout = it },
+        modifier = Modifier.fillMaxWidth().then(if (!wave) Modifier else Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val value = sweep()
+                if (value < 1f) drawIntoCanvas { mask.draw(it.nativeCanvas, value, 24.dp.toPx()) }
+            }))
+}
 
 @Composable
 internal fun SmoothKaraokeText(
@@ -109,21 +160,23 @@ private fun ScrollingKaraokeLine(
             .clipToBounds()
             .onSizeChanged { viewport = it.width }
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val layout = mask.layout ?: return@drawWithContent
-                val room = (layout.size.width - size.width).coerceAtLeast(0f)
-                if (room <= 0f) return@drawWithContent
-                val shift = offset()
+            .drawWithCache {
                 val fade = 18.dp.toPx().coerceAtMost(size.width / 4)
-                // Скрытый текст — за начальным краем, когда строка сдвинулась, и за дальним, пока она не кончилась
-                val hiddenStart = shift > 0.5f
-                val hiddenEnd = shift < room - 0.5f
-                val (left, right) = if (rtl) hiddenEnd to hiddenStart else hiddenStart to hiddenEnd
-                if (left) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.White, startX = 0f, endX = fade),
-                    size = Size(fade, size.height), blendMode = BlendMode.DstIn)
-                if (right) drawRect(Brush.horizontalGradient(0f to Color.White, 1f to Color.Transparent, startX = size.width - fade, endX = size.width),
-                    topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                val leftBrush = Brush.horizontalGradient(0f to Color.Transparent, 1f to Color.White, startX = 0f, endX = fade)
+                val rightBrush = Brush.horizontalGradient(0f to Color.White, 1f to Color.Transparent, startX = size.width - fade, endX = size.width)
+                onDrawWithContent {
+                    drawContent()
+                    val layout = mask.layout ?: return@onDrawWithContent
+                    val room = (layout.size.width - size.width).coerceAtLeast(0f)
+                    if (room <= 0f) return@onDrawWithContent
+                    val shift = offset()
+                    // Скрытый текст — за начальным краем, когда строка сдвинулась, и за дальним, пока она не кончилась
+                    val hiddenStart = shift > 0.5f
+                    val hiddenEnd = shift < room - 0.5f
+                    val (left, right) = if (rtl) hiddenEnd to hiddenStart else hiddenStart to hiddenEnd
+                    if (left) drawRect(leftBrush, size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                    if (right) drawRect(rightBrush, topLeft = Offset(size.width - fade, 0f), size = Size(fade, size.height), blendMode = BlendMode.DstIn)
+                }
             },
     ) {
         Text(text, color = Color.White, fontSize = 14.5.sp, lineHeight = 18.sp,

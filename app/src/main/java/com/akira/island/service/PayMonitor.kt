@@ -12,11 +12,12 @@ import com.akira.island.core.PayReady
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -94,25 +95,27 @@ object PayMonitor {
     private var paymentSession = 0L
     private val payments = PaymentDeduplicator()
 
-    /** Приложения, которые умеют платить телефоном (объявляют службу эмуляции карты, HCE), — из системы. */
-    private var nfcApps: Set<String> = emptySet()
-    private var nfcCheckedAt = 0L
+    private class CachedSet(val value: Set<String>, val checkedAt: Long)
+    private class CachedString(val value: String?, val checkedAt: Long)
+    @Volatile private var nfcCache = CachedSet(emptySet(), 0L)
 
     /** Умеет ли приложение платить телефоном: Mir Pay, T-Pay, SberPay, Яндекс Пэй и любые другие. */
     fun isPayApp(context: Context, pkg: String): Boolean = pkg in known || pkg in nfcApps(context)
 
+    fun warmUp(context: Context) { nfcApps(context) }
+
     /** Список платёжных приложений меняется редко — спрашиваем систему раз в десять минут. */
     private fun nfcApps(context: Context): Set<String> {
         val now = SystemClock.elapsedRealtime()
-        if (nfcCheckedAt == 0L || now - nfcCheckedAt > 10 * 60_000) {
-            nfcCheckedAt = now
-            nfcApps = runCatching {
-                context.packageManager.queryIntentServices(Intent(HostApduService.SERVICE_INTERFACE), 0)
-                    .mapNotNull { it.serviceInfo?.packageName }
-                    .toSet() - context.packageName - "com.android.nfc"
-            }.getOrDefault(emptySet())
-        }
-        return nfcApps
+        val cached = nfcCache
+        if (cached.checkedAt != 0L && now - cached.checkedAt <= 10 * 60_000) return cached.value
+        val fresh = runCatching {
+            context.packageManager.queryIntentServices(Intent(HostApduService.SERVICE_INTERFACE), 0)
+                .mapNotNull { it.serviceInfo?.packageName }
+                .toSet() - context.packageName - "com.android.nfc"
+        }.getOrDefault(emptySet())
+        nfcCache = CachedSet(fresh, now)
+        return fresh
     }
 
     /** Чей значок показывать: у окна Google — Google Кошелёк. */
@@ -122,6 +125,7 @@ object PayMonitor {
      * На экране — оплата телефоном: подсказка в острове, пока не заплатите или не уйдёте из приложения.
      * На всякий случай (если о выходе не узнаем) через три минуты она уходит сама.
      */
+    @Synchronized
     fun onPayScreen(context: Context, pkg: String, confirmed: Boolean = true) {
         val s = SettingsRepo.current
         if (!s.enabled) return
@@ -153,6 +157,7 @@ object PayMonitor {
     }
 
     /** Открыто другое приложение — ушли, так и не заплатив: подсказка больше не нужна. */
+    @Synchronized
     fun onForeground(pkg: String) {
         val ready = readyPkg ?: return
         if (pkg == ready || overlay(pkg)) return
@@ -160,6 +165,7 @@ object PayMonitor {
     }
 
     /** Убрать подсказку: оплатили, ушли из приложения или погасили экран. */
+    @Synchronized
     fun clearReady() {
         readyPkg = null
         confirmedReadyPkg = null
@@ -196,6 +202,7 @@ object PayMonitor {
     }
 
     /** Приложение оплаты показало у себя галочку и сумму. */
+    @Synchronized
     fun onScreenPaid(context: Context, pkg: String, sum: String) {
         val s = SettingsRepo.current
         PayDebug.add(trf("С экрана: оплачено {0}", "From the screen: paid {0}", sum), pkg)
@@ -211,6 +218,7 @@ object PayMonitor {
      * Уведомление от банка, кошелька или СМС банка об оплате. Возвращает true, если оно показано
      * как «Оплачено» (или уже было показано с экрана) и обычной карточкой сообщения показывать его не нужно.
      */
+    @Synchronized
     fun onNotification(context: Context, sbn: StatusBarNotification): Boolean {
         val s = SettingsRepo.current
         if (!s.enabled || !s.evPaySuccess || sbn.isOngoing) return false
@@ -249,17 +257,16 @@ object PayMonitor {
         return true
     }
 
-    private var smsPkg: String? = null
-    private var smsCheckedAt = 0L
+    @Volatile private var smsCache = CachedString(null, 0L)
 
     /** Приложение СМС по умолчанию — раз в минуту, его меняют редко. */
     private fun defaultSms(context: Context): String? {
         val now = SystemClock.elapsedRealtime()
-        if (smsCheckedAt == 0L || now - smsCheckedAt > 60_000) {
-            smsCheckedAt = now
-            smsPkg = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
-        }
-        return smsPkg
+        val cached = smsCache
+        if (cached.checkedAt != 0L && now - cached.checkedAt <= 60_000) return cached.value
+        val fresh = runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull()
+        smsCache = CachedString(fresh, now)
+        return fresh
     }
 }
 
@@ -270,10 +277,11 @@ object PayMonitor {
 object PayDebug {
     val log = MutableStateFlow<List<String>>(emptyList())
 
-    private val clock = SimpleDateFormat("HH:mm:ss", Locale.ROOT)
+    private val clock = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.ROOT)
 
     private var last = ""
 
+    @Synchronized
     fun add(result: String, pkg: String, text: String = "") {
         // Экран оплаты разбирается много раз подряд — одно и то же записываем один раз
         val what = buildString {
@@ -282,6 +290,7 @@ object PayDebug {
         }
         if (what == last) return
         last = what
-        log.value = (listOf("${clock.format(Date())} · $what") + log.value).take(15)
+        val entry = "${LocalTime.now().format(clock)} · $what"
+        log.update { (listOf(entry) + it).take(15) }
     }
 }

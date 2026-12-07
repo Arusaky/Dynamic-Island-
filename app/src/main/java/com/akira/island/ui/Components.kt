@@ -2,6 +2,7 @@ package com.akira.island.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -141,8 +142,9 @@ private fun PageTitle(title: String, modifier: Modifier = Modifier) {
             localeList = LocaleList(Lang.code),
         )
         val measurer = rememberTextMeasurer()
-        val needsHyphenation = title.split(' ').any {
-            measurer.measure(it, style, maxLines = 1).size.width > constraints.maxWidth
+        val room = constraints.maxWidth
+        val needsHyphenation = remember(title, style, room) {
+            title.split(' ').any { measurer.measure(it, style, maxLines = 1).size.width > room }
         }
         Text(title, color = Ui.Text, style = style.copy(hyphens = if (needsHyphenation) Hyphens.Auto else Hyphens.None),
             modifier = Modifier.semantics { heading() })
