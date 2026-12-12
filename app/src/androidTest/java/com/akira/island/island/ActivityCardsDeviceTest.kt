@@ -8,6 +8,11 @@ import android.graphics.drawable.ColorDrawable
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.unit.sp
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -49,13 +54,44 @@ class ActivityCardsDeviceTest {
         }
     }
 
+    @Test fun messageCardRespectsTheAppIconShapeAtBothSizes() {
+        val ctx = compose.activity
+        val original = checkNotNull(NotificationIcons.load(ctx, ctx.packageName))
+        assertSame(original, NotificationIcons.forShape(original, "original"))
+        assertSame(original, NotificationIcons.forShape(original, "circle"))
+        assertNotSame(original, NotificationIcons.forShape(original, "square"))
+        val msg = AppMessage("sample", ctx.packageName, "Dynamic Island", "Пример уведомления", null, original, null)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                IslandTheme {
+                    val notice = Notice("Анна", icon = Ios.chatbubble, tint = Tints.Blue,
+                        style = NoticeStyle.MESSAGE, message = msg)
+                    Column(Modifier.width(360.dp).background(Color(0xff17171e)).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((shape, label) in listOf("circle" to "Круг", "square" to "Скруглённый квадрат")) {
+                            Text(label, color = Color(0xffdbcbff), fontSize = 16.sp)
+                            Box(Modifier.clip(RoundedCornerShape(32.dp)).background(Color.Black)) {
+                                MessageCard(notice, msg, IslandSettings(reduceEffects = true, notificationShape = shape,
+                                    messageIconMode = MessageIconMode.APP), 328.dp, preview = true)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        compose.onAllNodesWithText("Пример уведомления").assertCountEquals(2)
+        capture("icon-shapes")
+    }
+
     @Test fun compactAndExpandedExamplesAtLargeScale() {
         val scale = mutableFloatStateOf(1f)
         compose.runOnUiThread {
             compose.activity.setContent {
                 IslandTheme {
                     CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale.floatValue)) {
-                        Column(Modifier.width(310.dp).background(Color.White).padding(top = 52.dp)) {
+                        Column(Modifier.width(340.dp).background(MaterialTheme.colorScheme.surface)
+                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             SampleCards(true)
                         }
                     }
