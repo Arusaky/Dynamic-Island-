@@ -1185,7 +1185,7 @@ fun liveShort(l: LiveInfo): String? = l.distance
     ?: if (l.kind == LiveKind.NAV) {
         l.eta?.substringAfterLast(" · ")?.takeIf { it.isNotBlank() }
     } else {
-        l.title.ifBlank { l.text }.take(18).takeIf { it.isNotBlank() }
+        l.eta?.takeIf { it.isNotBlank() } ?: l.title.ifBlank { l.text }.take(18).takeIf { it.isNotBlank() }
     }
 
 /** Значок «живой активности»: стрелка манёвра, если известно куда ехать, иначе картинка из уведомления или значок приложения. */

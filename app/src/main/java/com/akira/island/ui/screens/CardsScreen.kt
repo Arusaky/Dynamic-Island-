@@ -144,6 +144,8 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.idleNetworkRate, color = Tile.Teal, newFeature = NewFeature.IDLE_NETWORK_RATE) { set { copy(idleNetworkRate = it) } }
         }
 
+        IntegrationOptions(s)
+
         SectionHeader(strings.getString(R.string.cards_travel_section))
         Group {
             GroupToggle(if (s.cardLive) Pos.First else Pos.Single, Icons.Rounded.Navigation,

@@ -850,7 +850,7 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!p.indeterminate) {
                 Spacer(Modifier.width(8.dp))
-                Text("${(p.fraction * 100).toInt()}%", color = Tints.Blue, fontSize = 18.sp, style = Digits)
+                Text(java.text.NumberFormat.getPercentInstance().format(p.fraction), color = Tints.Blue, fontSize = 18.sp, style = Digits)
             }
         }
         Spacer(Modifier.height(14.dp))

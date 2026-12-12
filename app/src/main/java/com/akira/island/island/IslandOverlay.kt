@@ -327,11 +327,15 @@ fun IslandOverlay(
     val mode = contextMode(IslandBus.profilePackage.collectAsState().value.takeUnless { keyguard }, s.gameApps, s.mapApps)
     val minimal = s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
         IslandBus.landscape.collectAsState().value
+    val privateScreen = keyguard || IslandBus.locked.collectAsState().value
+    val allowedLive = liveActive.filter { s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
+    val allowedProgress = progress.values.filter { it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
         notice?.takeIf {
-            (!minimal && mode == ContextMode.NORMAL) || it.alarm != null || it.battery?.let { level -> level <= 10 } == true ||
+            (!minimal && mode == ContextMode.NORMAL && (it.live == null || !privateScreen &&
+                s.msgAppRules[it.live.pkg] != com.akira.island.data.AppRule.NEVER)) || it.alarm != null || it.battery?.let { level -> level <= 10 } == true ||
                 it.style == com.akira.island.core.NoticeStyle.PAY_DONE
         }?.let { n ->
             // Hide only the presentation while its source is in front. Do not cancel the Android
@@ -348,8 +352,8 @@ fun IslandOverlay(
         if (torch.on && s.cardTorch) persistent += Act.TorchA(torch)
         timers.filterNot { it.ringing }.forEach { persistent += Act.TimerA(it) }
         if (s.cardLive && (s.activityQueue || mode == ContextMode.MAP))
-            liveActive.forEach { persistent += Act.LiveA(it) }
-        else if (s.cardLive) liveActive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
+            allowedLive.forEach { persistent += Act.LiveA(it) }
+        else if (s.cardLive && !privateScreen) allowedLive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
         stopwatch?.let { persistent += Act.StopwatchA(it) }
         chronoActive.filter { if (it.recording) s.cardRecording else s.cardTimer }
             .maxByOrNull { it.postTime }?.let { persistent += Act.ChronoA(it) }
@@ -361,8 +365,8 @@ fun IslandOverlay(
             persistent.add(at, Act.MediaA(m))
         }
         if (s.cardProgress && s.activityQueue) {
-            progress.values.filterNot { it.key in live }.forEach { persistent += Act.ProgressA(it) }
-        } else if (s.cardProgress) groupedProgress(progress.values.toList())?.let { persistent += Act.ProgressA(it) }
+            allowedProgress.forEach { persistent += Act.ProgressA(it) }
+        } else if (s.cardProgress && !privateScreen) groupedProgress(allowedProgress)?.let { persistent += Act.ProgressA(it) }
         if (s.evHotspot && hotspot.enabled == true) persistent += Act.HotspotA(hotspot)
         // «Только при подключении» — зарядка не занимает остров всё время, пока телефон заряжается
         if (charging != null && !charging.brief) persistent += charging
@@ -392,7 +396,7 @@ fun IslandOverlay(
 
     var memory by remember { mutableStateOf(Relay()) }
     val (next, acts) = relay(memory, candidates, focus, pinned.takeIf { s.bubble && s.bubbleGestures },
-        mode, s.activityQueue, keyguard || IslandBus.locked.collectAsState().value, s.preferMusic)
+        mode, s.activityQueue, privateScreen, s.preferMusic)
     androidx.compose.runtime.SideEffect { if (next != memory) memory = next }
 
     // Пока двигают ползунок «Ширина с активностью», на острове пример: стрелка и метры

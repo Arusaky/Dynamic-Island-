@@ -107,9 +107,12 @@ object LiveParser {
      * успевает прочитать экран навигатора, и на плашке уже есть расстояние и стрелка.
      */
     fun postBannerLater(context: Context, key: String) {
+        val generation = IslandBus.live.value[key]?.instance ?: return
         IslandBus.scope.launch {
             delay(1600)
-            val l = IslandBus.live.value[key] ?: return@launch
+            val l = IslandBus.live.value[key]?.takeIf { it.instance == generation } ?: return@launch
+            if (IslandBus.keyguard.value || IslandBus.locked.value ||
+                SettingsRepo.current.msgAppRules[l.pkg] == com.akira.island.data.AppRule.NEVER) return@launch
             postBanner(context, NavScreen.merge(l, NavScreen.data.value[l.pkg]))
         }
     }

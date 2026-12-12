@@ -62,6 +62,9 @@ class NotifListener : NotificationListenerService() {
         if (connected === this) HotspotMonitor.notificationsUnavailable()
         if (connected === this) {
             IslandBus.unread.value = emptyList()
+            IslandBus.live.value = emptyMap()
+            IslandBus.progress.value = emptyMap()
+            if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
             connected = null
         }
         media?.stop()
@@ -83,6 +86,9 @@ class NotifListener : NotificationListenerService() {
         if (connected === this) HotspotMonitor.notificationsUnavailable()
         if (connected === this) {
             IslandBus.unread.value = emptyList()
+            IslandBus.live.value = emptyMap()
+            IslandBus.progress.value = emptyMap()
+            if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
             connected = null
         }
         handler.removeCallbacksAndMessages(null)
@@ -137,6 +143,17 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        if (connected !== this) return
+        // Ignore an already withdrawn callback or a stale snapshot. Query only on entry
+        // to the experimental adapter, never for a rendering frame.
+        if (SettingsRepo.current.structuredCards && sbn.key !in IslandBus.live.value &&
+            sbn.key !in IslandBus.progress.value && sbn.notification.category in setOf(
+                Notification.CATEGORY_PROGRESS, Notification.CATEGORY_NAVIGATION)) {
+            val current = runCatching { getActiveNotifications(arrayOf(sbn.key))?.singleOrNull() }.getOrNull()
+                ?: return
+            postSafely(current)
+            return
+        }
         postSafely(sbn)
     }
 
@@ -152,6 +169,7 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        if (connected !== this) return
         IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == sbn.key }
         HotspotMonitor.onRemoved(sbn.key)
         runCatching { media?.onNotificationRemoved(sbn.key) }
@@ -180,7 +198,13 @@ object NotificationParser {
         val value = ex.getInt(Notification.EXTRA_PROGRESS, 0)
         val indeterminate = ex.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
         val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
-        val hasProgress = !isMedia && ((max > 0 && value < max) || (indeterminate && ongoing))
+        val experimental = SettingsRepo.current.structuredCards
+        val safe = SourceActions.eligible(sbn)
+        val structuredTransfer = experimental && ongoing && n.category == Notification.CATEGORY_PROGRESS
+        val transfer = com.akira.island.core.transferSnapshot(value.takeIf { ex.containsKey(Notification.EXTRA_PROGRESS) },
+            max, indeterminate, true, SystemClock.elapsedRealtime())
+        val hasProgress = !isMedia && safe && ((max > 0 && value < max) || (indeterminate && ongoing) ||
+            structuredTransfer && transfer?.fraction == null)
         val call = when {
             isMedia -> null
             n.category == Notification.CATEGORY_CALL -> parseCall(context, sbn, title)
@@ -232,12 +256,12 @@ object NotificationParser {
 
         val recorder = call == null && recording.recording
         IslandBus.progress.value = IslandBus.progress.value.toMutableMap().apply {
-            if (hasProgress && !recorder) {
+            if (hasProgress && !recorder && call == null) {
                 val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
                     .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
                     .distinct().joinToString("\n")
                 val instance = get(sbn.key)?.instance ?: nextInstance()
-                put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
+                put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, transfer?.fraction == null,
                     sbn.postTime, TransferDetailsParser.parse(detailText), instance, SourceActions.ticket(sbn, instance)))
             } else {
                 remove(sbn.key)
@@ -317,7 +341,14 @@ object NotificationParser {
             }
         }
 
-        val live = if (call == null && !isMedia && !recorder) LiveParser.parse(context, sbn, title) else null
+        val live = if (safe && call == null && !isMedia && !recorder) {
+            LiveParser.parse(context, sbn, title) ?: if (experimental && ongoing &&
+                n.category == Notification.CATEGORY_NAVIGATION) {
+                com.akira.island.core.LiveInfo(sbn.key, sbn.packageName, com.akira.island.core.LiveKind.NAV,
+                    title.take(160), ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().take(240),
+                    "", icon(context, sbn.packageName), null, sbn.postTime, null)
+            } else null
+        } else null
         val liveWasKnown = sbn.key in IslandBus.live.value
         IslandBus.live.value = IslandBus.live.value.toMutableMap().apply {
             if (live != null) {
@@ -487,6 +518,7 @@ object NotificationParser {
         if (key in IslandBus.calls.value) IslandBus.calls.value = IslandBus.calls.value - key
         if (key in IslandBus.progress.value) IslandBus.progress.value = IslandBus.progress.value - key
         if (key in IslandBus.chrono.value) IslandBus.chrono.value = IslandBus.chrono.value - key
+        if (IslandBus.notice.value?.live?.key == key) IslandBus.notice.value = null
         if (key in IslandBus.live.value) IslandBus.live.value = IslandBus.live.value - key
         if (key in IslandBus.ringingAlarms.value) IslandBus.ringingAlarms.value = IslandBus.ringingAlarms.value - key
     }

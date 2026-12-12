@@ -255,6 +255,7 @@ data class IslandSettings(
     val notificationShape: String = "circle",
     val cardMedia: Boolean = true,
     val cardTorch: Boolean = true,
+    val structuredCards: Boolean = false,
     val cardProgress: Boolean = true,
     val showNetworkRate: Boolean = false,
     val cardTimer: Boolean = true,
