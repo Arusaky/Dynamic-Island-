@@ -138,7 +138,7 @@ object Messages {
             appName = appName,
             text = text,
             avatar = avatar,
-            appIcon = NotificationParser.icon(service, sbn.packageName),
+            appIcon = NotificationIcons.load(service, sbn.packageName),
             intent = n.contentIntent,
             actions = actions,
             // Разбор палитры нужен только для цвета кнопок «Из аватара»

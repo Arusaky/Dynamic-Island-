@@ -8,6 +8,11 @@ class PendingAlarmPresentationTest {
     private val alarm = Act.AlarmA(AlarmInfo(123456L, null, null))
     private val other = Act.InboxA(emptyList())
 
+    @Test fun ringingTimerWinsEvenWhenIdleWasExplicitlyOpened() {
+        val ring = Act.TimerA(com.akira.island.core.TimerState(1000, 1000, ringing = true))
+        assertEquals(ring, primaryWithPendingAlarm(listOf(ring, other), true, "idle"))
+        assertEquals(other, secondaryWithPendingAlarm(listOf(ring, other), ring))
+    }
     @Test fun alarmAloneLeavesTheCapsuleIdleAndUsesTheBubble() {
         assertEquals(Act.Idle, primaryWithPendingAlarm(listOf(alarm), false, null))
         assertEquals(alarm, secondaryWithPendingAlarm(listOf(alarm), Act.Idle))

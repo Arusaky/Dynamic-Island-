@@ -2,6 +2,8 @@
 
 package com.akira.island.island
 
+import com.akira.island.service.NotificationIcons.forShape
+
 import androidx.compose.ui.layout.onSizeChanged
 import com.akira.island.data.VinylStyle
 import com.akira.island.data.PlayerStyle
@@ -222,7 +224,7 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                 ) {
                     val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
                     if (face != null) {
-                        Image(face, null, Modifier.size(36.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
+                        Image(forShape(face, shape), null, Modifier.size(36.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
                             contentScale = if (face === item.avatar) ContentScale.Crop else ContentScale.Fit)
                     } else {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {

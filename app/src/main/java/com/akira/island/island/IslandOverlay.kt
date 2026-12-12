@@ -1,5 +1,7 @@
 package com.akira.island.island
 
+import com.akira.island.service.NotificationIcons.forShape
+
 import com.akira.island.data.CompactTrackInfo
 import com.akira.island.data.PlayerStyle
 import androidx.compose.animation.core.animate
@@ -1403,7 +1405,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
             is Act.ChargingA -> Icon(Ios.flash, tr("Зарядка", "Charging"), tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
             is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
                 tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
-            is Act.InboxA -> AppIcon((act.badges.lastOrNull() ?: act.items.lastOrNull())?.appIcon, inner, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape))
+            is Act.InboxA -> AppIcon((act.badges.lastOrNull() ?: act.items.lastOrNull())?.appIcon?.let { forShape(it, s.notificationShape) }, inner, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape))
             else -> Unit
         }
     }
