@@ -860,7 +860,9 @@ class IslandService : AccessibilityService() {
         withWindowSnapshot { openWindows ->
             if (checkShade) updateShadeState(openWindows, settings.collapseOnShade)
             if (checkForeground) {
-                foregroundWindow(openWindows)?.let { (pkg, cls) ->
+                val observed = foregroundWindow(openWindows)
+                IslandBus.profilePackage.value = observed?.first
+                observed?.let { (pkg, cls) ->
                     if (pkg != IslandBus.foregroundPackage.value) updateForeground(pkg, cls)
                 }
             }
@@ -942,6 +944,7 @@ class IslandService : AccessibilityService() {
         // Открыт кошелёк или банк — смотрим, когда он покажет сумму оплаты
         payReader?.onForeground(pkg, cls)
         setScreenEvents(clockReader?.active == true || payReader?.active == true)
+        IslandBus.profilePackage.value = pkg
         IslandBus.foregroundPackage.value = pkg
     }
 

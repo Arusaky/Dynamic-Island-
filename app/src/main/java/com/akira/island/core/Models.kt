@@ -30,7 +30,9 @@ data class MediaInfo(
     val artworkSecondaryAccent: Color? = null,
     val loading: Boolean = false,
     val sessionToken: MediaSession.Token? = null,
+    val instance: Long = 0L,
 ) {
+    val activityId get() = if (instance == 0L) "media" else "media:$instance"
     internal val hasPlaybackPosition: Boolean get() = positionMs >= 0L
 
     fun positionAt(now: Long): Long {
@@ -79,6 +81,7 @@ data class ProgressInfo(
     val indeterminate: Boolean,
     val postTime: Long,
     val transferDetails: TransferDetails? = null,
+    val instance: Long = 0L,
 ) {
     val fraction: Float get() = if (max > 0) (progress.toFloat() / max).coerceIn(0f, 1f) else 0f
 }
@@ -114,6 +117,7 @@ data class ChronoInfo(
     val recordingKind: RecordingKind? = null,
     /** Original notification destination; recording controls never replace missing actions with guessed intents. */
     val open: PendingIntent? = null,
+    val instance: Long = 0L,
 ) {
     fun elapsed(nowWall: Long): Long = pausedMs ?: if (countDown) (base - nowWall).coerceAtLeast(0) else nowWall - base
 
@@ -148,6 +152,7 @@ data class CallInfo(
     val decline: PendingIntent?,
     val hangUp: PendingIntent?,
     val open: PendingIntent?,
+    val instance: Long = 0L,
 )
 
 enum class LiveKind { NAV, RIDE, DELIVERY }
@@ -176,6 +181,7 @@ data class LiveInfo(
     val turn: Turn? = null,
     /** До какого времени (System.currentTimeMillis) показывать; 0 — пока живо само уведомление. Нужно пробной активности. */
     val expiresAt: Long = 0,
+    val instance: Long = 0L,
 )
 
 data class TorchState(
@@ -358,3 +364,6 @@ fun formatDuration(ms: Long): String {
     val s = total % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
+
+private val instanceCounter = AtomicLong()
+internal fun nextInstance(): Long = instanceCounter.incrementAndGet()

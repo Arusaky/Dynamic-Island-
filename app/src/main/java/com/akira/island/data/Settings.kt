@@ -442,6 +442,11 @@ data class IslandSettings(
     val expandedWidthPercent: Int = 100,
     /** Размер текста и значков в раскрытом острове и в уведомлениях, % */
     val contentScale: Int = 100,
+    val activityQueue: Boolean = false,
+    val phoneGestures: Boolean = false,
+    val minimalCamera: Boolean = false,
+    val gameApps: Set<String> = emptySet(),
+    val mapApps: Set<String> = emptySet(),
     val thirdActivity: Boolean = false,
     val stateGlow: Boolean = false,
     val stateGlowPulse: Boolean = true,

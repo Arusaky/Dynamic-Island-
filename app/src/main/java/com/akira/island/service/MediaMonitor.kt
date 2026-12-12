@@ -337,6 +337,8 @@ class MediaMonitor(private val context: Context) {
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
             sessionToken = chosen.sessionToken,
+            instance = prev?.takeIf { it.sessionToken == chosen.sessionToken }?.instance
+                ?: com.akira.island.core.nextInstance(),
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
@@ -354,8 +356,8 @@ class MediaMonitor(private val context: Context) {
                 hideJob = scope.launch {
                     delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     // Never remove a paused player while the user is reading/using its expanded card.
-                    while (IslandBus.expanded.value && IslandBus.focus.value == "media") {
-                        combine(IslandBus.expanded, IslandBus.focus) { expanded, focus -> !expanded || focus != "media" }.first { it }
+                    while (IslandBus.expanded.value && IslandBus.focus.value == info.activityId) {
+                        combine(IslandBus.expanded, IslandBus.focus) { expanded, focus -> !expanded || focus != info.activityId }.first { it }
                         delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     }
                     hiddenKey = key
@@ -562,7 +564,7 @@ class MediaMonitor(private val context: Context) {
             // event rather than polling, and the readable plain fallback stays on screen meanwhile.
             suspend fun awaitVisible() {
                 combine(IslandBus.screenOn, IslandBus.expanded, IslandBus.focus, IslandBus.media) { on, expanded, focus, media ->
-                    on && expanded && focus == "media" && media?.key == m.key
+                    on && expanded && focus == m.activityId && media?.key == m.key
                 }.first { it }
             }
             awaitVisible()

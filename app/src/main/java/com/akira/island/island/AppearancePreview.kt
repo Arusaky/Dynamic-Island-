@@ -39,7 +39,8 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
         artworkSecondaryAccent = Color(0xFFF18A9B)) }
     val media = sampleMedia.copy(playing = !s.reduceEffects)
     val timer = remember { TimerState(300_000, SystemClock.elapsedRealtime() + 192_000, pausedLeft = 192_000) }
-    val message = remember { AppMessage("preview", "", "Messages", tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?"), null, null, null) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val message = remember(ctx) { AppMessage("preview", "", "Messages", tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?"), null, com.akira.island.service.NotificationIcons.load(ctx, ctx.packageName), null) }
     val icon = Ios.chatbubble
     val notice = remember(message, icon) { Notice(tr("Анна", "Anna"), icon = icon, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message) }
     val chargingStartedAt = remember(scene) { SystemClock.elapsedRealtime() }

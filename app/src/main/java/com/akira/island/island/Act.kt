@@ -24,19 +24,19 @@ sealed class Act(val id: String, val transient: Boolean = false) {
     data class TimerA(val t: TimerState) : Act("timer")
     data class StopwatchA(val w: StopwatchState) : Act("stopwatch")
     data class TorchA(val t: TorchState) : Act("torch")
-    data class ChronoA(val c: ChronoInfo) : Act("chrono") {
+    data class ChronoA(val c: ChronoInfo) : Act("chrono:${c.instance}:${c.key}") {
         override val pkg: String get() = c.pkg
     }
-    data class MediaA(val m: MediaInfo) : Act("media") {
+    data class MediaA(val m: MediaInfo) : Act(m.activityId) {
         override val pkg: String get() = m.pkg
     }
-    data class ProgressA(val p: ProgressInfo) : Act("progress") {
+    data class ProgressA(val p: ProgressInfo) : Act("progress:${p.instance}:${p.key}") {
         override val pkg: String get() = p.pkg
     }
-    data class CallA(val c: CallInfo) : Act("call") {
+    data class CallA(val c: CallInfo) : Act("call:${c.instance}:${c.key}") {
         override val pkg: String get() = c.pkg
     }
-    data class LiveA(val l: LiveInfo) : Act("live") {
+    data class LiveA(val l: LiveInfo) : Act("live:${l.instance}:${l.key}") {
         override val pkg: String get() = l.pkg
     }
     data class ChargingA(

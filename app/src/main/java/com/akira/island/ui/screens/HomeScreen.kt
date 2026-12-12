@@ -398,7 +398,7 @@ private fun demos(context: Context): List<Demo> = listOf(
                 extraMs = 4_500,
                 message = AppMessage("test", context.packageName, tr("Остров", "Island"),
                     tr("Привет! Так выглядит уведомление в острове", "Hi! This is how a notification looks in the island"),
-                    null, NotificationParser.icon(context, context.packageName), null,
+                    null, com.akira.island.service.NotificationIcons.load(context, context.packageName), null,
                     actions = listOf(
                         MsgAction(tr("Ответить", "Reply"), test, listOf(input)),
                         MsgAction(tr("Пометить прочитанным", "Mark as read"), test),

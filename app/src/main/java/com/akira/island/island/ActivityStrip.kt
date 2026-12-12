@@ -1,0 +1,95 @@
+package com.akira.island.island
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import com.akira.island.core.*
+
+internal val LocalCycle = compositionLocalOf<List<Act>> { emptyList() }
+internal val LocalQuiet = compositionLocalOf<Set<String>> { emptySet() }
+internal val LocalToggleQuiet = compositionLocalOf<(String) -> Unit> { {} }
+
+@Composable
+internal fun QuietMark() {
+    val label = tr("Задача свёрнута до точки", "Activity reduced to a dot")
+    Box(Modifier.size(8.dp).background(Color.White, CircleShape).semantics { contentDescription = label })
+}
+
+private fun Act.label() = when (this) {
+    is Act.TimerA -> tr("Таймер", "Timer")
+    is Act.MediaA -> tr("Музыка", "Music")
+    is Act.LiveA -> l.title
+    is Act.ProgressA -> p.title
+    is Act.ChronoA -> c.title
+    is Act.TorchA -> tr("Фонарик", "Flashlight")
+    is Act.ChargingA -> tr("Зарядка", "Charging")
+    is Act.StopwatchA -> tr("Секундомер", "Stopwatch")
+    is Act.InboxA -> tr("Сообщения", "Messages")
+    is Act.HotspotA -> tr("Точка доступа", "Hotspot")
+    is Act.AlarmA -> tr("Будильник", "Alarm")
+    else -> tr("Остров", "Island")
+}
+
+@Composable
+internal fun MinimalGlyph(act: Act, size: Dp) {
+    val glyph = when (act) {
+        is Act.MediaA -> Icons.Rounded.LibraryMusic
+        is Act.TimerA, is Act.StopwatchA, is Act.ChronoA -> Icons.Rounded.Timer
+        is Act.LiveA -> Icons.Rounded.Navigation
+        is Act.ProgressA -> Icons.Rounded.Download
+        is Act.ChargingA -> Icons.Rounded.BatteryChargingFull
+        is Act.TorchA -> Icons.Rounded.FlashlightOn
+        is Act.AlarmA -> Icons.Rounded.Alarm
+        is Act.InboxA -> Icons.Rounded.ChatBubble
+        else -> Icons.Rounded.Circle
+    }
+    Icon(glyph, if (IslandBus.keyguard.collectAsState().value) tr("Активность", "Activity") else act.label(),
+        Modifier.size(size), tint = Color.White)
+}
+
+@Composable
+internal fun ActivityStrip(current: Act, enabled: Boolean) {
+    if (!enabled || current.urgent || IslandBus.keyguard.collectAsState().value ||
+        IslandBus.locked.collectAsState().value || LocalIslandPreview.current) return
+    val items = LocalActivities.current
+    val quiet = LocalQuiet.current
+    val toggle = LocalToggleQuiet.current
+    if (items.size < 2 && current.id !in quiet) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+        items.forEachIndexed { index, act ->
+            key(act.id) {
+                val muted = act.id in quiet
+                val name = act.label().ifBlank { tr("Задача", "Activity") }
+                val action = if (muted) tr("Вернуть", "Restore") else tr("Свернуть до точки", "Reduce to dot")
+                if (act.id != current.id) {
+                    Text("${index + 1} · $name", modifier = Modifier.widthIn(48.dp, 150.dp)
+                        .clickable {
+                            if (!IslandBus.keyguard.value && !IslandBus.locked.value) Controls.expand(act.id)
+                        }.padding(horizontal = 8.dp).wrapContentHeight().heightIn(min = 48.dp).padding(vertical = 12.dp),
+                        fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (act.canQuiet && (muted || act.id != current.id)) {
+                    Box(Modifier.size(48.dp).clickable(onClickLabel = action) { toggle(act.id) }
+                        .semantics { contentDescription = "$action · $name" }, contentAlignment = Alignment.Center) {
+                        Icon(if (muted) Icons.Rounded.Restore else Icons.Rounded.RemoveCircleOutline, null,
+                            Modifier.size(20.dp), tint = Color(0xffcdc6ff))
+                    }
+                }
+            }
+        }
+    }
+}

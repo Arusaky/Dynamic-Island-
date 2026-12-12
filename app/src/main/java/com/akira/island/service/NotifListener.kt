@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
 import com.akira.island.core.CallInfo
 import com.akira.island.core.ChronoInfo
+import com.akira.island.core.nextInstance
 import com.akira.island.core.IslandBus
 import com.akira.island.core.LiveKind
 import com.akira.island.core.ProgressInfo
@@ -231,7 +232,7 @@ object NotificationParser {
                     .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
                     .distinct().joinToString("\n")
                 put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
-                    sbn.postTime, TransferDetailsParser.parse(detailText)))
+                    sbn.postTime, TransferDetailsParser.parse(detailText), get(sbn.key)?.instance ?: nextInstance()))
             } else {
                 remove(sbn.key)
             }
@@ -246,7 +247,7 @@ object NotificationParser {
             IslandBus.ringingAlarms.value = if (ringing) IslandBus.ringingAlarms.value + sbn.key else IslandBus.ringingAlarms.value - sbn.key
         }
         IslandBus.calls.value = IslandBus.calls.value.toMutableMap().apply {
-            if (call != null) put(sbn.key, call) else remove(sbn.key)
+            if (call != null) put(sbn.key, call.copy(instance = get(sbn.key)?.instance ?: nextInstance())) else remove(sbn.key)
         }
 
         // Кнопки «Часов» (пауза, продолжить, сброс) — их нажимают кнопки острова
@@ -302,7 +303,8 @@ object NotificationParser {
                         ?: IslandBus.chrono.value[sbn.key]?.elapsed(now) ?: (now - base).coerceAtLeast(0) else pausedMs,
                     pause = if (recorder) recordingPause else buttons[ClockAction.PAUSE],
                     resume = if (recorder) recordingResume else buttons[ClockAction.START],
-                    reset = buttons[ClockAction.RESET], recordingKind = recording.kind.takeIf { recorder }, open = n.contentIntent))
+                    reset = buttons[ClockAction.RESET], recordingKind = recording.kind.takeIf { recorder }, open = n.contentIntent,
+                    instance = get(sbn.key)?.instance ?: nextInstance()))
             } else {
                 remove(sbn.key)
             }
@@ -311,7 +313,7 @@ object NotificationParser {
         val live = if (call == null && !isMedia && !recorder) LiveParser.parse(context, sbn, title) else null
         val liveWasKnown = sbn.key in IslandBus.live.value
         IslandBus.live.value = IslandBus.live.value.toMutableMap().apply {
-            if (live != null) put(sbn.key, live) else remove(sbn.key)
+            if (live != null) put(sbn.key, live.copy(instance = get(sbn.key)?.instance ?: nextInstance())) else remove(sbn.key)
         }
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
         if (live != null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {

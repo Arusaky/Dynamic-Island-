@@ -324,10 +324,16 @@ fun IslandOverlay(
     LaunchedEffect(expanded) {
         if (expanded) IslandBus.chargingPulse.value = null
     }
-    val acts = buildList {
+    val mode = contextMode(IslandBus.profilePackage.collectAsState().value.takeUnless { keyguard }, s.gameApps, s.mapApps)
+    val minimal = s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
+        IslandBus.landscape.collectAsState().value
+    val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
-        notice?.let { n ->
+        notice?.takeIf {
+            (!minimal && mode == ContextMode.NORMAL) || it.alarm != null || it.battery?.let { level -> level <= 10 } == true ||
+                it.style == com.akira.island.core.NoticeStyle.PAY_DONE
+        }?.let { n ->
             // Hide only the presentation while its source is in front. Do not cancel the Android
             // notification or remove history; returning before expiry can show the banner again.
             val source = n.message?.pkg ?: n.live?.pkg ?: n.openPkg ?: n.alarm?.pkg
@@ -342,7 +348,9 @@ fun IslandOverlay(
         if (call != null && !call.incoming) persistent += Act.CallA(call)
         if (torch.on && s.cardTorch) persistent += Act.TorchA(torch)
         if (t != null && !t.ringing) persistent += Act.TimerA(t)
-        if (s.cardLive) liveActive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
+        if (s.cardLive && (s.activityQueue || mode == ContextMode.MAP))
+            liveActive.forEach { persistent += Act.LiveA(it) }
+        else if (s.cardLive) liveActive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
         stopwatch?.let { persistent += Act.StopwatchA(it) }
         chronoActive.filter { if (it.recording) s.cardRecording else s.cardTimer }
             .maxByOrNull { it.postTime }?.let { persistent += Act.ChronoA(it) }
@@ -353,7 +361,9 @@ fun IslandOverlay(
             }.let { if (it < 0) persistent.size else it } else persistent.size
             persistent.add(at, Act.MediaA(m))
         }
-        if (s.cardProgress) groupedProgress(progress.values.toList())?.let { persistent += Act.ProgressA(it) }
+        if (s.cardProgress && s.activityQueue) {
+            progress.values.filterNot { it.key in live }.forEach { persistent += Act.ProgressA(it) }
+        } else if (s.cardProgress) groupedProgress(progress.values.toList())?.let { persistent += Act.ProgressA(it) }
         if (s.evHotspot && hotspot.enabled == true) persistent += Act.HotspotA(hotspot)
         // «Только при подключении» — зарядка не занимает остров всё время, пока телефон заряжается
         if (charging != null && !charging.brief) persistent += charging
@@ -381,6 +391,11 @@ fun IslandOverlay(
         addAll(persistent)
     }
 
+    var memory by remember { mutableStateOf(Relay()) }
+    val (next, acts) = relay(memory, candidates, focus, pinned.takeIf { s.bubble && s.bubbleGestures },
+        mode, s.activityQueue, keyguard || IslandBus.locked.collectAsState().value, s.preferMusic)
+    androidx.compose.runtime.SideEffect { if (next != memory) memory = next }
+
     // Пока двигают ползунок «Ширина с активностью», на острове пример: стрелка и метры
     val previewUntil by IslandBus.widthPreviewUntil.collectAsState()
     var previewNow by remember { mutableLongStateOf(0L) }
@@ -403,10 +418,13 @@ fun IslandOverlay(
     }
     val incoming = (primary as? Act.CallA)?.c?.incoming == true
     // Вторая активность — кружком рядом, если его не выключили в «Поведении»
-    val secondary = if (!s.bubble || primary.transient || incoming || calibrating || s.collapseOnShade && shadeOpen) null
+    val secondary = if (minimal || !s.bubble || primary.transient || incoming || calibrating || s.collapseOnShade && shadeOpen) null
     else secondaryWithPendingAlarm(acts, primary)
         ?: charging?.takeIf { it.brief && primary !is Act.ChargingA }
-    val showExpanded = expanded && !primary.transient && !incoming && !calibrating && !(s.collapseOnShade && shadeOpen)
+    LaunchedEffect(minimal, expanded, primary.urgent) {
+        if (minimal && expanded && !primary.urgent) Controls.collapse()
+    }
+    val showExpanded = (!minimal || primary.urgent) && expanded && !primary.transient && !incoming && !calibrating && !(s.collapseOnShade && shadeOpen)
     val h = s.heightDp.dp
 
     // Пузырь уходит с анимацией, поэтому помним последнюю активность в нём
@@ -417,7 +435,7 @@ fun IslandOverlay(
     val slot = animateDpAsState(if (bubbleVisible) compactCapsuleHeight(primary, s) + 6.dp else 0.dp,
         islandSpec(s), label = "slot")
 
-    val pinAvailable = pinned != null && acts.any { it.id == pinned && !it.transient }
+    val pinAvailable = pinned != null && candidates.any { it.id == pinned && !it.transient }
     LaunchedEffect(pinned, pinAvailable, s.bubble, s.bubbleGestures) {
         if (pinned != null && (!pinAvailable || !s.bubble || !s.bubbleGestures)) IslandBus.pinnedActivity.value = null
     }
@@ -502,7 +520,13 @@ fun IslandOverlay(
             enter = if (s.reduceEffects) fadeIn() else scaleIn(islandSpec(s), initialScale = 0.16f, transformOrigin = top) + fadeIn(tween(120)),
             exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.16f, transformOrigin = top) + fadeOut(tween(160)),
         ) {
-            CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient }) {
+            CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient },
+                LocalCycle provides cycleOrder(acts, next.order),
+                LocalQuiet provides next.quiet,
+                LocalToggleQuiet provides { id: String ->
+                    val old = memory.quiet
+                    memory = memory.copy(quiet = if (id in old) old - id else old + id)
+                }) {
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
                 IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
                     onBody, onBubble, onBackdropShape, onBackdropSampler, rotation)
@@ -712,7 +736,7 @@ internal fun IslandBody(
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
     val haptic = rememberHaptic()
-    val activities by rememberUpdatedState(LocalActivities.current)
+    val activities by rememberUpdatedState(LocalCycle.current)
     val scope = rememberCoroutineScope()
     val conf = LocalConfiguration.current
     // Раскрытый остров iPhone — 371 pt при ширине экрана 393 pt, то есть по 11 с каждой стороны;
@@ -843,7 +867,9 @@ internal fun IslandBody(
 
     val current by rememberUpdatedState(primary)
     val isExpanded by rememberUpdatedState(expanded)
-    val settings by rememberUpdatedState(s)
+    val settings by rememberUpdatedState(remember(s) {
+        if (s.phoneGestures) s.copy(tapAction = TapAction.OPEN_APP, longPressAction = TapAction.EXPAND) else s
+    })
     val realEgg by IslandBus.egg.collectAsState()
     val egg = realEgg && !preview
     // Native material follows the drawn contour, including spring/drag transforms.
@@ -928,7 +954,7 @@ internal fun IslandBody(
                     }
                 }
             }
-            .pointerInput(s.doubleTapAction != TapAction.NOTHING, s.longPressAction != TapAction.NOTHING) {
+            .pointerInput(s.doubleTapAction != TapAction.NOTHING, s.phoneGestures, s.longPressAction != TapAction.NOTHING, primary.id) {
                 val doubleOn = settings.doubleTapAction != TapAction.NOTHING
                 val longOn = settings.longPressAction != TapAction.NOTHING
                 val onDouble: ((Offset) -> Unit)? = if (!doubleOn) null else {
@@ -1225,6 +1251,10 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
         Controls.collapse()
         return
     }
+    if (s.phoneGestures && !act.transient && !act.urgent && act.pkg != null) {
+        if (!IslandBus.keyguard.value && !IslandBus.locked.value) perform(context, TapAction.OPEN_APP, act)
+        return
+    }
     if (act is Act.InboxA && act.items.isEmpty()) {
         openBadge(context, act)
         return
@@ -1366,6 +1396,10 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
             },
         contentAlignment = Alignment.Center,
     ) {
+        if (act.id in LocalQuiet.current) {
+            QuietMark()
+            return@Box
+        }
         val inner: Dp = h * 0.62f
         when (act) {
             is Act.MediaA -> {
@@ -1484,7 +1518,7 @@ fun expandedWidth(screen: Dp, s: IslandSettings): Dp {
 }
 
 
-private val LocalActivities = staticCompositionLocalOf<List<Act>> { emptyList() }
+internal val LocalActivities = staticCompositionLocalOf<List<Act>> { emptyList() }
 
 /** Stable aggregate: notification update times must not switch between downloads every second. */
 internal fun groupedProgress(items: List<com.akira.island.core.ProgressInfo>): com.akira.island.core.ProgressInfo? {
@@ -1492,7 +1526,7 @@ internal fun groupedProgress(items: List<com.akira.island.core.ProgressInfo>): c
     val first = items.minWithOrNull(compareBy<com.akira.island.core.ProgressInfo> { it.postTime }.thenBy { it.key })!!
     if (items.size == 1) return first
     val unknown = items.any { it.indeterminate || it.max <= 0 }
-    return first.copy(key = "downloads", title = trf("Загрузок: {0}", "Downloads: {0}", items.size),
+    return first.copy(key = "downloads", instance = 0, title = trf("Загрузок: {0}", "Downloads: {0}", items.size),
         progress = (items.sumOf { it.fraction.toDouble() } / items.size * 1000).toInt(), max = 1000,
         indeterminate = unknown, transferDetails = null)
 }

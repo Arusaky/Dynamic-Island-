@@ -159,14 +159,31 @@ fun ExpandedContent(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: Batte
 private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo, width: Dp, sideCamera: Boolean) {
     // Фонарик, как в iOS 18, — не широкая плашка, а высокая карточка с лучом
     if (act is Act.TorchA) {
-        TorchCard(act.t, s)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (s.activityQueue && LocalActivities.current.size > 1) {
+                Box(Modifier.width(width).padding(top = cameraInset(s), start = 16.dp, end = 16.dp)) {
+                    ActivityStrip(act, true)
+                }
+            }
+            TorchCard(act.t, s)
+        }
         return
     }
     // Сверху — полоса камеры: содержимое начинается ниже выреза, чтобы он ничего не закрывал.
     // Само содержимое — крупнее или мельче по «Размеру содержимого»
     Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)
         .padding(start = 22.dp, end = 22.dp, top = if (sideCamera) 16.dp else cameraInset(s), bottom = 20.dp)) {
-        Scaled(s.contentScale) {
+        Column {
+            ActivityStrip(act, s.activityQueue)
+            Scaled(s.contentScale) {
+                ActivityBody(act, s, lyrics, battery)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo) {
             when (act) {
                 is Act.HotspotA -> HotspotDetails(act.status)
                 is Act.MediaA -> MediaExpanded(act.m, s, lyrics, battery)
@@ -182,8 +199,6 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
                 // Зарядка раскрывается как пустой остров: часы, заряд и кнопки — зарядка не закрывает их собой
                 else -> IdleExpanded(s, battery)
             }
-        }
-    }
 }
 
 /**

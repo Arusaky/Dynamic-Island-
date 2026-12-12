@@ -191,6 +191,15 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
     val gap = compactGap(s)
     val side = sideMax(s)
     val icon = h * 0.5f
+    val quiet = act.id in LocalQuiet.current
+    if (quiet || (s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
+            !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value &&
+            act !is Act.Idle && !act.transient && !act.urgent)) {
+        CompactRow(h, gap, side, minimal = true, left = {}, right = {
+            if (quiet) QuietMark() else MinimalGlyph(act, icon)
+        })
+        return
+    }
     when (act) {
         // Пустая капсула: при желании часы слева от камеры, актуальный заряд справа.
         is Act.Idle -> {
@@ -408,10 +417,11 @@ fun CompactRow(
     right: @Composable BoxScope.() -> Unit,
     shrink: Boolean = true,
     restrictWidth: Boolean = false,
+    minimal: Boolean = false,
 ) {
     // Капсула с активностью шире спокойной на «Ширину с активностью»; длинный текст раздвинет её сам
     val st = SettingsRepo.state.collectAsState().value
-    val baseWidth = st.widthDp.dp + st.activeWidth.dp
+    val baseWidth = if (minimal) gap + h * 2 else st.widthDp.dp + st.activeWidth.dp
     val density = LocalDensity.current
     SubcomposeLayout { constraints ->
         val hPx = h.roundToPx()

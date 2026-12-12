@@ -71,6 +71,7 @@ object IslandBus {
     /** Режим звука (AudioManager.RINGER_MODE_*) и «Не беспокоить» — для кнопок раскрытого острова */
     val ringer = MutableStateFlow(2)
     val dnd = MutableStateFlow(false)
+    val profilePackage = MutableStateFlow<String?>(null)
     val foregroundPackage = MutableStateFlow<String?>(null)
     /** Expanded notification shade/quick settings detected by the accessibility service. */
     val shadeOpen = MutableStateFlow(false)

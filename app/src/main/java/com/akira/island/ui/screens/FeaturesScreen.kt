@@ -284,6 +284,8 @@ fun BehaviorScreen(onBack: () -> Unit) {
             }
         }
 
+        ActivityOptions(s)
+
         // Нажатие на пустой остров: лишние кнопки убираются, а можно не раскрывать его вовсе
         SectionHeader(tr("Пустой остров по нажатию", "Tapping the empty island"))
         Group {
