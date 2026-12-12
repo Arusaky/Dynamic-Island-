@@ -7,6 +7,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IslandTestBuildTest {
+    @Test fun matchingStableReleaseSupersedesTestBuild() {
+        val checker = com.akira.island.update.UpdateChecker
+        assertTrue(checker.isNewer("1.7.5", "1.7.5-test.1"))
+        assertFalse(checker.isNewer("1.7.4", "1.7.5-test.1"))
+        assertFalse(checker.isNewer("1.7.5", "1.7.5"))
+        assertFalse(checker.isNewer("1.7.5-test.1", "1.7.5"))
+    }
+
     @Test fun temperatureUnitsAndRounding() {
         fun show(c: Double, fahrenheit: Boolean) = WeatherInfo("Town", c, 0, 0).formattedTemperature(fahrenheit)
         assertFalse(ExtraSettings().fahrenheit)
@@ -46,6 +54,10 @@ class IslandTestBuildTest {
         assertNull(result("Payment approved", "Payment not approved", "$12.00"))
         assertNull(result("Hold near reader", "$12.00"))
         assertNull(result("Payment pending $12.00"))
+        val ready = setOf("Hold near reader")
+        assertNull(PayScreenParser.completedWalletAmount(ready + "Payment approved $12.00, balance $54.00", ready))
+        assertEquals("$12.00", PayScreenParser.completedWalletAmount(ready + "Payment approved −$12.00", ready))
+        assertNull(PayScreenParser.completedWalletAmount(setOf("Payment approved", "$12.00"), setOf("Payment approved")))
         for (window in listOf("Password", "Credential", "Autofill", "Passkey")) {
             assertFalse(PayScreenParser.isGooglePaymentCandidate("com.google.android.gms.tapandpay." + window))
         }

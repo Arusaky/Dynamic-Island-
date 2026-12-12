@@ -411,8 +411,8 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
             GroupItem(Pos.Middle, Icons.Rounded.History, tr("История уведомлений", "Notification history"),
                 historyLabel(s.historyMinutes), color = Tile.Indigo, onClick = { historyDialog = true })
             GroupToggle(Pos.Last, Icons.Rounded.Repeat, tr("Убирать повторы", "Skip repeats"),
-                tr("То же сообщение ещё раз — от второго аккаунта, пересланное, из двух приложений — не показывается",
-                    "The same message again — from a second account, forwarded, or from two apps — isn't shown"),
+                tr("Пропускать копии одного события внутри приложения. Новое сообщение с тем же текстом останется.",
+                    "Skip duplicate events from the same app. New messages with the same text still appear."),
                 s.msgDedupe, color = Tile.Teal) { v -> SettingsRepo.update { copy(msgDedupe = v) } }
         }
 

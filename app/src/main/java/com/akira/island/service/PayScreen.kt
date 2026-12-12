@@ -89,14 +89,15 @@ object PayScreenParser {
         RegexOption.IGNORE_CASE,
     )
 
-    internal fun completedWalletAmount(texts: Set<String>): String? {
+    internal fun completedWalletAmount(texts: Set<String>, baseline: Set<String> = emptySet()): String? {
         if (texts.any(::failure)) return null
         val normalized = texts.map(::normalize)
         val sum = normalized.flatMap { text -> amount.findAll(text).map { it.value.trim() } }.distinct().singleOrNull()
             ?: return null
         return sum.takeIf {
-            normalized.any { text ->
-                val status = amount.replace(text, "").trim { it.isWhitespace() || it in "−-–—:" }
+            texts.any { text ->
+                if (text in baseline) return@any false
+                val status = amount.replace(normalize(text), "").trim { it.isWhitespace() || it in "−-–—:" }
                 finished.matches(status)
             }
         }
@@ -289,6 +290,10 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             if (fresh == lastFresh) return
             lastFresh = fresh
             logAfterReady(pkg, fresh, now)
+            if (pkg == PayMonitor.GMS) {
+                PayScreenParser.completedWalletAmount(texts, base)?.let { return paid(pkg, it) }
+                return
+            }
             val freshCharges = fresh.flatMap { PayScreenParser.charges(it) }.distinct()
             // У кошелька сумма на экране — это и есть оплата. У банка в нём бывает и история операций,
             // поэтому нужно ещё «Оплачено» или чтобы экран оплаты был на виду

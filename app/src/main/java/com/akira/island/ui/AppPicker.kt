@@ -78,10 +78,10 @@ internal fun AppPicker(
                     LazyColumn(Modifier.heightIn(max = 300.dp)) {
                         items(matches, key = { it.key }) { (pkg, label) ->
                             val checked = pkg in selected
-                            val enabled = checked || selected.size < limit
+                            val enabled = limit == 1 || checked || selected.size < limit
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(checked, enabled = enabled, role = Role.Checkbox) { on ->
-                                    selected = if (on) selected + pkg else selected - pkg
+                                    selected = if (!on) selected - pkg else if (limit == 1) setOf(pkg) else selected + pkg
                                 },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),

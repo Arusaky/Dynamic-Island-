@@ -334,7 +334,8 @@ object UpdateChecker {
             val b = l.getOrElse(i) { 0 }
             if (a != b) return a > b
         }
-        return false
+        // The stable release replaces the matching test build.
+        return local.contains("-test.") && remote.all { it.isDigit() || it == '.' } && remote.isNotEmpty()
     }
 }
 

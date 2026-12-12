@@ -1284,12 +1284,12 @@ private fun perform(context: Context, action: TapAction, act: Act) {
         return
     }
     if (act.transient) return
-    val hasMedia = IslandBus.media.value != null
+    val media = (act as? Act.MediaA)?.m ?: IslandBus.media.value
     when (action) {
         TapAction.EXPAND -> Controls.expand(act.expansionTarget)
         TapAction.OPEN_APP -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.expansionTarget)
-        TapAction.PLAY_PAUSE -> if (hasMedia) Controls.playPause() else Controls.expand(act.expansionTarget)
-        TapAction.NEXT_TRACK -> if (hasMedia) Controls.next() else Controls.expand(act.expansionTarget)
+        TapAction.PLAY_PAUSE -> if (media != null) Controls.playPause(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
+        TapAction.NEXT_TRACK -> if (media != null) Controls.next(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
         TapAction.SCREENSHOT -> Controls.screenshot()
         TapAction.SCROLL_TOP -> Unit // Handled above, including the idle island and transient cards.
         TapAction.NOTHING -> Unit

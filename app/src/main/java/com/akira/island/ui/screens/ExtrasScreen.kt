@@ -80,7 +80,8 @@ fun ExtrasScreen(onBack: () -> Unit) {
                 SelectedShortcutRow(visual.label, visual.icon, null) { ExtrasRepo.update { copy(apps = this.apps - pkg) } }
             }
             GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Кнопка VPN", "VPN shortcut"),
-                s.vpnPackage.ifEmpty { tr("Открыть выбранное приложение", "Open a chosen app") },
+                if (s.vpnPackage.isBlank()) tr("Открыть выбранное приложение", "Open a chosen app")
+                else com.akira.island.island.rememberAppShortcut(s.vpnPackage).label,
                 color = Tile.Teal, onClick = { pickVpn = true })
             GroupItem(Pos.Middle, Icons.Rounded.PersonAdd, tr("Добавить контакт", "Add contact"), tr("Открывает карточку контакта; до шести", "Opens the contact card; up to six"), color = Tile.Green, onClick = { runCatching { contact.launch(null) }.onFailure { error = tr("Не удалось открыть контакты", "Could not open contacts") } })
             s.contacts.forEach { c ->

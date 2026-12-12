@@ -223,13 +223,13 @@ object Messages {
         }.getOrNull()
     }
 
-    /** У переписок (MessagingStyle) берём последнее сообщение с именем отправителя в группах. */
     @Suppress("DEPRECATION")
     private fun senderName(message: Bundle): String? =
         message.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }
             ?: if (Build.VERSION.SDK_INT >= 28) message.getParcelable<android.app.Person>("sender_person")?.name?.toString()
             else null
 
+    /** У переписок (MessagingStyle) берём последнее сообщение с именем отправителя в группах. */
     private fun lastMessage(ex: Bundle): String? {
         @Suppress("DEPRECATION")
         val arr: Array<Parcelable>? = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
