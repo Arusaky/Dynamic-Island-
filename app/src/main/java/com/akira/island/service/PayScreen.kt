@@ -91,16 +91,24 @@ object PayScreenParser {
 
     internal fun completedWalletAmount(texts: Set<String>, baseline: Set<String> = emptySet()): String? {
         if (texts.any(::failure)) return null
-        val normalized = texts.map(::normalize)
-        val sum = normalized.flatMap { text -> amount.findAll(text).map { it.value.trim() } }.distinct().singleOrNull()
-            ?: return null
-        return sum.takeIf {
-            texts.any { text ->
-                if (text in baseline) return@any false
-                val status = amount.replace(normalize(text), "").trim { it.isWhitespace() || it in "−-–—:" }
-                finished.matches(status)
-            }
+        // Both the completed status and the purchase amount must belong to the result.
+        // Never reuse a balance or card limit present before the payment.
+        var confirmed = false
+        var sum: String? = null
+        for (raw in texts) {
+            if (raw in baseline) continue
+            val line = normalize(raw)
+            val label = amount.replace(line, "").trim { it.isWhitespace() || it in "−-–—:" }
+            val finalStatus = finished.matches(label)
+            if (finalStatus) confirmed = true
+            val amounts = amount.findAll(line).toList()
+            if (amounts.isEmpty()) continue
+            if (label.isNotBlank() && !finalStatus) return null
+            val value = amounts.singleOrNull()?.value?.trim() ?: return null
+            if (sum != null && sum != value) return null
+            sum = value
         }
+        return sum.takeIf { confirmed }
     }
 
     internal fun isGooglePaymentCandidate(className: String): Boolean =

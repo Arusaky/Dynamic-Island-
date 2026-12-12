@@ -55,6 +55,10 @@ class IslandTestBuildTest {
         assertNull(result("Hold near reader", "$12.00"))
         assertNull(result("Payment pending $12.00"))
         val ready = setOf("Hold near reader")
+        val balance = ready + "Balance $54.00"
+        assertNull(PayScreenParser.completedWalletAmount(balance + "Payment approved", balance))
+        assertNull(PayScreenParser.completedWalletAmount(balance + "Payment approved", ready))
+        assertEquals("$12.00", PayScreenParser.completedWalletAmount(balance + "Payment approved" + "$12.00", balance))
         assertNull(PayScreenParser.completedWalletAmount(ready + "Payment approved $12.00, balance $54.00", ready))
         assertEquals("$12.00", PayScreenParser.completedWalletAmount(ready + "Payment approved −$12.00", ready))
         assertNull(PayScreenParser.completedWalletAmount(setOf("Payment approved", "$12.00"), setOf("Payment approved")))
