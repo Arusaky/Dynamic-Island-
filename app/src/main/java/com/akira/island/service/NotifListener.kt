@@ -97,6 +97,11 @@ class NotifListener : NotificationListenerService() {
 
         val isConnected: Boolean get() = connected != null
 
+        internal fun openSource(ticket: com.akira.island.core.SourceAction): Boolean {
+            val service = connected ?: return false
+            return SourceActions.open(service, ticket)
+        }
+
         /** Called by keep-alive/on-resume only while notification access is already granted. */
         @Synchronized
         fun requestReconnect(context: Context): Boolean {
@@ -231,8 +236,9 @@ object NotificationParser {
                 val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
                     .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
                     .distinct().joinToString("\n")
+                val instance = get(sbn.key)?.instance ?: nextInstance()
                 put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
-                    sbn.postTime, TransferDetailsParser.parse(detailText), get(sbn.key)?.instance ?: nextInstance()))
+                    sbn.postTime, TransferDetailsParser.parse(detailText), instance, SourceActions.ticket(sbn, instance)))
             } else {
                 remove(sbn.key)
             }
@@ -298,13 +304,14 @@ object NotificationParser {
                         ?: n.`when`.takeIf { it in 1..now } ?: sbn.postTime
                     else -> n.`when`
                 }
+                val instance = get(sbn.key)?.instance ?: nextInstance()
                 put(sbn.key, ChronoInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), base, down, sbn.postTime, stop,
                     pausedMs = if (recorder && recording.paused) recordingElapsed
                         ?: IslandBus.chrono.value[sbn.key]?.elapsed(now) ?: (now - base).coerceAtLeast(0) else pausedMs,
                     pause = if (recorder) recordingPause else buttons[ClockAction.PAUSE],
                     resume = if (recorder) recordingResume else buttons[ClockAction.START],
                     reset = buttons[ClockAction.RESET], recordingKind = recording.kind.takeIf { recorder }, open = n.contentIntent,
-                    instance = get(sbn.key)?.instance ?: nextInstance()))
+                    instance = instance, source = SourceActions.ticket(sbn, instance)))
             } else {
                 remove(sbn.key)
             }
@@ -313,7 +320,10 @@ object NotificationParser {
         val live = if (call == null && !isMedia && !recorder) LiveParser.parse(context, sbn, title) else null
         val liveWasKnown = sbn.key in IslandBus.live.value
         IslandBus.live.value = IslandBus.live.value.toMutableMap().apply {
-            if (live != null) put(sbn.key, live.copy(instance = get(sbn.key)?.instance ?: nextInstance())) else remove(sbn.key)
+            if (live != null) {
+                val instance = get(sbn.key)?.instance ?: nextInstance()
+                put(sbn.key, live.copy(instance = instance, source = SourceActions.ticket(sbn, instance)))
+            } else remove(sbn.key)
         }
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
         if (live != null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {

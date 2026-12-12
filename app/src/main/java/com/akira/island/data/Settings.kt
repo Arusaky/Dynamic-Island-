@@ -415,6 +415,7 @@ data class IslandSettings(
     val scheduleFrom: Int = 10,
     val scheduleTo: Int = 23,
     val noticeDurationMs: Int = 2500,
+    val timerNotification: Boolean = false,
     val timerMinutes: Int = 5,
     /** Через сколько секунд без касаний раскрытый остров сворачивается сам; 0 — не сворачивается */
     val autoCollapseSec: Int = 0,

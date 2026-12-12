@@ -107,6 +107,8 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
             }
         }
 
+        LocalTimerOptions(s)
+
         SectionHeader(strings.getString(R.string.cards_device_section))
         Group {
             GroupToggle(Pos.First, Icons.Outlined.FlashlightOn, strings.getString(R.string.cards_flashlight),

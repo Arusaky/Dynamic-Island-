@@ -17,6 +17,11 @@ import android.os.VibratorManager
 import androidx.core.content.ContextCompat
 import com.akira.island.core.IslandBus
 import com.akira.island.core.TimerState
+import com.akira.island.core.IslandTimers
+import com.akira.island.data.SettingsRepo
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -34,7 +39,7 @@ class TimerAlarm(private val context: Context, private val scope: CoroutineScope
     )
     private val wakeReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
-            ringIfDue()
+            IslandTimers.tick()
             // Звонок включаем сразу, пока система держит телефон проснувшимся ради этого сообщения
             if (IslandBus.timer.value?.ringing == true) startRinging()
         }
@@ -42,7 +47,7 @@ class TimerAlarm(private val context: Context, private val scope: CoroutineScope
 
     private var collectJob: Job? = null
     private var finishJob: Job? = null
-    private var autoStopJob: Job? = null
+    private var notificationJob: Job? = null
     private var ringtone: Ringtone? = null
     private var vibrating = false
 
@@ -57,10 +62,18 @@ class TimerAlarm(private val context: Context, private val scope: CoroutineScope
 
     fun start() {
         ContextCompat.registerReceiver(context, wakeReceiver, IntentFilter(ACTION_WAKE), ContextCompat.RECEIVER_NOT_EXPORTED)
-        collectJob = scope.launch { IslandBus.timer.collect { onTimer(it) } }
+        IslandTimers.tick()
+        collectJob = scope.launch { IslandTimers.all.collect { onTimers(it) } }
+        notificationJob = scope.launch {
+            combine(IslandBus.timer, SettingsRepo.state.map { it.timerNotification && it.enabled }.distinctUntilChanged()) { t, on ->
+                t.takeIf { on }
+            }.distinctUntilChanged().collect { TimerNotification.show(context, it) }
+        }
     }
 
     fun stop() {
+        notificationJob?.cancel()
+        TimerNotification.show(context, null)
         collectJob?.cancel()
         finishJob?.cancel()
         cancelWake()
@@ -68,38 +81,32 @@ class TimerAlarm(private val context: Context, private val scope: CoroutineScope
         stopRinging()
     }
 
-    private fun onTimer(t: TimerState?) {
+    private fun onTimers(timers: List<TimerState>) {
         finishJob?.cancel()
         cancelWake()
-        if (t == null || !t.ringing) stopRinging()
-        if (t == null) return
-        if (t.ringing) {
-            startRinging()
-        } else if (t.pausedLeft == null) {
-            scheduleWake(t.endAt)
-            finishJob = scope.launch {
-                delay(t.left(SystemClock.elapsedRealtime()))
-                ringIfDue()
-            }
+        if (timers.any { it.ringing }) startRinging() else stopRinging()
+        val running = timers.filter { !it.paused && !it.ringing }.minOfOrNull { it.endAt }
+        val silence = timers.filter { it.ringing }.minOfOrNull { it.silenceAt }
+        val next = listOfNotNull(running, silence).minOrNull() ?: return
+        scheduleWake(next)
+        finishJob = scope.launch {
+            delay((next - SystemClock.elapsedRealtime()).coerceAtLeast(1L))
+            IslandTimers.tick()
         }
-    }
-
-    /** Время вышло — таймер звонит. Срабатывает от ожидания или от будильника, что раньше. */
-    private fun ringIfDue() {
-        val t = IslandBus.timer.value ?: return
-        if (t.ringing || t.pausedLeft != null || t.left(SystemClock.elapsedRealtime()) > 100) return
-        IslandBus.timer.value = t.copy(pausedLeft = 0, ringing = true)
     }
 
     private fun scheduleWake(endAt: Long) {
         val am = alarms ?: return
-        runCatching {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
+        val exact = runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) false
+            else {
                 am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endAt, wakeIntent)
-            } else {
-                // Точные будильники запрещены в настройках — система разбудит чуть позже, но разбудит
-                am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endAt, wakeIntent)
+                true
             }
+        }.getOrDefault(false)
+        IslandTimers.exact.value = exact
+        if (!exact) runCatching {
+            am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, endAt, wakeIntent)
         }
     }
 
@@ -125,15 +132,9 @@ class TimerAlarm(private val context: Context, private val scope: CoroutineScope
             runCatching { it.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0)) }
             vibrating = true
         }
-        // Звонить вечно незачем: через минуту таймер гаснет сам
-        autoStopJob = scope.launch {
-            delay(60_000)
-            if (IslandBus.timer.value?.ringing == true) IslandBus.timer.value = null
-        }
     }
 
     private fun stopRinging() {
-        autoStopJob?.cancel()
         ringtone?.let { runCatching { it.stop() } }
         ringtone = null
         if (vibrating) runCatching { vibrator?.cancel() }

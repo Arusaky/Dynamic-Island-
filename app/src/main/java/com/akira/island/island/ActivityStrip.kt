@@ -30,7 +30,7 @@ internal fun QuietMark() {
 }
 
 private fun Act.label() = when (this) {
-    is Act.TimerA -> tr("Таймер", "Timer")
+    is Act.TimerA -> t.name.ifBlank { tr("Таймер", "Timer") }
     is Act.MediaA -> tr("Музыка", "Music")
     is Act.LiveA -> l.title
     is Act.ProgressA -> p.title
@@ -63,9 +63,9 @@ internal fun MinimalGlyph(act: Act, size: Dp) {
 
 @Composable
 internal fun ActivityStrip(current: Act, enabled: Boolean) {
-    if (!enabled || current.urgent || IslandBus.keyguard.collectAsState().value ||
+    if ((!enabled && current !is Act.TimerA) || current.urgent || IslandBus.keyguard.collectAsState().value ||
         IslandBus.locked.collectAsState().value || LocalIslandPreview.current) return
-    val items = LocalActivities.current
+    val items = LocalActivities.current.filter { enabled || it is Act.TimerA }
     val quiet = LocalQuiet.current
     val toggle = LocalToggleQuiet.current
     if (items.size < 2 && current.id !in quiet) return

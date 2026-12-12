@@ -152,32 +152,18 @@ object Controls {
 
     // Таймер
 
-    fun startTimer(minutes: Int) {
-        val total = minutes.coerceIn(1, 99) * 60_000L
-        IslandBus.timer.value = TimerState(total, SystemClock.elapsedRealtime() + total)
-    }
+    fun startTimer(minutes: Int, name: String = "") =
+        IslandTimers.start(minutes.coerceIn(1, 99) * 60_000L, name)
 
-    fun startTimerSeconds(seconds: Int) {
-        val total = seconds * 1000L
-        IslandBus.timer.value = TimerState(total, SystemClock.elapsedRealtime() + total)
-    }
+    fun startTimerSeconds(seconds: Int) = IslandTimers.start(seconds * 1000L, "")
 
-    fun pauseTimer() {
-        val t = IslandBus.timer.value ?: return
-        if (t.pausedLeft == null && !t.ringing) {
-            IslandBus.timer.value = t.copy(pausedLeft = t.left(SystemClock.elapsedRealtime()))
-        }
-    }
+    fun pauseTimer(t: TimerState) = IslandTimers.act(t.id, TimerCommand.PAUSE)
+    fun resumeTimer(t: TimerState) = IslandTimers.act(t.id, TimerCommand.RESUME)
 
-    fun resumeTimer() {
-        val t = IslandBus.timer.value ?: return
-        val left = t.pausedLeft ?: return
-        if (!t.ringing) IslandBus.timer.value = t.copy(endAt = SystemClock.elapsedRealtime() + left, pausedLeft = null)
-    }
-
-    fun cancelTimer() {
-        IslandBus.timer.value = null
-        if (IslandBus.focus.value == "timer") collapse()
+    fun cancelTimer(t: TimerState? = IslandBus.timer.value) {
+        t ?: return
+        IslandTimers.act(t.id, if (t.ringing) TimerCommand.ACK else TimerCommand.STOP)
+        if (IslandBus.focus.value == t.activityId && IslandTimers.all.value.none { it.id == t.id }) collapse()
     }
 
     // Секундомер

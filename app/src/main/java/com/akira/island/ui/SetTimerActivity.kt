@@ -16,8 +16,8 @@ class SetTimerActivity : Activity() {
         SettingsRepo.init(this)
         // По правилам Android таймер — от 1 секунды до суток
         val seconds = (intent?.getIntExtra(AlarmClock.EXTRA_LENGTH, 0) ?: 0).coerceAtMost(86_400)
-        if (seconds > 0) Controls.startTimerSeconds(seconds) else Controls.startTimer(SettingsRepo.current.timerMinutes)
-        Controls.expand("timer")
+        val timer = if (seconds > 0) Controls.startTimerSeconds(seconds) else Controls.startTimer(SettingsRepo.current.timerMinutes)
+        Controls.expand(timer.activityId)
         finish()
     }
 }

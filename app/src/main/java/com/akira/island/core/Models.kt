@@ -82,6 +82,7 @@ data class ProgressInfo(
     val postTime: Long,
     val transferDetails: TransferDetails? = null,
     val instance: Long = 0L,
+    val source: SourceAction? = null,
 ) {
     val fraction: Float get() = if (max > 0) (progress.toFloat() / max).coerceIn(0f, 1f) else 0f
 }
@@ -118,6 +119,7 @@ data class ChronoInfo(
     /** Original notification destination; recording controls never replace missing actions with guessed intents. */
     val open: PendingIntent? = null,
     val instance: Long = 0L,
+    val source: SourceAction? = null,
 ) {
     fun elapsed(nowWall: Long): Long = pausedMs ?: if (countDown) (base - nowWall).coerceAtLeast(0) else nowWall - base
 
@@ -182,6 +184,7 @@ data class LiveInfo(
     /** До какого времени (System.currentTimeMillis) показывать; 0 — пока живо само уведомление. Нужно пробной активности. */
     val expiresAt: Long = 0,
     val instance: Long = 0L,
+    val source: SourceAction? = null,
 )
 
 data class TorchState(
@@ -191,13 +194,18 @@ data class TorchState(
     val maxLevel: Int = 1,
 )
 
+@kotlinx.serialization.Serializable
 data class TimerState(
     val totalMs: Long,
     /** SystemClock.elapsedRealtime() окончания */
     val endAt: Long,
     val pausedLeft: Long? = null,
     val ringing: Boolean = false,
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "",
+    val silenceAt: Long = Long.MAX_VALUE,
 ) {
+    val activityId get() = "timer:$id"
     fun left(now: Long): Long = pausedLeft ?: (endAt - now).coerceAtLeast(0)
     val paused: Boolean get() = pausedLeft != null && !ringing
 }
@@ -367,3 +375,6 @@ fun formatDuration(ms: Long): String {
 
 private val instanceCounter = AtomicLong()
 internal fun nextInstance(): Long = instanceCounter.incrementAndGet()
+
+/** Opaque ticket. Only the listener can resolve it to an activity intent. */
+data class SourceAction(val key: String, val pkg: String, val instance: Long, val postTime: Long)

@@ -564,6 +564,8 @@ private fun SeekBar(
 /** Таймер как на iPhone: слева оранжевая «пауза» и серый крестик, справа «Таймер» и крупное время. */
 @Composable
 private fun TimerExpanded(t: TimerState, s: IslandSettings) {
+    val name = t.name.takeUnless { IslandBus.keyguard.collectAsState().value || IslandBus.locked.collectAsState().value }
+        .orEmpty().ifBlank { tr("Таймер", "Timer") }
     val now = rememberNow(1_000, active = t.pausedLeft == null && !t.ringing)
     if (t.ringing) {
         val wobble = rememberInfiniteTransition(label = "bell")
@@ -576,10 +578,10 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Text(tr("Таймер", "Timer"), color = Tints.Orange, fontSize = 15.sp)
+                Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = Tints.Orange, fontSize = 15.sp)
                 Text(tr("Время вышло", "Time's up"), color = Tints.Orange, fontSize = 24.sp, fontWeight = FontWeight.SemiBold.island)
             }
-            PillButton(Ios.stop, tr("Стоп", "Stop"), bg = Tints.Orange, fg = Color.Black) { Controls.cancelTimer() }
+            PillButton(Ios.stop, tr("Стоп", "Stop"), bg = Tints.Orange, fg = Color.Black) { Controls.cancelTimer(t) }
         }
         return
     }
@@ -590,14 +592,14 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(if (t.paused) Ios.play else Ios.pause, size = 50.dp,
                     bg = color.copy(alpha = 0.25f), fg = color, iconScale = 0.5f) {
-                    if (t.paused) Controls.resumeTimer() else Controls.pauseTimer()
+                    if (t.paused) Controls.resumeTimer(t) else Controls.pauseTimer(t)
                 }
                 Spacer(Modifier.width(12.dp))
-                RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.2f), iconScale = 0.44f) { Controls.cancelTimer() }
+                RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.2f), iconScale = 0.44f) { Controls.cancelTimer(t) }
             }
         }
-        if (maxWidth < 260.dp) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"), color = color, fontSize = 15.sp)
+        if (maxWidth < 260.dp || t.name.isNotEmpty()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (t.paused) name + " · " + tr("Пауза", "Paused") else name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = color, fontSize = 15.sp)
             FitText(formatDuration(left + 999), color, 40.sp, 24.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
             buttons()
         } else Row(verticalAlignment = Alignment.CenterVertically) {
@@ -840,8 +842,7 @@ private fun RecordingWave(modifier: Modifier, animate: Boolean) {
 
 @Composable
 private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
-    val context = LocalContext.current
-    Column(Modifier.clickable { Controls.openApp(context, p.pkg) }) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(p.icon, 44.dp, p.transferIcon, Tints.Blue)
             Spacer(Modifier.width(14.dp))
@@ -863,6 +864,7 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
                 size = Size(width, size.height), cornerRadius = radius)
         })
         TransferRateDetails(p.transferDetails, s.showNetworkRate)
+        SourceButton(p.source, Tints.Blue)
     }
 }
 
@@ -871,8 +873,19 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
  * время прибытия цветом и маленькая кнопка «Открыть».
  */
 @Composable
+private fun SourceButton(source: com.akira.island.core.SourceAction?, tint: Color) {
+    if (source == null || LocalIslandPreview.current || IslandBus.locked.collectAsState().value ||
+        IslandBus.keyguard.collectAsState().value) return
+    Row(Modifier.padding(top = 6.dp).heightIn(min = 48.dp).clip(CircleShape).background(tint)
+        .clickable {
+            if (com.akira.island.service.NotifListener.openSource(source)) Controls.collapse()
+        }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Открыть", "Open"), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold.island)
+    }
+}
+
+@Composable
 private fun LiveExpanded(l: LiveInfo) {
-    val context = LocalContext.current
     val tint = liveTint(l.kind)
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 4.dp).size(62.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
@@ -892,22 +905,7 @@ private fun LiveExpanded(l: LiveInfo) {
             if (line != null) {
                 Text(line, color = tint, fontSize = 14.sp, style = Digits, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Row(
-                Modifier
-                    .padding(top = 6.dp)
-                    .clip(CircleShape)
-                    .background(tint)
-                    .clickable {
-                        if (!Controls.send(context, l.open)) Controls.openApp(context, l.pkg)
-                        Controls.collapse()
-                    }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Ios.navigate, null, tint = Color.Black, modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(tr("Открыть", "Open"), color = Color.Black, fontSize = 14.sp, fontWeight = FontWeight.SemiBold.island)
-            }
+            SourceButton(l.source, tint)
         }
     }
 }
@@ -1027,8 +1025,7 @@ internal fun IdleTimerPicker(s: IslandSettings, compact: Boolean = false) {
         }
         val start: @Composable (Modifier) -> Unit = { modifier ->
             PillButton(Ios.play, tr("Таймер", "Timer"), modifier = modifier, bg = Tints.Orange, fg = Color.Black, compact = compact) {
-                Controls.startTimer(s.timerMinutes)
-                Controls.expand("timer")
+                Controls.expand(Controls.startTimer(s.timerMinutes).activityId)
             }
         }
         if (stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

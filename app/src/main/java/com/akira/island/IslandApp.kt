@@ -18,6 +18,7 @@ class IslandApp : Application() {
         com.akira.island.data.ExtrasRepo.init(this)
         com.akira.island.service.StepRepo.start(this, IslandBus.scope)
         Lang.init(this)
+        com.akira.island.core.IslandTimers.init(this)
         // «Таймер от помощника»: выключено — остров не предлагается в списке, когда просят поставить таймер
         IslandBus.scope.launch {
             SettingsRepo.state.map { it.timerFromAssistant }.distinctUntilChanged().collect { on ->

@@ -208,7 +208,7 @@ fun IslandOverlay(
     val calls by IslandBus.calls.collectAsState()
     val live by IslandBus.live.collectAsState()
     val torch by IslandBus.torch.collectAsState()
-    val timer by IslandBus.timer.collectAsState()
+    val timers by com.akira.island.core.IslandTimers.all.collectAsState()
     val stopwatch by IslandBus.stopwatch.collectAsState()
     val notice by IslandBus.notice.collectAsState()
     val battery by IslandBus.battery.collectAsState()
@@ -341,13 +341,12 @@ fun IslandOverlay(
         }
 
         val persistent = mutableListOf<Act>()
-        val t = timer
-        if (t != null && t.ringing) persistent += Act.TimerA(t)
+        timers.filter { it.ringing }.forEach { persistent += Act.TimerA(it) }
         // Оплата телефоном — пока ждём терминал, она главнее остального
         payReady?.let { persistent += Act.PayA(it) }
         if (call != null && !call.incoming) persistent += Act.CallA(call)
         if (torch.on && s.cardTorch) persistent += Act.TorchA(torch)
-        if (t != null && !t.ringing) persistent += Act.TimerA(t)
+        timers.filterNot { it.ringing }.forEach { persistent += Act.TimerA(it) }
         if (s.cardLive && (s.activityQueue || mode == ContextMode.MAP))
             liveActive.forEach { persistent += Act.LiveA(it) }
         else if (s.cardLive) liveActive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
@@ -1252,7 +1251,19 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
         return
     }
     if (s.phoneGestures && !act.transient && !act.urgent && act.pkg != null) {
-        if (!IslandBus.keyguard.value && !IslandBus.locked.value) perform(context, TapAction.OPEN_APP, act)
+        if (IslandBus.keyguard.value || IslandBus.locked.value) return
+        val ticket = when (act) {
+            is Act.LiveA -> act.l.source
+            is Act.ProgressA -> act.p.source
+            is Act.ChronoA -> act.c.source
+            is Act.MediaA -> {
+                if (IslandBus.media.value?.activityId == act.id) Controls.openApp(context, act.m.pkg)
+                return
+            }
+            else -> null
+        }
+        if (ticket != null) com.akira.island.service.NotifListener.openSource(ticket)
+        else Controls.expand(act.expansionTarget)
         return
     }
     if (act is Act.InboxA && act.items.isEmpty()) {
@@ -1287,7 +1298,7 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
         is Act.Idle -> if (s.idleExpand) Controls.expand(act.expansionTarget)
         // Оплата: нажатие открывает приложение оплаты (окно Google открывать нечего)
         is Act.PayA -> if (act.pkg != PayMonitor.GMS) Controls.openApp(context, act.pkg)
-        is Act.TimerA -> if (act.t.ringing) Controls.cancelTimer() else perform(context, s.tapAction, act)
+        is Act.TimerA -> if (act.t.ringing) Controls.cancelTimer(act.t) else perform(context, s.tapAction, act)
         is Act.CallA -> if (act.c.incoming) {
             Controls.openCall(context, act.c)
         } else {
@@ -1526,7 +1537,7 @@ internal fun groupedProgress(items: List<com.akira.island.core.ProgressInfo>): c
     val first = items.minWithOrNull(compareBy<com.akira.island.core.ProgressInfo> { it.postTime }.thenBy { it.key })!!
     if (items.size == 1) return first
     val unknown = items.any { it.indeterminate || it.max <= 0 }
-    return first.copy(key = "downloads", instance = 0, title = trf("Загрузок: {0}", "Downloads: {0}", items.size),
+    return first.copy(key = "downloads", instance = 0, source = null, title = trf("Загрузок: {0}", "Downloads: {0}", items.size),
         progress = (items.sumOf { it.fraction.toDouble() } / items.size * 1000).toInt(), max = 1000,
         indeterminate = unknown, transferDetails = null)
 }
