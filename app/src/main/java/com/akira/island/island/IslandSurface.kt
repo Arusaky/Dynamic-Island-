@@ -25,7 +25,11 @@ fun Modifier.islandSurface(
     rotation: Int = 0,
 ): Modifier {
     val outline = s.resolveOutline(card)
-    val base = Color(if (card && s.expandedColorEnabled) s.expandedColor else s.color)
+    val base = Color(when {
+        card && s.expandedColorEnabled -> s.expandedColor
+        card && s.activityQueue && s.color == 0xff000000L && !s.liquidGlass -> 0xff08090cL
+        else -> s.color
+    })
     val fill = base.copy(alpha = base.alpha * s.islandOpacity.coerceIn(20, 100) / 100f)
     val balance = if (outline.fromActivity && accent != null && s.glowBalance) glowBalance(accent, compact = !card) else 1f
     val color = (if (outline.fromActivity) accent ?: Color(outline.color) else Color(outline.color)).let {

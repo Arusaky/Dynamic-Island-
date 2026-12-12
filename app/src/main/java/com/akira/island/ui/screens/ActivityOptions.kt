@@ -14,7 +14,7 @@ internal fun ActivityOptions(s: IslandSettings) {
     val map = tr("Навигация", "Navigation")
     SectionHeader(tr("Активности", "Activities"))
     Group {
-        GroupToggle(Pos.First, Icons.Rounded.Dashboard, tr("Очередь острова", "Activity queue"),
+        GroupToggle(Pos.First, Icons.Rounded.Dashboard, tr("Как на iPhone · очередь", "iPhone style · queue"),
             tr("Возврат после звонка или сигнала. В раскрытии можно выбрать задачу или свернуть её до точки.",
                 "Return after a call or alarm. Expand to select a task or reduce it to a dot."),
             s.activityQueue, color = Tile.Purple) { SettingsRepo.update { copy(activityQueue = it) } }

@@ -29,7 +29,7 @@ internal fun QuietMark() {
     Box(Modifier.size(8.dp).background(Color.White, CircleShape).semantics { contentDescription = label })
 }
 
-private fun Act.label() = when (this) {
+internal fun Act.queueLabel() = when (this) {
     is Act.TimerA -> t.name.ifBlank { tr("Таймер", "Timer") }
     is Act.MediaA -> tr("Музыка", "Music")
     is Act.LiveA -> l.title
@@ -57,7 +57,7 @@ internal fun MinimalGlyph(act: Act, size: Dp) {
         is Act.InboxA -> Icons.Rounded.ChatBubble
         else -> Icons.Rounded.Circle
     }
-    Icon(glyph, if (IslandBus.keyguard.collectAsState().value) tr("Активность", "Activity") else act.label(),
+    Icon(glyph, if (IslandBus.keyguard.collectAsState().value || IslandBus.locked.collectAsState().value) tr("Активность", "Activity") else act.queueLabel(),
         Modifier.size(size), tint = Color.White)
 }
 
@@ -73,10 +73,11 @@ internal fun ActivityStrip(current: Act, enabled: Boolean) {
         items.forEachIndexed { index, act ->
             key(act.id) {
                 val muted = act.id in quiet
-                val name = act.label().ifBlank { tr("Задача", "Activity") }
+                val name = act.queueLabel().ifBlank { tr("Задача", "Activity") }
                 val action = if (muted) tr("Вернуть", "Restore") else tr("Свернуть до точки", "Reduce to dot")
                 if (act.id != current.id) {
-                    Text("${index + 1} · $name", modifier = Modifier.widthIn(48.dp, 150.dp)
+                    val number = java.text.NumberFormat.getIntegerInstance().format(index + 1)
+                    Text("$number · $name", modifier = Modifier.widthIn(48.dp, 150.dp)
                         .clickable {
                             if (!IslandBus.keyguard.value && !IslandBus.locked.value) Controls.expand(act.id)
                         }.padding(horizontal = 8.dp).wrapContentHeight().heightIn(min = 48.dp).padding(vertical = 12.dp),

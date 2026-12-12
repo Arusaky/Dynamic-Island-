@@ -64,12 +64,18 @@ internal fun SampleCards(reduce: Boolean) {
     val score = selectedMatch(match.id, match, correction) ?: return
     val time = flight.departure(locale, DateFormat.getTimeFormat(context))
     val gate = tr("Выход", "Gate") + " " + flight.gate
-    val fresh = tr("Только что", "Just now")
+    var stale by remember { mutableStateOf(false) }
+    val now = if (stale) 130000L else 2000L
+    fun freshness(updated: Long) = if (staleSample(updated, now)) tr("Данные устарели", "Out of date")
+        else tr("Только что", "Just now")
     SamplePill(gate, flight.code + " · " + flight.stage, listOfNotNull(
-        time, tr("Париж", "Paris"), if (flight.gateChanged(original)) tr("Выход изменён", "Gate changed") else fresh
+        time, tr("Париж", "Paris"), if (flight.gateChanged(original)) tr("Выход изменён", "Gate changed") else freshness(flight.updated)
     ).joinToString(" · "), true, reduce)
-    SamplePill(score.score(locale), score.event.orEmpty(), fresh, false, reduce)
-    TextButton(onClick = { changed = !changed }) {
+    SamplePill(score.score(locale), score.event.orEmpty(), freshness(score.updated), false, reduce)
+    TextButton(onClick = { stale = !stale }) {
+        Text(if (stale) tr("Обновить пример", "Refresh example") else tr("Показать устаревшие данные", "Show stale data"))
+    }
+    TextButton(onClick = { changed = !changed; stale = false }) {
         Text(if (changed) tr("Сбросить пример", "Reset example") else tr("Смена выхода и пересмотр счёта", "Gate change and score correction"))
     }
 }

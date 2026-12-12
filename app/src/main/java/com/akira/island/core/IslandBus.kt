@@ -112,7 +112,10 @@ object IslandBus {
             for (queued in queue) {
                 val n = queued.notice
                 val key = n.message?.key
-                fun removed() = key != null && (messageRevisions[key] ?: 0L) != queued.revision
+                fun removed() = key != null && (messageRevisions[key] ?: 0L) != queued.revision ||
+                    n.live?.let { l -> l.instance != 0L && (live.value[l.key]?.instance != l.instance ||
+                        !SettingsRepo.current.cardLive || !SettingsRepo.current.liveBanner ||
+                        l.experimentalOnly && !SettingsRepo.current.structuredCards || keyguard.value || locked.value) } == true
                 if (removed()) continue
                 val s = SettingsRepo.current
                 // «Задержка появления»; подтверждения того, что вы только что сделали (отправлено, оплачено), — сразу

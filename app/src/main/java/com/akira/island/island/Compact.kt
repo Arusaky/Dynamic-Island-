@@ -155,6 +155,9 @@ val Digits: TextStyle
 /** Высота капсулы, когда в ней что-то есть: чуть толще пустой, чтобы не выглядеть тонкой полоской. */
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
+internal fun miniDiameter(act: Act, s: IslandSettings): Dp =
+    compactCapsuleHeight(act, s).let { if (s.activityQueue) it.coerceAtMost(32.dp) else it }
+
 internal fun compactCapsuleHeight(act: Act, s: IslandSettings): Dp =
     if (act is Act.Idle) s.heightDp.dp else activeHeight(s)
 

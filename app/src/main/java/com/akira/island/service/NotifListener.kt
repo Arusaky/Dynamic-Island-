@@ -59,8 +59,8 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
-        if (connected === this) HotspotMonitor.notificationsUnavailable()
         if (connected === this) {
+            HotspotMonitor.notificationsUnavailable()
             IslandBus.unread.value = emptyList()
             IslandBus.live.value = emptyMap()
             IslandBus.progress.value = emptyMap()
@@ -69,10 +69,9 @@ class NotifListener : NotificationListenerService() {
         }
         media?.stop()
         media = null
-        IslandBus.progress.value = emptyMap()
+        if (connected != null) return
         IslandBus.chrono.value = emptyMap()
         IslandBus.calls.value = emptyMap()
-        IslandBus.live.value = emptyMap()
         IslandBus.ringingAlarms.value = emptySet()
         // The platform may unbind the listener after pressure or a package update. Rebind without
         // revoking access or asking the user to reinstall; cap retries to avoid a restart loop.
@@ -83,8 +82,8 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        if (connected === this) HotspotMonitor.notificationsUnavailable()
         if (connected === this) {
+            HotspotMonitor.notificationsUnavailable()
             IslandBus.unread.value = emptyList()
             IslandBus.live.value = emptyMap()
             IslandBus.progress.value = emptyMap()
@@ -203,7 +202,8 @@ object NotificationParser {
         val structuredTransfer = experimental && ongoing && n.category == Notification.CATEGORY_PROGRESS
         val transfer = com.akira.island.core.transferSnapshot(value.takeIf { ex.containsKey(Notification.EXTRA_PROGRESS) },
             max, indeterminate, true, SystemClock.elapsedRealtime())
-        val hasProgress = !isMedia && safe && ((max > 0 && value < max) || (indeterminate && ongoing) ||
+        val baseProgress = max > 0 && value < max || indeterminate && ongoing
+        val hasProgress = !isMedia && safe && (baseProgress ||
             structuredTransfer && transfer?.fraction == null)
         val call = when {
             isMedia -> null
@@ -262,7 +262,7 @@ object NotificationParser {
                     .distinct().joinToString("\n")
                 val instance = get(sbn.key)?.instance ?: nextInstance()
                 put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, transfer?.fraction == null,
-                    sbn.postTime, TransferDetailsParser.parse(detailText), instance, SourceActions.ticket(sbn, instance)))
+                    sbn.postTime, TransferDetailsParser.parse(detailText), instance, SourceActions.ticket(sbn, instance), !baseProgress))
             } else {
                 remove(sbn.key)
             }
@@ -299,9 +299,10 @@ object NotificationParser {
             null
         }
         // Неактивный (на паузе) таймер, который остров уже убрал, снова не показываем
-        val chrono = call == null && !recording.playback && !recording.finished &&
+        val chrono = call == null && (!hasProgress || recorder || clock) && !recording.playback && !recording.finished &&
             (recorder || !isMedia && (ticking || pausedMs != null || runningMs != null)) &&
             !ClockControl.wasDismissed(sbn.key, pausedMs)
+        if (clock && chrono && hasProgress) IslandBus.progress.value = IslandBus.progress.value - sbn.key
         if (clock && chrono) ClockControl.reader?.onNotificationChrono(sbn.packageName)
         if (pausedMs != null && chrono) ClockControl.dropPausedLater(sbn.key)
         IslandBus.chrono.value = IslandBus.chrono.value.toMutableMap().apply {
@@ -346,7 +347,7 @@ object NotificationParser {
                 n.category == Notification.CATEGORY_NAVIGATION) {
                 com.akira.island.core.LiveInfo(sbn.key, sbn.packageName, com.akira.island.core.LiveKind.NAV,
                     title.take(160), ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().take(240),
-                    "", icon(context, sbn.packageName), null, sbn.postTime, null)
+                    "", icon(context, sbn.packageName), null, sbn.postTime, null, experimentalOnly = true)
             } else null
         } else null
         val liveWasKnown = sbn.key in IslandBus.live.value

@@ -31,6 +31,35 @@ class ActivityRelayTest {
         assertTrue(run(first).first.quiet.isEmpty())
         assertEquals(2,run(first,a,a,b).second.size)
     }
+    @Test fun swipeOrderDoesNotFollowTheSelectedHead() {
+        val c = Act.ProgressA(a.p.copy(key = "c", instance = 3))
+        val first = run(Relay(),a,b,c)
+        val second = run(first.first,b,a,c,choice = b.id)
+        assertEquals(listOf(a,b,c),cycleOrder(second.second,second.first.order))
+        assertEquals(b,second.second.first())
+    }
+    @Test fun lockRedactsWithoutLosingQuietAndDeadlineOrderChangesWithoutManualSelection() {
+        val quiet = Relay(quiet = setOf(a.id))
+        val locked = relay(quiet,listOf(a,b),null,null,ContextMode.NORMAL,true,locked = true)
+        assertTrue(locked.second.isEmpty())
+        assertEquals(quiet.quiet,locked.first.quiet)
+        val far = Act.TimerA(TimerState(60000,60000))
+        val near = Act.TimerA(TimerState(1000,1000))
+        val initial = run(Relay(),far)
+        assertEquals(near,run(initial.first,near,far).second.first())
+        assertEquals(far,run(initial.first,near,far,choice=far.id).second.first())
+    }
+    @Test fun musicReturnsAfterRingingAndManualPinWins() {
+        val music = Act.MediaA(MediaInfo("track","player","Song","Artist",null,null,
+            androidx.compose.ui.graphics.Color.White,100000,100,100,1f,true,true, instance = 10))
+        val first = run(Relay(),music,b)
+        val alarm = run(first.first,ring,b,music)
+        assertEquals(ring,alarm.second.first())
+        assertEquals(music,run(alarm.first,b,music).second.first())
+        assertEquals(b,relay(alarm.first,listOf(music,b),null,b.id,ContextMode.NORMAL,true).second.first())
+        assertEquals(ring,relay(Relay(),listOf(music,ring),null,null,ContextMode.NORMAL,false).second.first())
+    }
+
     @Test fun foregroundPolicyIsLocal() {
         assertEquals(ContextMode.NORMAL,contextMode(null,setOf("pkg"),emptySet()))
         assertEquals(ContextMode.GAME,contextMode("pkg",setOf("pkg"),emptySet()))

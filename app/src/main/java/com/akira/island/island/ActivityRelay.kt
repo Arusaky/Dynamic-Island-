@@ -22,6 +22,10 @@ internal data class Relay(val anchor: String? = null, val order: List<String> = 
 
 internal fun relay(previous: Relay, items: List<Act>, choice: String?, pin: String?,
     mode: ContextMode, enabled: Boolean, locked: Boolean = false, preferMusic: Boolean = false): Pair<Relay, List<Act>> {
+    if (!enabled && mode == ContextMode.NORMAL) {
+        val urgent = items.filter { it is Act.CallA && it.c.incoming || it is Act.TimerA && it.t.ringing }
+        return Relay() to if (urgent.isEmpty()) items else (urgent + items).distinctBy { it.id }
+    }
     val byId = items.associateBy { it.id }
     val quiet = previous.quiet.filterTo(mutableSetOf()) { byId[it]?.canQuiet == true && it != choice }
     val stable = (previous.order.filter { it in byId } + byId.keys).distinct()
@@ -33,7 +37,9 @@ internal fun relay(previous: Relay, items: List<Act>, choice: String?, pin: Stri
     val ordinary = shown.filterNot { it.urgent || it.transient || it is Act.AlarmA || it.id in quiet }
     val available = ordinary.map { it.id }
     val navigation = ordinary.firstOrNull { it is Act.LiveA && it.l.kind == LiveKind.NAV }
-    val resume = previous.anchor?.takeIf { it in available }
+    val resume = if (byId[previous.anchor] is Act.TimerA && previous.anchor != choice && previous.anchor != pin)
+        items.firstOrNull { it is Act.TimerA && it.id in available }?.id
+        else previous.anchor?.takeIf { it in available }
     val selected = choice?.takeIf { it in available } ?: pin?.takeIf { it in available }
     val preferred = ordinary.firstOrNull { it is Act.MediaA && (it.m.playing || it.m.loading) && preferMusic }
     val target = selected ?: if (mode == ContextMode.MAP && navigation != null) navigation.id
@@ -44,7 +50,7 @@ internal fun relay(previous: Relay, items: List<Act>, choice: String?, pin: Stri
     val main = byId[choice]?.takeIf { it is Act.AlarmA } ?: byId[target]
     val ordered = (priority + transient + listOfNotNull(main) +
         shown.filterNot { it.id in quiet } + shown.filter { it.id in quiet }).distinctBy { it.id }
-    return if (enabled || mode != ContextMode.NORMAL) next to ordered else Relay() to items
+    return next to ordered
 }
 
 internal fun cycleOrder(items: List<Act>, order: List<String>): List<Act> {

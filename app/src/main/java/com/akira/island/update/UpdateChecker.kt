@@ -16,7 +16,6 @@ import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.Ios
 import com.akira.island.island.releaseHighlights
-import com.akira.island.service.NotificationParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext

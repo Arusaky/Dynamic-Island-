@@ -328,13 +328,15 @@ fun IslandOverlay(
     val minimal = s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
         IslandBus.landscape.collectAsState().value
     val privateScreen = keyguard || IslandBus.locked.collectAsState().value
-    val allowedLive = liveActive.filter { s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
-    val allowedProgress = progress.values.filter { it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
+    val allowedLive = liveActive.filter { (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
+    val allowedProgress = progress.values.filter { (!it.experimentalOnly || s.structuredCards) && it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
         notice?.takeIf {
             (!minimal && mode == ContextMode.NORMAL && (it.live == null || !privateScreen &&
+                s.cardLive && (!it.live.experimentalOnly || s.structuredCards) &&
+                (it.live.instance == 0L || live[it.live.key]?.instance == it.live.instance) &&
                 s.msgAppRules[it.live.pkg] != com.akira.island.data.AppRule.NEVER)) || it.alarm != null || it.battery?.let { level -> level <= 10 } == true ||
                 it.style == com.akira.island.core.NoticeStyle.PAY_DONE
         }?.let { n ->
@@ -435,7 +437,7 @@ fun IslandOverlay(
     if (secondary != null) lastSecondary[0] = secondary
     val bubbleVisible = secondary != null && !showExpanded
     // Место под пузырь читается при измерении: кадр анимации не пересобирает остров
-    val slot = animateDpAsState(if (bubbleVisible) compactCapsuleHeight(primary, s) + 6.dp else 0.dp,
+    val slot = animateDpAsState(if (bubbleVisible) miniDiameter(primary, s) + 6.dp else 0.dp,
         islandSpec(s), label = "slot")
 
     val pinAvailable = pinned != null && candidates.any { it.id == pinned && !it.transient }
@@ -591,7 +593,7 @@ internal fun IslandRow(
     val wrapPreview = LocalIslandPreview.current && !fixedViewport
     val left = s.bubbleSide == BubbleSide.LEFT
     val detail by IslandBus.messageDetail.collectAsState()
-    val bubbleDiameter = compactCapsuleHeight(primary, s)
+    val bubbleDiameter = miniDiameter(primary, s)
     val third = if (s.thirdActivity && bubbleVisible && bubbleAct != null && !wrapPreview) {
         LocalActivities.current.firstOrNull { it.id != primary.id && it.id != bubbleAct.id && !it.transient }
     } else null
@@ -632,7 +634,7 @@ internal fun IslandRow(
         layout(width, maxOf(body.height + dy, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
                 (slot.value + extraSlot.value).roundToPx(), pad, offset, left)
-            bubble.place(placement.bubbleX, 0)
+            bubble.place(placement.bubbleX, ((compactCapsuleHeight(primary, s) - bubbleDiameter) / 2).roundToPx())
             body.place(placement.bodyX, dy)
         }
     }
@@ -713,9 +715,9 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter:
             if (act != null) Row(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
             }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (third != null && left) IslandTextTheme(s) { BubbleContent(third, s, diameter) }
-                IslandTextTheme(s) { BubbleContent(act, s, diameter) }
-                if (third != null && !left) IslandTextTheme(s) { BubbleContent(third, s, diameter) }
+                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, diameter) } }
+                androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter) } }
+                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, diameter) } }
             }
         }
     }
@@ -749,6 +751,7 @@ internal fun IslandBody(
 
     // Скругления — как в ролике: плеер и фонарик 46, навигатор 42, обновление 36, уведомление 32
     val cornerDefault = when {
+        expanded && s.activityQueue -> 32.dp
         expanded && (primary is Act.MediaA || primary is Act.TorchA) -> 46.dp
         expanded && primary is Act.LiveA -> 42.dp
         expanded -> 44.dp
@@ -773,6 +776,9 @@ internal fun IslandBody(
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
     val scene = primary.motionFrame(expanded)
+    // An in-flight press or drag belongs to the card and phase on which it began.
+    // In particular, never turn a press on a countdown into an alarm acknowledgement.
+    val gestureNotice = (primary as? Act.NoticeA)?.n?.id
     val frames = updateTransition(scene, label = "island")
     val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { expanded && s.playerGradient && !calibrating }
     val playerLightActive = gradientMedia != null
@@ -957,7 +963,7 @@ internal fun IslandBody(
                     }
                 }
             }
-            .pointerInput(s.doubleTapAction != TapAction.NOTHING, s.phoneGestures, s.longPressAction != TapAction.NOTHING, primary.id) {
+            .pointerInput(s.doubleTapAction != TapAction.NOTHING, s.phoneGestures, s.longPressAction != TapAction.NOTHING, scene, gestureNotice) {
                 val doubleOn = settings.doubleTapAction != TapAction.NOTHING
                 val longOn = settings.longPressAction != TapAction.NOTHING
                 val onDouble: ((Offset) -> Unit)? = if (!doubleOn) null else {
@@ -988,7 +994,7 @@ internal fun IslandBody(
                     onLongPress = onLong,
                 )
             }
-            .pointerInput(rotation) {
+            .pointerInput(rotation, scene, gestureNotice) {
                 val threshold = 36.dp.toPx()
                 val side = 56.dp.toPx()
                 var dx = 0f
@@ -1057,7 +1063,11 @@ internal fun IslandBody(
             }),
     ) {
         // Keep live updates such as track position in the same scene.
-        val widths = remember { HashMap<Frame, Int>() }
+        val widths = remember {
+            object : LinkedHashMap<Frame, Int>(16, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Frame, Int>?) = size > 16
+            }
+        }
         frames.AnimatedContent(
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
@@ -1294,7 +1304,9 @@ private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettin
                 }
                 return
             }
-            act.n.openPkg?.let { Controls.openApp(context, it) }
+            if (act.n.live != null && s.phoneGestures) {
+                act.n.live.source?.let { com.akira.island.service.NotifListener.openSource(it) }
+            } else act.n.openPkg?.let { Controls.openApp(context, it) }
             act.n.alarm?.let { openAlarm(context, it) }
             IslandBus.notice.value = null
         }
@@ -1334,7 +1346,11 @@ private fun perform(context: Context, action: TapAction, act: Act) {
     val media = (act as? Act.MediaA)?.m ?: IslandBus.media.value
     when (action) {
         TapAction.EXPAND -> Controls.expand(act.expansionTarget)
-        TapAction.OPEN_APP -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.expansionTarget)
+        TapAction.OPEN_APP -> when (act) {
+            is Act.LiveA -> act.l.source?.let { com.akira.island.service.NotifListener.openSource(it) }
+            is Act.ProgressA -> act.p.source?.let { com.akira.island.service.NotifListener.openSource(it) }
+            else -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.expansionTarget)
+        }
         TapAction.PLAY_PAUSE -> if (media != null) Controls.playPause(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
         TapAction.NEXT_TRACK -> if (media != null) Controls.next(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
         TapAction.SCREENSHOT -> Controls.screenshot()
@@ -1366,6 +1382,8 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val previewTilt = LocalGlassTilt.current
     val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
     val badgeContext = LocalContext.current
+    val description = if (IslandBus.locked.collectAsState().value || IslandBus.keyguard.collectAsState().value)
+        tr("Активность", "Activity") else act.queueLabel()
     val currentAct by rememberUpdatedState(act)
     val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
     val gestures = s.bubbleGestures && !LocalIslandPreview.current
@@ -1373,6 +1391,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     Box(
         Modifier
             .size(h)
+            .semantics { contentDescription = description }
             .islandSurface(s, false, CircleShape, act.surfaceAccent(), tilt = { previewTilt ?: tilt.value })
             .then(wave)
             .then(if (gestures) Modifier.pointerInput(Unit) {
@@ -1528,7 +1547,7 @@ fun islandFill(s: IslandSettings): Color = Color(s.color).let { it.copy(alpha = 
  * но не уже капсулы и не шире экрана.
  */
 fun expandedWidth(screen: Dp, s: IslandSettings): Dp {
-    val full = (screen - 22.dp).coerceAtMost(460.dp)
+    val full = (screen - (if (s.activityQueue) 28.dp else 22.dp)).coerceAtMost(460.dp)
     return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.widthDp.dp + 60.dp).coerceAtMost(full))
 }
 

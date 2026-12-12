@@ -172,7 +172,8 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
     // Сверху — полоса камеры: содержимое начинается ниже выреза, чтобы он ничего не закрывал.
     // Само содержимое — крупнее или мельче по «Размеру содержимого»
     Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)
-        .padding(start = 22.dp, end = 22.dp, top = if (sideCamera) 16.dp else cameraInset(s), bottom = 20.dp)) {
+        .padding(start = if (s.activityQueue) 16.dp else 22.dp, end = if (s.activityQueue) 16.dp else 22.dp,
+            top = if (sideCamera) 16.dp else cameraInset(s), bottom = if (s.activityQueue) 16.dp else 20.dp)) {
         Column {
             ActivityStrip(act, s.activityQueue)
             Scaled(s.contentScale) {
@@ -184,21 +185,21 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
 
 @Composable
 private fun ActivityBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo) {
-            when (act) {
-                is Act.HotspotA -> HotspotDetails(act.status)
-                is Act.MediaA -> MediaExpanded(act.m, s, lyrics, battery)
-                is Act.TimerA -> TimerExpanded(act.t, s)
-                is Act.StopwatchA -> StopwatchExpanded(act.w)
-                is Act.TorchA -> Unit
-                is Act.ChronoA -> ChronoExpanded(act.c, s)
-                is Act.ProgressA -> ProgressExpanded(act.p, s)
-                is Act.LiveA -> LiveExpanded(act.l)
-                is Act.CallA -> CallExpanded(act.c)
-                is Act.AlarmA -> AlarmExpanded(act.a, s)
-                is Act.InboxA -> InboxExpanded(act.items.ifEmpty { act.badges }, act.items.isEmpty(), s.notificationShape)
-                // Зарядка раскрывается как пустой остров: часы, заряд и кнопки — зарядка не закрывает их собой
-                else -> IdleExpanded(s, battery)
-            }
+    when (act) {
+        is Act.HotspotA -> HotspotDetails(act.status)
+        is Act.MediaA -> MediaExpanded(act.m, s, lyrics, battery)
+        is Act.TimerA -> TimerExpanded(act.t, s)
+        is Act.StopwatchA -> StopwatchExpanded(act.w)
+        is Act.TorchA -> Unit
+        is Act.ChronoA -> ChronoExpanded(act.c, s)
+        is Act.ProgressA -> ProgressExpanded(act.p, s)
+        is Act.LiveA -> LiveExpanded(act.l)
+        is Act.CallA -> CallExpanded(act.c)
+        is Act.AlarmA -> AlarmExpanded(act.a, s)
+        is Act.InboxA -> InboxExpanded(act.items.ifEmpty { act.badges }, act.items.isEmpty(), s.notificationShape)
+        // Зарядка раскрывается как пустой остров: часы, заряд и кнопки — зарядка не закрывает их собой
+        else -> IdleExpanded(s, battery)
+    }
 }
 
 /**

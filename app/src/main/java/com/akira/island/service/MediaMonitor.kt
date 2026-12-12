@@ -356,8 +356,8 @@ class MediaMonitor(private val context: Context) {
                 hideJob = scope.launch {
                     delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     // Never remove a paused player while the user is reading/using its expanded card.
-                    while (IslandBus.expanded.value && IslandBus.focus.value == info.activityId) {
-                        combine(IslandBus.expanded, IslandBus.focus) { expanded, focus -> !expanded || focus != info.activityId }.first { it }
+                    while (IslandBus.expanded.value && info.focused(IslandBus.focus.value)) {
+                        combine(IslandBus.expanded, IslandBus.focus) { expanded, focus -> !expanded || !info.focused(focus) }.first { it }
                         delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     }
                     hiddenKey = key
@@ -564,7 +564,7 @@ class MediaMonitor(private val context: Context) {
             // event rather than polling, and the readable plain fallback stays on screen meanwhile.
             suspend fun awaitVisible() {
                 combine(IslandBus.screenOn, IslandBus.expanded, IslandBus.focus, IslandBus.media) { on, expanded, focus, media ->
-                    on && expanded && focus == m.activityId && media?.key == m.key
+                    on && expanded && m.focused(focus) && media?.key == m.key
                 }.first { it }
             }
             awaitVisible()

@@ -998,6 +998,7 @@ class IslandService : AccessibilityService() {
         setTiltEnabled(false)
         attachJob?.cancel()
         attachWindows = null
+        IslandBus.profilePackage.value = null
         IslandBus.serviceRunning.value = false
         IslandBus.displayState.value = Display.STATE_UNKNOWN
         IslandBus.shadeOpen.value = false

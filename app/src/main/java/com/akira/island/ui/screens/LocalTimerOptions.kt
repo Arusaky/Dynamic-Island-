@@ -28,6 +28,9 @@ internal fun LocalTimerOptions(s: IslandSettings) {
     val on by IslandBus.serviceRunning.collectAsState()
     var open by remember { mutableStateOf(false) }
     val notifications = TimerNotification.available(context)
+    val request = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted -> SettingsRepo.update { copy(timerNotification = granted) } }
     Group {
         GroupItem(Pos.First, Icons.Rounded.Timer, tr("Мои таймеры", "My timers"),
             tr("Создать и управлять", "Create and manage") + " · " + timers.size,
@@ -36,7 +39,12 @@ internal fun LocalTimerOptions(s: IslandSettings) {
             if (notifications) tr("Только ближайший, без названия. Видимость задаёт Android.",
                 "Next timer only, without the name. Android controls visibility.")
             else tr("Уведомления недоступны. Сигнал работает отдельно.", "Notifications unavailable. Alarms work independently."),
-            s.timerNotification, color = Tile.Time) { v -> SettingsRepo.update { copy(timerNotification = v) } }
+            s.timerNotification, color = Tile.Time) { v ->
+            if (v && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
+                    android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                request.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else SettingsRepo.update { copy(timerNotification = v) }
+        }
     }
     if (!open) return
     var name by remember { mutableStateOf("") }
@@ -48,7 +56,8 @@ internal fun LocalTimerOptions(s: IslandSettings) {
     AlertDialog(onDismissRequest = { open = false }, title = { Text(tr("Мои таймеры", "My timers")) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!on) Text(tr("Сначала включите остров", "Turn on the island first"))
+                Text(if (!on) tr("Сначала включите остров", "Turn on the island first")
+                    else tr("Для сигнала служба острова должна работать.", "Keep the island service running for alerts."))
                 if (!exact || !allowed) Text(tr("Нет точного сигнала. В режиме сна возможна задержка.",
                     "Exact alarms unavailable. Alerts may be delayed during sleep."))
                 timers.forEach { timer ->

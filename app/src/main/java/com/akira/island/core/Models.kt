@@ -33,6 +33,7 @@ data class MediaInfo(
     val instance: Long = 0L,
 ) {
     val activityId get() = if (instance == 0L) "media" else "media:$instance"
+    internal fun focused(id: String?) = id == activityId || id == "media"
     internal val hasPlaybackPosition: Boolean get() = positionMs >= 0L
 
     fun positionAt(now: Long): Long {
@@ -83,6 +84,7 @@ data class ProgressInfo(
     val transferDetails: TransferDetails? = null,
     val instance: Long = 0L,
     val source: SourceAction? = null,
+    val experimentalOnly: Boolean = false,
 ) {
     val fraction: Float get() = if (max > 0) (progress.toFloat() / max).coerceIn(0f, 1f) else 0f
 }
@@ -185,6 +187,7 @@ data class LiveInfo(
     val expiresAt: Long = 0,
     val instance: Long = 0L,
     val source: SourceAction? = null,
+    val experimentalOnly: Boolean = false,
 )
 
 data class TorchState(
