@@ -67,6 +67,13 @@ internal fun AppPicker(
                     val matches = apps.entries.filter { (pkg, label) ->
                         label.contains(search, ignoreCase = true) || pkg.contains(search, ignoreCase = true)
                     }
+                    if (matches.size > 1 && limit == Int.MAX_VALUE) {
+                        val keys = matches.map { it.key }.toSet()
+                        val all = selected.containsAll(keys)
+                        TextButton(onClick = { selected = if (all) selected - keys else selected + keys }) {
+                            Text(if (all) tr("Снять выбор в списке", "Deselect results") else tr("Выбрать весь список", "Select all results"))
+                        }
+                    }
                     if (matches.isEmpty()) Text(tr("Приложения не найдены", "No matching apps"))
                     LazyColumn(Modifier.heightIn(max = 300.dp)) {
                         items(matches, key = { it.key }) { (pkg, label) ->

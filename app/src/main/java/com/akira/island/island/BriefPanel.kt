@@ -120,7 +120,7 @@ internal fun BriefPanel(
                     when (page) {
                         0 -> BriefClockPage(s, extras.briefClockStyle, battery, now, time, date, alarm, locked)
                         1 -> BriefStepsPage(details)
-                        2 -> BriefWeatherPage(details) { scope.launch { WeatherRepo.refresh() } }
+                        2 -> BriefWeatherPage(details, extras.fahrenheit) { scope.launch { WeatherRepo.refresh() } }
                     }
                 }
             }
@@ -209,7 +209,7 @@ private fun ColumnScope.BriefStepsPage(details: BriefDetails) {
 }
 
 @Composable
-private fun ColumnScope.BriefWeatherPage(details: BriefDetails, refresh: () -> Unit) {
+private fun ColumnScope.BriefWeatherPage(details: BriefDetails, fahrenheit: Boolean, refresh: () -> Unit) {
     if (details.weatherStatus != BriefDataStatus.HIDDEN && details.weatherStatus != BriefDataStatus.DISABLED) {
         details.weatherCity?.let { city ->
             Text(city, color = Color.White, fontSize = 14.sp, lineHeight = 18.sp,
@@ -227,7 +227,7 @@ private fun ColumnScope.BriefWeatherPage(details: BriefDetails, refresh: () -> U
         BriefDataStatus.READY -> details.weather?.let { weather ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 WeatherGlyph(weather, Modifier.size(24.dp), announce = false)
-                FitText(String.format(Lang.locale, "%.0f°C", weather.temperature), Color.White, 38.sp, 12.sp,
+                FitText(weather.formattedTemperature(fahrenheit), Color.White, 38.sp, 12.sp,
                     FontWeight.Normal.island, Modifier.weight(1f), Digits)
             }
             Text(weather.summary(), color = Color.LightGray, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)

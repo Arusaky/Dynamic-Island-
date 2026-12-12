@@ -47,6 +47,21 @@ class TranslationAssetsTest {
     }
 
     @Test
+    fun hungarianPreviewIncludesSetupAndKeepsFormatting() {
+        assertEquals("hu", AppLanguage.HU.code)
+        assertEquals("Magyar", AppLanguage.HU.title)
+        val table = Json.parseToJsonElement(File(assets, "hu.json").readText()).jsonObject
+        for (key in listOf("Step {0} of 3", "Your island", "Permissions", "Your activities", "Next", "Go to Home")) {
+            assertTrue("Missing $key", key in table)
+        }
+        for ((key, value) in table) {
+            assertTrue(value.jsonPrimitive.content.isNotBlank())
+            assertEquals(key, placeholders.findAll(key).map { it.value }.toList(),
+                placeholders.findAll(value.jsonPrimitive.content).map { it.value }.toList())
+        }
+    }
+
+    @Test
     fun translatedLanguagesAreSelectable() {
         assertEquals("id", AppLanguage.ID.code)
         assertEquals("pt", AppLanguage.PT.code)

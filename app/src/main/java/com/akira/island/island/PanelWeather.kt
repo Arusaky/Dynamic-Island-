@@ -84,7 +84,7 @@ internal fun PanelWeather(s: IslandSettings, extras: ExtraSettings, now: Long) {
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (current != null) {
-                Text(String.format(Lang.locale, "%.0f°", current.temperature), color = Color.White, fontSize = 23.sp,
+                Text(current.formattedTemperature(extras.fahrenheit), color = Color.White, fontSize = 23.sp,
                     style = Digits, maxLines = 1, softWrap = false)
             }
         }

@@ -92,6 +92,7 @@ class IslandService : AccessibilityService() {
     private var touch: TouchRoot? = null
     private var networkRateMonitor: NetworkRateMonitor? = null
     private var backdrop: IslandBackdropBlur? = null
+    private var thirdBackdrop: IslandBackdropBlur? = null
     private var bubbleBackdrop: IslandBackdropBlur? = null
     private var backdropGeometry: com.akira.island.island.BackdropGeometry? = null
     private var backdropPending = false
@@ -210,6 +211,7 @@ class IslandService : AccessibilityService() {
         SettingsRepo.init(this)
         // Android may reconnect this same service instance. Do not create duplicate collectors/windows.
         if (connected) {
+            if (display == null || touch == null) attachWindows?.invoke()
             applyCurrentSettings()
             return
         }
@@ -366,6 +368,9 @@ class IslandService : AccessibilityService() {
         Egg.watch(this, scope)
     }
 
+    private var attachWindows: (() -> Unit)? = null
+    private var attachJob: kotlinx.coroutines.Job? = null
+
     private fun createWindows() {
         backdropClosed = false
         val compose = ComposeView(this).apply {
@@ -420,10 +425,30 @@ class IslandService : AccessibilityService() {
         owner.create()
         owner.attach(drawRoot)
         placeDisplayWindow(SettingsRepo.current, IslandBus.contentRotation.value)
-        runCatching { wm?.addView(drawRoot, displayParams) }.onSuccess { display = drawRoot }
-
         val touchRoot = TouchRoot(this, { display }, ::onOutsideTouch)
-        runCatching { wm?.addView(touchRoot, touchParams) }.onSuccess { touch = touchRoot }
+        // The accessibility token may be temporarily unavailable during a reconnect.
+        // Attach each root once, retrying only failed attachments.
+        attachWindows = {
+            attachJob?.cancel()
+            attachJob = scope.launch {
+                for (wait in listOf(0L, 300L, 1_000L, 3_000L)) {
+                    if (wait != 0L) kotlinx.coroutines.delay(wait)
+                    val manager = wm ?: return@launch
+                    if (display == null) runCatching { manager.addView(drawRoot, displayParams) }.onSuccess {
+                        display = drawRoot
+                        if (wait != 0L) applyCurrentSettings()
+                    }
+                    if (display != null && touch == null) runCatching { manager.addView(touchRoot, touchParams) }
+                        .onSuccess { touch = touchRoot }
+                    if (touch != null && display != null) {
+                        IslandBus.serviceRunning.value = true
+                        scheduleTouchWindow()
+                        return@launch
+                    }
+                }
+            }
+        }
+        attachWindows?.invoke()
         scope.launch {
             combine(SettingsRepo.state, IslandBus.expanded, IslandBus.screenOn, IslandBus.powerSave, IslandBus.locked) {
                     _, _, _, _, _ -> Unit
@@ -469,7 +494,7 @@ class IslandService : AccessibilityService() {
         val s = SettingsRepo.current
         if (!s.enabled || !visible || !IslandBus.screenOn.value || IslandBus.locked.value ||
             IslandBus.powerSave.value || s.reduceEffects || !s.usesBackdropBlur) {
-            backdrop?.hide(); bubbleBackdrop?.hide()
+            backdrop?.hide(); bubbleBackdrop?.hide(); thirdBackdrop?.hide()
         }
         if (backdropPending) return
         backdropPending = true
@@ -483,10 +508,10 @@ class IslandService : AccessibilityService() {
         val allowed = backdropAllowed(s.usesBackdropBlur, s.enabled, visible && display?.alpha == 1f,
             IslandBus.screenOn.value, IslandBus.locked.value, IslandBus.powerSave.value, s.reduceEffects, backdropGeometry?.usable == true)
         if (!allowed || Build.VERSION.SDK_INT < 31) {
-            backdrop?.hide(); bubbleBackdrop?.hide()
+            backdrop?.hide(); bubbleBackdrop?.hide(); thirdBackdrop?.hide()
             if (!s.usesBackdropBlur) {
                 backdrop?.close(); backdrop = null
-                bubbleBackdrop?.close(); bubbleBackdrop = null
+                bubbleBackdrop?.close(); bubbleBackdrop = null; thirdBackdrop?.close(); thirdBackdrop = null
             }
             return
         }
@@ -500,10 +525,22 @@ class IslandService : AccessibilityService() {
         } else backdrop?.hide()
         if (!IslandBus.expanded.value && !bubble.isEmpty && backdropTransmits(s, card = false)) {
             val layer = bubbleBackdrop ?: IslandBackdropBlur(this, view).also { bubbleBackdrop = it }
-            layer.update(android.graphics.Rect(floor(bubble.left).toInt(), floor(bubble.top).toInt(),
-                ceil(bubble.right).toInt(), ceil(bubble.bottom).toInt()), minOf(bubble.width, bubble.height)/2f, true,
-                strengthPercent = s.glassBlurStrength)
-        } else bubbleBackdrop?.hide()
+            val diameter = minOf(bubble.width, bubble.height)
+            val vertical = bubble.height > bubble.width
+            fun renderCircle(blur: IslandBackdropBlur, x: Float, y: Float) {
+                blur.update(android.graphics.Rect(floor(x).toInt(), floor(y).toInt(),
+                    ceil(x + diameter).toInt(), ceil(y + diameter).toInt()), diameter / 2f, true,
+                    strengthPercent = s.glassBlurStrength)
+            }
+            renderCircle(layer, bubble.left, bubble.top)
+            if (maxOf(bubble.width, bubble.height) >= diameter * 2) {
+                val extra = thirdBackdrop ?: IslandBackdropBlur(this, view).also { thirdBackdrop = it }
+                renderCircle(extra, if (vertical) bubble.left else bubble.right - diameter, if (vertical) bubble.bottom - diameter else bubble.top)
+            } else thirdBackdrop?.hide()
+        } else {
+            bubbleBackdrop?.hide()
+            thirdBackdrop?.hide()
+        }
     }
 
     private fun isAmbientDisplay(): Boolean {
@@ -592,7 +629,7 @@ class IslandService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         Controls.collapse()
         backdrop?.hide()
-        bubbleBackdrop?.hide()
+        bubbleBackdrop?.hide(); thirdBackdrop?.hide()
         val view = display ?: return
         view.alpha = 0f
         handler.removeCallbacks(shoot)
@@ -614,6 +651,8 @@ class IslandService : AccessibilityService() {
         else handler.post(touchUpdate)
     }
 
+    private val touchOrigin = IntArray(2)
+
     private fun updateTouchWindow() {
         val view = touch ?: return
         val area = when {
@@ -624,7 +663,7 @@ class IslandService : AccessibilityService() {
                 maxOf(body.right, bubble.right), maxOf(body.bottom, bubble.bottom),
             )
         }
-        val origin = IntArray(2)
+        val origin = touchOrigin
         display?.getLocationOnScreen(origin)
         val left = origin[0] + floor(area.left).toInt()
         val right = origin[0] + ceil(area.right).toInt()
@@ -944,7 +983,7 @@ class IslandService : AccessibilityService() {
         backdropPending = false
         handler.removeCallbacks(backdropUpdate)
         backdrop?.close(); backdrop = null
-        bubbleBackdrop?.close(); bubbleBackdrop = null
+        bubbleBackdrop?.close(); bubbleBackdrop = null; thirdBackdrop?.close(); thirdBackdrop = null
         // Остров выключили в спец. возможностях — держать его процесс больше незачем
         stopService(Intent(this, KeepAliveService::class.java))
         handler.removeCallbacks(shoot)
@@ -954,6 +993,8 @@ class IslandService : AccessibilityService() {
         runCatching { displays?.unregisterDisplayListener(displayListener) }
         IslandBus.egg.value = false
         setTiltEnabled(false)
+        attachJob?.cancel()
+        attachWindows = null
         IslandBus.serviceRunning.value = false
         IslandBus.displayState.value = Display.STATE_UNKNOWN
         IslandBus.shadeOpen.value = false

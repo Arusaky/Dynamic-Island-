@@ -167,7 +167,9 @@ class ChargingAndWeatherDeviceTest {
         compose.onNodeWithTag("expanded-idle-menu").assertIsDisplayed()
         forecast.assertIsDisplayed()
         compose.onNodeWithText(city, useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("16°", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("16°C", useUnmergedTree = true).assertIsDisplayed()
+        compose.runOnIdle { ExtrasRepo.update { copy(fahrenheit = true) } }
+        compose.onNodeWithText("61°F", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Timer").assertIsDisplayed()
 
         compose.runOnIdle { IslandBus.battery.value = BatteryInfo(76, charging = true) }

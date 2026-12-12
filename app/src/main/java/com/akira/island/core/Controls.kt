@@ -18,6 +18,7 @@ import android.telecom.TelecomManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.SystemClock
 import android.view.KeyEvent
@@ -55,7 +56,7 @@ object Controls {
     fun playerAction(context: Context, action: PlayerAction, track: MediaInfo) {
         val current = IslandBus.media.value ?: return
         if (current.key != track.key || action !in listOf(current.like, current.dislike)) return
-        val controller = mediaController?.takeIf { it.packageName == track.pkg } ?: return
+        val controller = mediaController?.takeIf { it.packageName == track.pkg && it.sessionToken == track.sessionToken } ?: return
         if (track.pkg == SPOTIFY_PACKAGE) {
             if (IslandBus.locked.value || track.sessionToken != controller.sessionToken) return
             val liveKey = runCatching { controller.metadata?.trackMetadata()?.key(track.pkg) }.getOrNull()
@@ -91,8 +92,19 @@ object Controls {
         if (send(context, activity)) collapse() else openApp(context, track.pkg)
     }
 
-    fun playPause(pkg: String? = null) {
-        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+    /** Local test trace only. Never record titles, contacts or notification bodies. */
+    internal val lastMediaCommand = kotlinx.coroutines.flow.MutableStateFlow("")
+    private fun commandTarget(command: String, pkg: String?, token: MediaSession.Token?): MediaController? {
+        val target = mediaController?.takeIf {
+            (pkg == null || it.packageName == pkg) && (token == null || it.sessionToken == token)
+        }
+        val destination = target?.packageName ?: tr("Сессия сменилась", "Session changed")
+        lastMediaCommand.value = "$command · $destination · " + java.text.DateFormat.getTimeInstance().format(java.util.Date())
+        return target
+    }
+
+    fun playPause(pkg: String? = null, token: MediaSession.Token? = null) {
+        val controller = commandTarget("▶ / Ⅱ", pkg, token) ?: return
         runCatching {
             val playback = controller.playbackState
             val pause = playback?.state == PlaybackState.STATE_PLAYING || isPlaybackLoading(playback?.state)
@@ -110,12 +122,12 @@ object Controls {
         }
     }
 
-    fun next(pkg: String? = null) = track(pkg, PlaybackState.ACTION_SKIP_TO_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
+    fun next(pkg: String? = null, token: MediaSession.Token? = null) = track(pkg, token, PlaybackState.ACTION_SKIP_TO_NEXT, KeyEvent.KEYCODE_MEDIA_NEXT) { skipToNext() }
 
-    fun prev(pkg: String? = null) = track(pkg, PlaybackState.ACTION_SKIP_TO_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
+    fun prev(pkg: String? = null, token: MediaSession.Token? = null) = track(pkg, token, PlaybackState.ACTION_SKIP_TO_PREVIOUS, KeyEvent.KEYCODE_MEDIA_PREVIOUS) { skipToPrevious() }
 
-    private fun track(pkg: String?, action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
-        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+    private fun track(pkg: String?, token: MediaSession.Token?, action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
+        val controller = commandTarget(if (key == KeyEvent.KEYCODE_MEDIA_NEXT) "▶▶" else "◀◀", pkg, token) ?: return
         runCatching { controller.transportOrKey(action, key, command) }
     }
 
@@ -133,8 +145,8 @@ object Controls {
         return handled || releaseHandled
     }
 
-    fun seekTo(ms: Long, pkg: String? = null) {
-        val controller = mediaController?.takeIf { pkg == null || it.packageName == pkg } ?: return
+    fun seekTo(ms: Long, pkg: String? = null, token: MediaSession.Token? = null) {
+        val controller = commandTarget(tr("Перемотка", "Seek"), pkg, token) ?: return
         runCatching { controller.transportControls.seekTo(ms) }
     }
 

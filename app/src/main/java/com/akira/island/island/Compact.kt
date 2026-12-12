@@ -356,8 +356,17 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
 
         // «История уведомлений»: значки приложений, от которых что-то ждёт, и сколько всего
         is Act.InboxA -> CompactRow(h, gap, side * 1.4f,
-            left = { AppStack(act.items, h * 0.56f, islandFill(s)) },
-            right = { TimeText("${act.items.size}", Tints.Blue, 16) },
+            left = {
+                val context = LocalContext.current
+                val badges = act.badges
+                Box(if (badges.isNotEmpty() && !LocalIslandPreview.current)
+                    Modifier.clickable(onClickLabel = tr("Открыть последнее уведомление", "Open latest notification")) {
+                        openBadge(context, act)
+                    } else Modifier) {
+                    AppStack(badges.ifEmpty { act.items }, h * 0.6f, islandFill(s), s.notificationShape)
+                }
+            },
+            right = { TimeText(act.badges.ifEmpty { act.items }.size.toString(), Tints.Blue, 16) },
         )
 
     }
@@ -672,7 +681,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
     val hasHistory = m.history.size > 1
     val showHistory = hasHistory && historyOpen && !hidden
     val earlier = remember(m.history, m.text) {
-        if (m.text.isEmpty() || m.history.lastOrNull() == m.text) m.history.dropLast(1) else m.history
+        if (m.text.isEmpty() || m.history.lastOrNull() == m.text || m.history.lastOrNull()?.endsWith(": " + m.text) == true) m.history.dropLast(1) else m.history
     }
     val historyDuration = if (s.expandStyle == ExpandStyle.INSTANT) 0 else (animDurationMs(s) * 2 / 3).coerceIn(140, 340)
     val dim = Color.White.copy(alpha = 0.55f)
@@ -723,7 +732,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (m.appIcon != null && s.messageIconMode != MessageIconMode.NONE) {
-                    Image(m.appIcon, null, Modifier.size(15.dp).clip(RoundedCornerShape(4.dp)))
+                    Image(m.appIcon, null, Modifier.size(15.dp).clip(notificationShape(s.notificationShape)))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(m.appName, color = dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -748,12 +757,12 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
             Column {
                 if (showIcon && iconPosition == MessageIconPosition.CENTER) {
                     Box(Modifier.fillMaxWidth().padding(bottom = 10.dp), contentAlignment = Alignment.Center) {
-                        NotifIcon(iconMessage, n, iconSize, Color(s.color))
+                        NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                     }
                 }
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
                     if (showIcon && iconPosition == MessageIconPosition.LEFT) {
-                        NotifIcon(iconMessage, n, iconSize, Color(s.color))
+                        NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                         Spacer(Modifier.width(12.dp))
                     }
                     Column(Modifier.weight(1f)) {
@@ -786,7 +795,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                     }
                     if (showIcon && iconPosition == MessageIconPosition.RIGHT) {
                         Spacer(Modifier.width(12.dp))
-                        NotifIcon(iconMessage, n, iconSize, Color(s.color))
+                        NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                     }
                 }
                 if (replyAction != null) {
@@ -878,7 +887,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 val face = if (hidden || s.messageIconMode == MessageIconMode.APP) m.appIcon else m.avatar ?: m.appIcon
                 if (face != null && showIcon && iconPosition == MessageIconPosition.LEFT) {
-                    Image(face, null, Modifier.size(20.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    Image(face, null, Modifier.size(20.dp).clip(if (face === m.avatar) CircleShape else notificationShape(s.notificationShape)), contentScale = if (face === m.avatar) ContentScale.Crop else ContentScale.Fit)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -894,7 +903,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
                     val icon = if (hidden || s.messageIconMode == MessageIconMode.APP) m.appIcon else m.avatar ?: m.appIcon
                     if (icon != null) {
                         Spacer(Modifier.width(5.dp))
-                        Image(icon, null, Modifier.size(18.dp).clip(CircleShape))
+                        Image(icon, null, Modifier.size(18.dp).clip(if (icon === m.avatar) CircleShape else notificationShape(s.notificationShape)))
                     }
                 }
             }
@@ -904,7 +913,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
                 if (showIcon && iconPosition == MessageIconPosition.CENTER) {
                     Box(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                         NotifIcon(if (hidden || s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
-                            n, 24.dp, Color(s.color))
+                            n, 24.dp, Color(s.color), s.notificationShape)
                     }
                 }
                 Text(
@@ -919,14 +928,14 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
 
 /** Значки приложений внахлёст, новое — сверху и слева; у каждого ободок цвета острова. */
 @Composable
-private fun AppStack(items: List<InboxItem>, size: Dp, ring: Color) {
+private fun AppStack(items: List<InboxItem>, size: Dp, ring: Color, shape: String) {
     val apps = items.asReversed().distinctBy { it.pkg }.take(3)
     val step = size * 0.55f
     Box(Modifier.size(width = size + step * (apps.size - 1).coerceAtLeast(0), height = size)) {
         for (k in apps.indices.reversed()) {
             val icon = apps[k].appIcon
             Box(
-                Modifier.offset(x = step * k).size(size).clip(CircleShape).background(ring).padding(1.5.dp).clip(CircleShape),
+                Modifier.offset(x = step * k).size(size).clip(notificationShape(shape)).background(ring).padding(1.5.dp).clip(notificationShape(shape)),
                 contentAlignment = Alignment.Center,
             ) {
                 if (icon != null) {
@@ -971,13 +980,19 @@ internal fun statusBarHeight(): Dp {
     }
 }
 
+internal fun notificationShape(name: String): androidx.compose.ui.graphics.Shape = when (name) {
+    "square" -> RoundedCornerShape(24)
+    "original" -> androidx.compose.ui.graphics.RectangleShape
+    else -> CircleShape
+}
+
 /** Круглый аватар (или значок приложения) со значком приложения в углу. */
 @Composable
-private fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color) {
+private fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color, shape: String) {
     Box(Modifier.size(size + 4.dp).semantics { contentDescription = tr("Значок уведомления", "Notification icon") }) {
         val big = m.avatar ?: m.appIcon
         if (big != null) {
-            Image(big, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+            Image(big, null, Modifier.size(size).clip(if (m.avatar != null) CircleShape else notificationShape(shape)), contentScale = if (m.avatar != null) ContentScale.Crop else ContentScale.Fit)
         } else {
             Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
                 Icon(n.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
@@ -986,7 +1001,7 @@ private fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color) {
         if (m.avatar != null && m.appIcon != null) {
             Image(
                 m.appIcon, null,
-                Modifier.align(Alignment.BottomEnd).size(size * 0.44f).clip(CircleShape).background(ring).padding(2.dp).clip(CircleShape),
+                Modifier.align(Alignment.BottomEnd).size(size * 0.44f).clip(notificationShape(shape)).background(ring).padding(2.dp).clip(notificationShape(shape)),
             )
         }
     }
@@ -1286,7 +1301,7 @@ private fun MessageIcon(m: AppMessage, s: IslandSettings) {
     val count = if (LocalIslandPreview.current) m.history.size.coerceAtLeast(1)
         else retainedNotificationCount(m.key, inbox.map { it.key })
     CompactRow(h, compactGap(s), sideMax(s),
-        left = { AppIcon(m.appIcon, h * 0.55f, Ios.chatbubble, Tints.Blue) },
+        left = { AppIcon(m.appIcon, h * 0.55f, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape)) },
         right = { Text(count.toString(), color = Color.White, fontSize = 15.sp, style = Digits,
             maxLines = 1, softWrap = false) },
     )

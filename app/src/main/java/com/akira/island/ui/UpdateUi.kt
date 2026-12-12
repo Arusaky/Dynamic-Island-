@@ -203,7 +203,7 @@ fun NotesDialog(onDismiss: () -> Unit) {
         text = {
             if (notes != null) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Image(
+                    if (current == "1.7.4") Image(
                         painterResource(R.drawable.release174_player),
                         contentDescription = tr("Плеер «Волны» с виниловой обложкой", "Waves player with vinyl artwork"),
                         modifier = Modifier.fillMaxWidth().aspectRatio(1000f / 460f),
@@ -260,6 +260,9 @@ private fun inline(text: String): AnnotatedString {
 /** «Что нового» внутри приложения на его языке: свой файл языка, если он есть, иначе английский. */
 private fun whatsNewFile(context: android.content.Context): String {
     val c = Lang.code
+    if (UpdateChecker.currentVersion(context).contains("-test.")) {
+        return if (c == "ru") "test-notes.ru.md" else "test-notes.en.md"
+    }
     if (c == "ru") return "whatsnew.md"
     val own = "whatsnew.$c.md"
     val has = c != "en" && runCatching { context.assets.list("")?.contains(own) == true }.getOrDefault(false)

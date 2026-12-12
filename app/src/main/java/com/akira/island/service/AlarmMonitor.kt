@@ -21,12 +21,20 @@ class AlarmMonitor(private val context: Context) {
     private val notices = SystemEventNotices(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val receiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, intent: Intent) = refresh(announce = true)
+        override fun onReceive(c: Context, intent: Intent) {
+            val changed = intent.action == AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED
+            refresh(announce = changed)
+            if (!changed) IslandBus.screenWakeRevision.value++
+        }
     }
 
     fun start() {
         ContextCompat.registerReceiver(
-            context, receiver, IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED), ContextCompat.RECEIVER_EXPORTED,
+            context, receiver, IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED).apply {
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+                addAction(Intent.ACTION_DATE_CHANGED)
+            }, ContextCompat.RECEIVER_EXPORTED,
         )
         refresh(announce = false)
     }

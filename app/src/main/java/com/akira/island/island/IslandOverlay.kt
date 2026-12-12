@@ -63,6 +63,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -216,6 +218,8 @@ fun IslandOverlay(
     val nextAlarm by IslandBus.nextAlarm.collectAsState()
     val egg by IslandBus.egg.collectAsState()
     val payReady by IslandBus.payReady.collectAsState()
+    val keyguard by IslandBus.keyguard.collectAsState()
+    val unread by IslandBus.unread.collectAsState()
     val inbox by IslandBus.inbox.collectAsState()
     val hotspot by com.akira.island.service.HotspotMonitor.state.collectAsState()
     val shadeOpen by IslandBus.shadeOpen.collectAsState()
@@ -227,14 +231,15 @@ fun IslandOverlay(
     val wakeRevision by IslandBus.screenWakeRevision.collectAsState()
     val updateDeadlines = shouldUpdateDeadlines(screenOn, displayState, s.hideOnAod)
     var alarmNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(nextAlarm, wakeRevision, updateDeadlines) {
+    val alarmLeadMs = s.alarmLeadHours.coerceIn(1, 24) * 3_600_000L
+    LaunchedEffect(nextAlarm, wakeRevision, updateDeadlines, alarmLeadMs) {
         if (!updateDeadlines) return@LaunchedEffect
         val at = nextAlarm?.triggerAt ?: return@LaunchedEffect
         while (true) {
             val now = System.currentTimeMillis()
             alarmNow = now
             val next = when {
-                now < at - ALARM_LEAD_MS -> at - ALARM_LEAD_MS
+                now < at - alarmLeadMs -> at - alarmLeadMs
                 now < at -> at
                 else -> break
             }
@@ -350,10 +355,17 @@ fun IslandOverlay(
         if (s.evHotspot && hotspot.enabled == true) persistent += Act.HotspotA(hotspot)
         // «Только при подключении» — зарядка не занимает остров всё время, пока телефон заряжается
         if (charging != null && !charging.brief) persistent += charging
-        if (s.historyMinutes != 0 && inbox.isNotEmpty()) persistent += Act.InboxA(inbox)
+        val badges = if (s.unreadBadge && s.cardMessages && !keyguard && com.akira.island.service.NotifListener.isConnected) {
+            unread.filter { item ->
+                s.msgAppRules[item.pkg] != com.akira.island.data.AppRule.NEVER &&
+                    (s.msgInApp || item.pkg != foreground)
+            }
+        } else emptyList()
+        val history = if (s.historyMinutes != 0) inbox else emptyList()
+        if (history.isNotEmpty() || badges.isNotEmpty()) persistent += Act.InboxA(history, badges)
         // Ожидающий будильник остаётся доступен в пузырьке, не занимая основную капсулу.
         val alarm = nextAlarm
-        if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..ALARM_LEAD_MS) persistent += Act.AlarmA(alarm)
+        if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..alarmLeadMs) persistent += Act.AlarmA(alarm)
 
         if (s.hideWhenSourceOpen) persistent.removeAll {
             it.pkg != null && it.pkg == foreground && (it as? Act.ChronoA)?.c?.recordingKind != RecordingKind.VOICE
@@ -425,7 +437,6 @@ fun IslandOverlay(
         Controls.collapse()
     }
 
-    val keyguard by IslandBus.keyguard.collectAsState()
     val autoHideEligible = shouldTimeOutIdle(s, primary is Act.Idle && secondary == null, showExpanded, calibrating, screenOn, keyguard, shadeOpen)
     var idleTimedOut by remember { mutableStateOf(false) }
     var idleWakeRevision by remember { mutableLongStateOf(0L) }
@@ -483,11 +494,11 @@ fun IslandOverlay(
         // Пасхалка: свечение за островом, вспышки и звёзды поверх
         if (eggOn) EggGlow { body.value }
         // «Скрывать пустой остров»: он не пропадает рывком, а уходит в камеру и выходит из неё
-        val top = TransformOrigin(0.5f, 0f)
+        val top = TransformOrigin(0.5f, if (s.notch) 0f else 0.5f)
         AnimatedVisibility(
             !hidden,
-            enter = if (s.reduceEffects) fadeIn() else scaleIn(islandSpec(s), initialScale = 0.3f, transformOrigin = top) + fadeIn(tween(120)),
-            exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.3f, transformOrigin = top) + fadeOut(tween(160)),
+            enter = if (s.reduceEffects) fadeIn() else scaleIn(islandSpec(s), initialScale = 0.16f, transformOrigin = top) + fadeIn(tween(120)),
+            exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.16f, transformOrigin = top) + fadeOut(tween(160)),
         ) {
             CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient }) {
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
@@ -552,6 +563,16 @@ internal fun IslandRow(
     val left = s.bubbleSide == BubbleSide.LEFT
     val detail by IslandBus.messageDetail.collectAsState()
     val bubbleDiameter = compactCapsuleHeight(primary, s)
+    val third = if (s.thirdActivity && bubbleVisible && bubbleAct != null && !wrapPreview) {
+        LocalActivities.current.firstOrNull { it.id != primary.id && it.id != bubbleAct.id && !it.transient }
+    } else null
+    val viewport = LocalConfiguration.current.screenWidthDp.dp
+    val fitsThird = third != null && compactWidth.intValue > 0 && with(LocalDensity.current) {
+        compactWidth.intValue.toDp() + (bubbleDiameter + 6.dp) * 4 + ISLAND_PAD_DP.dp * 2 +
+            abs(s.offsetXDp).dp * 2 <= viewport
+    }
+    val extraSlot = animateDpAsState(if (fitsThird) bubbleDiameter + 6.dp else 0.dp,
+        if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "third slot")
     val landscape = !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value
     val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
         shouldDropBelowStatusBar(primary, showExpanded, s, detail && !LocalIslandPreview.current)
@@ -561,7 +582,7 @@ internal fun IslandRow(
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
-            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left)
+            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow)
         },
@@ -581,7 +602,7 @@ internal fun IslandRow(
             else (body.width + 2 * (bubble.width + pad)).coerceIn(constraints.minWidth, constraints.maxWidth)
         layout(width, maxOf(body.height + dy, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
-                slot.value.roundToPx(), pad, offset, left)
+                (slot.value + extraSlot.value).roundToPx(), pad, offset, left)
             bubble.place(placement.bubbleX, 0)
             body.place(placement.bodyX, dy)
         }
@@ -612,6 +633,13 @@ internal fun shouldDropBelowStatusBar(primary: Act, showExpanded: Boolean, s: Is
 internal fun islandBodyWidthLimit(viewportWidth: Int, padding: Int, bubbleSpace: Int): Int =
     (viewportWidth - 2 * (padding + bubbleSpace)).coerceAtLeast(0)
 
+internal fun activityGlow(s: IslandSettings, torch: Boolean, download: Boolean, charging: Boolean): Long? = when {
+    torch -> s.torchGlowColor
+    download -> s.downloadGlowColor
+    charging -> s.chargingGlowColor
+    else -> null
+}
+
 internal data class IslandPlacement(val bodyX: Int, val bubbleX: Int)
 
 internal fun islandPlacement(
@@ -634,7 +662,7 @@ internal fun islandPlacement(
 }
 
 @Composable
-private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, onBounds: (Rect) -> Unit, left: Boolean) {
+private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?) {
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
     Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
@@ -653,9 +681,13 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter:
                 else -> scaleOut(islandSpec(s), targetScale = 0.72f, transformOrigin = drop) + exit
             },
         ) {
-            if (act != null) Box(Modifier.onGloballyPositioned {
+            if (act != null) Row(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
-            }) { IslandTextTheme(s) { BubbleContent(act, s, diameter) } }
+            }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (third != null && left) IslandTextTheme(s) { BubbleContent(third, s, diameter) }
+                IslandTextTheme(s) { BubbleContent(act, s, diameter) }
+                if (third != null && !left) IslandTextTheme(s) { BubbleContent(third, s, diameter) }
+            }
         }
     }
 }
@@ -730,11 +762,20 @@ internal fun IslandBody(
     val playingMedia = (primary as? Act.MediaA)?.m?.takeIf { it.playing }
     val lastArt = remember { arrayOf(Color.White) }
     if (playingMedia != null) lastArt[0] = playingMedia.accent
-    val glowOn = s.fxGlow && !s.reduceEffects && !calibrating && playingMedia != null
+    val stateTint = if (s.stateGlow) {
+        val torchOn = if (preview) primary is Act.TorchA else IslandBus.torch.collectAsState().value.on
+        val downloading = if (preview) primary is Act.ProgressA else IslandBus.progress.collectAsState().value.values.any {
+            it.transferDetails?.direction == com.akira.island.core.TransferDirection.DOWN &&
+                (it.indeterminate || it.progress < it.max)
+        }
+        activityGlow(s, torchOn, downloading, battery.charging)
+    } else null
+    val pulse = if (stateTint != null) s.stateGlowPulse else s.glowPulse
+    val glowOn = !s.reduceEffects && !calibrating && (stateTint != null || s.fxGlow && playingMedia != null)
     val glowAlpha = animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
-    val glowTint = animateColorAsState(if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
-    val glowClock = rememberFxClock(glowOn && s.glowPulse)
-    val ambientOn = glowOn && s.glowAmbient && !s.glowCustomColor
+    val glowTint = animateColorAsState(stateTint?.let { Color(it) } ?: if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
+    val glowClock = rememberFxClock(glowOn && pulse)
+    val ambientOn = glowOn && stateTint == null && s.glowAmbient && !s.glowCustomColor
     val ambient = if (ambientOn) remember { AmbientGlow() } else null
     val ambientBitmap = playingMedia?.art
     val ambientFallback = playingMedia?.accent
@@ -773,6 +814,7 @@ internal fun IslandBody(
     }
     // Оттягивание вниз пальцем
     val pull = remember { Animatable(0f) }
+    val pressScale = remember { Animatable(1f) }
 
     // Liquid Glass: при смене содержимого по стеклу пробегает блик, при наклоне телефона блики сдвигаются
     val tilt = IslandBus.glassTilt.collectAsState()
@@ -834,8 +876,8 @@ internal fun IslandBody(
             .graphicsLayer {
                 // Пасхалка: остров подпрыгивает в такт песни; оплата прошла — на миг подрастает
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
-                scaleX = if (s.notch) 1f else jellyX.value * (1f + 0.03f * pull.value) * bump
-                scaleY = if (s.notch) 1f else jellyY.value * (1f + 0.08f * pull.value) * bump
+                scaleX = if (s.notch) 1f else pressScale.value * jellyX.value * (1f + 0.03f * pull.value) * bump
+                scaleY = if (s.notch) 1f else pressScale.value * jellyY.value * (1f + 0.08f * pull.value) * bump
                 translationX = shake.value.dp.toPx()
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
@@ -844,11 +886,11 @@ internal fun IslandBody(
                 reportBackdrop()
                 drawContent()
             } else Modifier)
-            .then(if (s.fxGlow && !s.reduceEffects && !calibrating) Modifier.drawBehind {
+            .then(if ((s.fxGlow || s.stateGlow) && !s.reduceEffects && !calibrating) Modifier.drawBehind {
                 val opacity = glowAlpha.value
                 if (opacity <= 0f) return@drawBehind
                 val radiusPx = corner.value.coerceAtLeast(0.dp).toPx()
-                val breath = if (s.glowPulse) glowBreath(glowClock.value) else 1f
+                val breath = if (pulse) glowBreath(glowClock.value) else 1f
                 val balance = if (s.glowBalance) glowBalance(glowTint.value, compact = !large) else 1f
                 val alpha = (opacity * breath * balance).coerceAtMost(1f)
                 if (ambientOn && ambient?.ready == true) {
@@ -900,7 +942,16 @@ internal fun IslandBody(
                     }
                 }
                 detectTapGestures(
-                    onPress = { haptic() },
+                    onPress = {
+                        haptic()
+                        if (!isExpanded && !settings.reduceEffects && settings.expandStyle != ExpandStyle.INSTANT && !settings.notch) {
+                            val press = scope.launch { pressScale.animateTo(0.964f, tween(70)) }
+                            try { tryAwaitRelease() } finally {
+                                press.cancel()
+                                scope.launch { pressScale.animateTo(1f, spring(dampingRatio = 0.85f, stiffness = 520f)) }
+                            }
+                        }
+                    },
                     onTap = { onTap(context, current, isExpanded, settings) },
                     onDoubleTap = onDouble,
                     onLongPress = onLong,
@@ -958,7 +1009,7 @@ internal fun IslandBody(
                             !isExpanded && !vertical && abs(dx) > side && act is Act.MediaA && settings.swipeTracks -> {
                                 haptic()
                                 // Как в ПК-версии: толкнуть влево — следующий трек
-                                if (dx < 0) Controls.next(act.m.pkg) else Controls.prev(act.m.pkg)
+                                if (dx < 0) Controls.next(act.m.pkg, act.m.sessionToken) else Controls.prev(act.m.pkg, act.m.sessionToken)
                             }
                         }
                     },
@@ -985,7 +1036,8 @@ internal fun IslandBody(
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
                     softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
-                    s.notch || s.expandStyle == ExpandStyle.HYPEROS -> fadeIn(tween(165)) togetherWith fadeOut(tween(110))
+                    s.notch || s.expandStyle == ExpandStyle.HYPEROS ->
+                        fadeIn(tween(140, easing = ExpoOut)) togetherWith fadeOut(tween(155))
                     s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
                 }
@@ -1154,11 +1206,25 @@ private fun Act.withoutChargingWave(opening: Boolean): Act =
 
 private val Act.expansionTarget: String get() = if (this is Act.ChargingA) Act.Idle.id else id
 
+internal fun openBadge(context: Context, act: Act.InboxA) {
+    val latest = act.badges.lastOrNull() ?: return
+    val settings = SettingsRepo.current
+    if (!IslandBus.locked.value && !IslandBus.keyguard.value && settings.cardMessages && settings.unreadBadge &&
+        settings.msgAppRules[latest.pkg] != com.akira.island.data.AppRule.NEVER &&
+        com.akira.island.service.NotifListener.isConnected && IslandBus.unread.value.any { it.key == latest.key }) {
+        Controls.openNotificationTarget(context, latest.intent, latest.pkg)
+    }
+}
+
 private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettings) {
     if (expanded) {
         if (act is Act.MediaA && s.playerGradient) return
 
         Controls.collapse()
+        return
+    }
+    if (act is Act.InboxA && act.items.isEmpty()) {
+        openBadge(context, act)
         return
     }
     if (s.tapAction == TapAction.SCROLL_TOP) {
@@ -1252,6 +1318,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
     val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
+    val badgeContext = LocalContext.current
     val currentAct by rememberUpdatedState(act)
     val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
     val gestures = s.bubbleGestures && !LocalIslandPreview.current
@@ -1292,7 +1359,8 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
             } else Modifier)
             .clickable {
                 haptic()
-                Controls.expand(act.expansionTarget)
+                if (act is Act.InboxA && act.badges.isNotEmpty()) openBadge(badgeContext, act)
+                else Controls.expand(act.expansionTarget)
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -1335,7 +1403,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
             is Act.ChargingA -> Icon(Ios.flash, tr("Зарядка", "Charging"), tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
             is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
                 tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
-            is Act.InboxA -> AppIcon(act.items.last().appIcon, inner, Ios.chatbubble, Tints.Blue)
+            is Act.InboxA -> AppIcon((act.badges.lastOrNull() ?: act.items.lastOrNull())?.appIcon, inner, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape))
             else -> Unit
         }
     }

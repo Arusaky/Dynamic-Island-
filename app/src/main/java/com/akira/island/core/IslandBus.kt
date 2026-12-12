@@ -56,6 +56,7 @@ object IslandBus {
     /** User expanded the compact notification to read it inside the island. */
     val messageDetail = MutableStateFlow(false)
     /** «История уведомлений»: показанные сообщения, которые ещё ждут в острове */
+    val unread = MutableStateFlow<List<InboxItem>>(emptyList())
     val inbox = MutableStateFlow<List<InboxItem>>(emptyList())
     /** Идёт ввод ответа на уведомление: окну острова нужен фокус, чтобы показать клавиатуру */
     val reply = MutableStateFlow<ReplyState?>(null)

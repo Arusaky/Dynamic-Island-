@@ -159,6 +159,12 @@ object Messages {
         )
         NotifDebug.add(pkg, tr("Показано", "Shown"))
         // «История уведомлений»: после плашки сообщение ждёт в острове
+        if (s.unreadBadge) {
+            // No message body, sender, or avatar is retained for the badge.
+            val badge = com.akira.island.core.InboxItem(message.key, message.pkg, message.appName, message.appName,
+                "", null, message.appIcon, message.intent, System.currentTimeMillis(), true)
+            IslandBus.unread.value = (IslandBus.unread.value.filterNot { it.key == message.key } + badge).takeLast(50)
+        }
         if (s.historyMinutes != 0) Inbox.add(message, title.ifEmpty { appName })
         // Для «Системных плашек»: какой мессенджер и всплывает ли у него ещё своя плашка поверх острова
         SystemBanners.onMessage(sbn.packageName, n.channelId, popsUp = !ranked || ranking.importance >= NotificationManager.IMPORTANCE_HIGH)
@@ -187,14 +193,19 @@ object Messages {
     /** Все сообщения переписки для списка под карточкой: у групп с именем отправителя. */
     private fun history(ex: Bundle): List<String> {
         @Suppress("DEPRECATION")
-        val arr: Array<Parcelable> = ex.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        val arr = ex.getParcelableArray(Notification.EXTRA_MESSAGES).orEmpty()
+        if (arr.size <= 1) {
+            val lines = ex.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty()
+                .mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }.takeLast(25)
+            if (lines.size > 1) return lines
+        }
         // Read the MessagingStyle wire extra on older Android too; no newer platform API is invoked.
         val group = ex.getBoolean("android.isGroupConversation", false)
         return arr.mapNotNull { p ->
             val b = p as? Bundle ?: return@mapNotNull null
             val text = b.getCharSequence("text")?.toString()?.trim().orEmpty()
             if (text.isEmpty()) return@mapNotNull null
-            val sender = b.getCharSequence("sender")?.toString()
+            val sender = senderName(b)
             if (group && !sender.isNullOrBlank()) "$sender: $text" else text
         }.takeLast(25)
     }
@@ -213,6 +224,12 @@ object Messages {
     }
 
     /** У переписок (MessagingStyle) берём последнее сообщение с именем отправителя в группах. */
+    @Suppress("DEPRECATION")
+    private fun senderName(message: Bundle): String? =
+        message.getCharSequence("sender")?.toString()?.takeIf { it.isNotBlank() }
+            ?: if (Build.VERSION.SDK_INT >= 28) message.getParcelable<android.app.Person>("sender_person")?.name?.toString()
+            else null
+
     private fun lastMessage(ex: Bundle): String? {
         @Suppress("DEPRECATION")
         val arr: Array<Parcelable>? = ex.getParcelableArray(Notification.EXTRA_MESSAGES)
@@ -220,7 +237,7 @@ object Messages {
         val text = last.getCharSequence("text")?.toString()?.trim() ?: return null
         // Read the MessagingStyle wire extra on older Android too; no newer platform API is invoked.
         val group = ex.getBoolean("android.isGroupConversation", false)
-        val sender = last.getCharSequence("sender")?.toString()
+        val sender = senderName(last)
         return if (group && !sender.isNullOrBlank()) "$sender: $text" else text
     }
 

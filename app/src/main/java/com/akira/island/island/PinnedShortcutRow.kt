@@ -30,7 +30,10 @@ internal fun PinnedShortcutRow() {
     if (locked) return
     val context = LocalContext.current
     val preview = LocalIslandPreview.current
-    ShortcutRow(extras.apps, extras.contacts,
+    val shortcuts = remember(extras.vpnPackage, extras.apps) {
+        listOf(extras.vpnPackage).filter { it.isNotBlank() } + extras.apps
+    }
+    ShortcutRow(shortcuts, extras.contacts,
         onApp = { if (!preview) Controls.openApp(context, it) },
         onContact = { contact -> if (!preview) {
             val uri = Uri.parse(contact.uri)

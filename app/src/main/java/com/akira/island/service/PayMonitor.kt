@@ -125,6 +125,7 @@ object PayMonitor {
     fun onPayScreen(context: Context, pkg: String, confirmed: Boolean = true) {
         val s = SettingsRepo.current
         if (!s.enabled) return
+        if (appFor(pkg) == lastPaidApp && SystemClock.elapsedRealtime() - lastPaidAt in 0L..2500L) return
         // Recognition must still work when the visual “Hold near reader” banner is disabled.
         // Merely opening a bank is never evidence that a later transfer was a phone payment.
         if (confirmed && (confirmedReadyPkg != pkg || readyShownAt == 0L)) {
@@ -180,7 +181,7 @@ object PayMonitor {
     private val skip = Regex(
         "пополн|зачисл|поступил|входящ|получен|вам перев|кэшбэк|кешбэк|cashback|возврат|refund|отклон|отказ|declined|не удал|ошибк|" +
             "не прошл|не выполн|недостаточно|не хватает|не оплач|к оплате|на оплату|оплатит|заплатит|" +
-            "напомина|будет списан|спишем|спишется|предстоящ|ожидает|обработке|pending|scheduled|due|remind|failed|unsuccessful|insufficient|request|received",
+            "напомина|будет списан|спишем|спишется|предстоящ|ожидает|обработке|not approved|not paid|to be paid|pending|scheduled|due|remind|failed|unsuccessful|insufficient|request|received",
         RegexOption.IGNORE_CASE,
     )
 
@@ -190,7 +191,12 @@ object PayMonitor {
      */
     private val transfer = Regex("перевод|transfer|transferred", RegexOption.IGNORE_CASE)
 
+    private var lastPaidApp: String? = null
+    private var lastPaidAt = 0L
+
     private fun showPaid(context: Context, sum: String, caption: String, pkg: String) {
+        lastPaidApp = appFor(pkg)
+        lastPaidAt = SystemClock.elapsedRealtime()
         clearReady()
         IslandBus.post(SystemEventNotices(context).paid(sum, caption, NotificationParser.icon(context, pkg)))
     }

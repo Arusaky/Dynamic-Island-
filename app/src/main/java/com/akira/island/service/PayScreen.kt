@@ -60,7 +60,7 @@ object PayScreenParser {
     )
 
     private val failureWords = Regex(
-        "не прошл|не удал|отклон|отказ|ошибк|недостаточно|не хватает|не оплач|declined|failed|error|insufficient|unsuccess|try again|повтор",
+        "не прошл|не удал|отклон|отказ|ошибк|недостаточно|не хватает|не оплач|not paid|not approved|to be paid|pending|scheduled|payment due|declined|failed|error|insufficient|unsuccess|try again|повтор",
         RegexOption.IGNORE_CASE,
     )
 
@@ -84,10 +84,30 @@ object PayScreenParser {
     /** Первая сумма с валютой в тексте: «89,99 ₽», «1 250 руб.», «$12.50», «Rp 50.000». */
     fun amount(text: String): String? = amount.find(normalize(text))?.value?.trim()
 
+    private val finished = Regex(
+        "^(payment successful|payment approved|payment completed?|оплачено|оплата прошла|оплата успешна)[.!]?$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    internal fun completedWalletAmount(texts: Set<String>): String? {
+        if (texts.any(::failure)) return null
+        val normalized = texts.map(::normalize)
+        val sum = normalized.flatMap { text -> amount.findAll(text).map { it.value.trim() } }.distinct().singleOrNull()
+            ?: return null
+        return sum.takeIf {
+            normalized.any { text ->
+                val status = amount.replace(text, "").trim { it.isWhitespace() || it in "−-–—:" }
+                finished.matches(status)
+            }
+        }
+    }
+
     internal fun isGooglePaymentCandidate(className: String): Boolean =
         className.startsWith("com.google.android.gms.tapandpay.", ignoreCase = true) &&
             !className.contains("password", ignoreCase = true) &&
-            !className.contains("credential", ignoreCase = true)
+            !className.contains("credential", ignoreCase = true) &&
+            !className.contains("passkey", ignoreCase = true) &&
+            !className.contains("autofill", ignoreCase = true)
 
     /** Экран оплаты телефоном. */
     fun ready(text: String) = readyWords.containsMatchIn(normalize(text))
@@ -235,8 +255,24 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             return
         }
 
-        // Экран оплаты телефоном — подсказка в острове
-        if (readyAt == 0L && texts.any { PayScreenParser.ready(it) }) {
+        // Wallet transitions can expose both the old prompt and final status in one frame.
+        if (texts.any { it.contains("pending", ignoreCase = true) }) return
+        if (texts.any(PayScreenParser::failure)) {
+            if (readyAt != 0L) {
+                PayMonitor.clearReady()
+                readyAt = 0L
+                baseline = null
+                lastFresh = null
+                done = true
+            }
+            return
+        }
+        if (readyAt == 0L && pkg == PayMonitor.GMS && now - since < 4_000 &&
+            texts.any(PayScreenParser::paid)) {
+            PayScreenParser.completedWalletAmount(texts)?.let { return paid(pkg, it) }
+            return
+        }
+        if (readyAt == 0L && texts.any { PayScreenParser.ready(it) } && texts.none(PayScreenParser::paid)) {
             markReady(pkg, texts)
             return
         }
@@ -253,7 +289,6 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             if (fresh == lastFresh) return
             lastFresh = fresh
             logAfterReady(pkg, fresh, now)
-            if (texts.any { PayScreenParser.failure(it) }) return
             val freshCharges = fresh.flatMap { PayScreenParser.charges(it) }.distinct()
             // У кошелька сумма на экране — это и есть оплата. У банка в нём бывает и история операций,
             // поэтому нужно ещё «Оплачено» или чтобы экран оплаты был на виду

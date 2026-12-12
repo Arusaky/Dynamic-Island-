@@ -176,7 +176,7 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
                 is Act.LiveA -> LiveExpanded(act.l)
                 is Act.CallA -> CallExpanded(act.c)
                 is Act.AlarmA -> AlarmExpanded(act.a, s)
-                is Act.InboxA -> InboxExpanded(act.items)
+                is Act.InboxA -> InboxExpanded(act.items.ifEmpty { act.badges }, act.items.isEmpty(), s.notificationShape)
                 // Зарядка раскрывается как пустой остров: часы, заряд и кнопки — зарядка не закрывает их собой
                 else -> IdleExpanded(s, battery)
             }
@@ -189,7 +189,7 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
  * «Очистить» убирает все. На заблокированном телефоне — как в шторке: скрытые без имени и текста.
  */
 @Composable
-private fun InboxExpanded(items: List<InboxItem>) {
+private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: String) {
     val context = LocalContext.current
     val locked by IslandBus.locked.collectAsState()
     val now = rememberWallNow(30_000)
@@ -197,62 +197,59 @@ private fun InboxExpanded(items: List<InboxItem>) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Уведомления", "Notifications"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island,
                 modifier = Modifier.weight(1f))
-            PillButton(Ios.close, tr("Очистить историю", "Clear history")) {
+            if (!badgesOnly) PillButton(Ios.close, tr("Очистить историю", "Clear history")) {
                 Inbox.clear()
                 Controls.collapse()
             }
         }
         Spacer(Modifier.height(8.dp))
-        items.asReversed().take(INBOX_SHOWN).forEach { item ->
-            val hidden = locked && item.sensitive
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = !locked) {
-                        if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
-                            Inbox.remove(item.key)
-                            Controls.collapse()
+        val scroll = rememberScrollState()
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            items.asReversed().forEach { item ->
+                val hidden = locked && item.sensitive
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(enabled = !locked) {
+                            if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
+                                if (!badgesOnly) Inbox.remove(item.key)
+                                Controls.collapse()
+                            }
+                        }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
+                    if (face != null) {
+                        Image(face, null, Modifier.size(36.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
+                            contentScale = if (face === item.avatar) ContentScale.Crop else ContentScale.Fit)
+                    } else {
+                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
+                            Icon(Ios.chatbubble, null, tint = Color.White, modifier = Modifier.size(18.dp))
                         }
                     }
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
-                if (face != null) {
-                    Image(face, null, Modifier.size(36.dp).clip(CircleShape), contentScale = ContentScale.Crop)
-                } else {
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
-                        Icon(Ios.chatbubble, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                            Spacer(Modifier.width(6.dp))
+                            Text(ago(now - item.time), color = Dim, fontSize = 12.sp, maxLines = 1)
+                        }
+                        val text = if (hidden) tr("Содержимое скрыто", "Content hidden") else item.text
+                        if (text.isNotEmpty()) {
+                            Text(text, color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
-                }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(6.dp))
-                        Text(ago(now - item.time), color = Dim, fontSize = 12.sp, maxLines = 1)
+                    if (!locked && NotifListener.canDismiss(item.key)) {
+                        RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                     }
-                    val text = if (hidden) tr("Содержимое скрыто", "Content hidden") else item.text
-                    if (text.isNotEmpty()) {
-                        Text(text, color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                if (!locked && NotifListener.canDismiss(item.key)) {
-                    RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                 }
             }
         }
-        if (items.size > INBOX_SHOWN) {
-            Text(trf("И ещё {0}", "And {0} more", items.size - INBOX_SHOWN), color = Dim, fontSize = 13.sp,
-                modifier = Modifier.padding(top = 4.dp))
-        }
     }
 }
-
-/** Сколько уведомлений истории видно в раскрытом острове: больше в окно не помещается. */
-private const val INBOX_SHOWN = 5
 
 /** «сейчас», «5 мин», «2 ч». */
 private fun ago(ms: Long): String {
@@ -325,7 +322,8 @@ private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock:
     if (lines != null) {
         Spacer(Modifier.height(14.dp))
         KaraokeLine(lines, m.positionAt(clock.value), s, m.playing, m.durationMs)
-    } else if (s.lyricsEnabled && status?.first == m.key) {
+    } else if (s.lyricsEnabled && status?.first == m.key &&
+        (!s.lyricsHideNotFound || status?.second == LyricsStatus.LOADING)) {
         Spacer(Modifier.height(12.dp))
         Text(if (status?.second == LyricsStatus.LOADING) tr("Ищу текст песни…", "Looking for lyrics…") else tr("Текст песни не найден", "No lyrics found"),
             color = Color.White.copy(alpha = 0.35f), fontSize = 13.sp)
@@ -348,7 +346,7 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color, s:
             color = if (waves) androidx.compose.ui.graphics.lerp(m.accent, Color.White, 0.4f) else Color.White,
             enabled = m.canSeek,
             waveTime = if (waves) waveTime else null,
-            onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg) },
+            onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg, m.sessionToken) },
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -399,12 +397,12 @@ private fun MediaControls(media: MediaInfo, gradient: Boolean) {
         val transport: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(Icons.Rounded.SkipPrevious, size = if (narrow) 36.dp else 44.dp,
-                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Предыдущий трек", "Previous track")) { Controls.prev(media.pkg) }
+                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Предыдущий трек", "Previous track")) { Controls.prev(media.pkg, media.sessionToken) }
                 RoundButton(if (pause) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp,
                     bg = if (gradient) Color.White.copy(alpha = 0.14f) else Color.Transparent, iconScale = 0.62f,
-                    label = if (pause) tr("Приостановить", "Pause") else tr("Воспроизвести", "Play")) { Controls.playPause(media.pkg) }
+                    label = if (pause) tr("Приостановить", "Pause") else tr("Воспроизвести", "Play")) { Controls.playPause(media.pkg, media.sessionToken) }
                 RoundButton(Icons.Rounded.SkipNext, size = if (narrow) 36.dp else 44.dp,
-                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Следующий трек", "Next track")) { Controls.next(media.pkg) }
+                    bg = Color.Transparent, iconScale = 0.74f, label = tr("Следующий трек", "Next track")) { Controls.next(media.pkg, media.sessionToken) }
             }
         }
         if (narrow) Column(Modifier.fillMaxWidth()) {
@@ -452,7 +450,8 @@ private fun CallExpanded(c: CallInfo) {
 private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: Boolean, durationMs: Long) {
     if (!lyrics.synced) {
         Text(tr("Текст без синхронизации", "Unsynced lyrics"), color = Dim, fontSize = 11.sp)
-        Text(lyrics.lines.joinToString("\n") { it.text }, color = Color.White.copy(alpha = 0.8f),
+        val plain = remember(lyrics) { lyrics.lines.joinToString("\n") { it.text } }
+        Text(plain, color = Color.White.copy(alpha = 0.8f),
             fontSize = 14.sp, lineHeight = 19.sp,
             modifier = Modifier.fillMaxWidth().heightIn(max = 120.dp).verticalScroll(rememberScrollState()))
         return
@@ -463,7 +462,7 @@ private fun KaraokeLine(lyrics: Lyrics, pos: Long, s: IslandSettings, playing: B
         // Snapshot the outgoing text too: a new track can have the same line index.
         targetState = Triple(lyrics.key, index, text),
         transitionSpec = {
-            val duration = if (s.reduceEffects) 0 else 260
+            val duration = if (s.reduceEffects) 0 else 160
             val transition = if (s.reduceEffects) {
                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
             } else {
@@ -530,10 +529,11 @@ private fun SeekBar(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
+        val wavePath = remember { androidx.compose.ui.graphics.Path() }
         Box(Modifier.fillMaxWidth().height(if (waveTime != null) 16.dp else thick).drawBehind {
             val shown = (drag ?: fraction()).coerceIn(0f, 1f)
             if (waveTime != null) {
-                drawPlayerWave(shown, if (enabled) color else color.copy(alpha = 0.55f), dragging, waveTime.value)
+                drawPlayerWave(shown, if (enabled) color else color.copy(alpha = 0.55f), dragging, waveTime.value, wavePath)
                 return@drawBehind
             }
             val radius = CornerRadius(size.height / 2)

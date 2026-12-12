@@ -50,12 +50,19 @@ class NotifListener : NotificationListenerService() {
             if (existing != null) HotspotMonitor.rescan(this, existing.toList())
             else HotspotMonitor.notificationsUnavailable()
         }
+        existing?.let { active ->
+            val keys = active.mapTo(hashSetOf()) { it.key }
+            IslandBus.unread.value = IslandBus.unread.value.filter { it.key in keys }
+        }
         existing?.forEach { postSafely(it, initial = true) }
     }
 
     override fun onListenerDisconnected() {
         if (connected === this) HotspotMonitor.notificationsUnavailable()
-        if (connected === this) connected = null
+        if (connected === this) {
+            IslandBus.unread.value = emptyList()
+            connected = null
+        }
         media?.stop()
         media = null
         IslandBus.progress.value = emptyMap()
@@ -73,7 +80,10 @@ class NotifListener : NotificationListenerService() {
 
     override fun onDestroy() {
         if (connected === this) HotspotMonitor.notificationsUnavailable()
-        if (connected === this) connected = null
+        if (connected === this) {
+            IslandBus.unread.value = emptyList()
+            connected = null
+        }
         handler.removeCallbacksAndMessages(null)
         media?.stop()
         media = null
@@ -136,6 +146,7 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == sbn.key }
         HotspotMonitor.onRemoved(sbn.key)
         runCatching { media?.onNotificationRemoved(sbn.key) }
         runCatching { NotificationParser.onRemoved(sbn.key) }

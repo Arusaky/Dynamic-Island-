@@ -26,7 +26,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.akira.island.R
-import com.akira.island.island.ALARM_LEAD_MS
+import com.akira.island.ui.GroupSlider
+import com.akira.island.core.tr
 import com.akira.island.island.NetworkRateExample
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.NewFeature
@@ -60,6 +61,14 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.cardMedia, color = Tile.Music, newFeatures = if (s.cardMedia) emptySet() else setOf(NewFeature.MEDIA_FILTER),
             ) { set { copy(cardMedia = it) } }
             SettingsDisclosure(s.cardMedia, s.reduceEffects) {
+                GroupSlider(Pos.Middle, null, tr("Скрывать на паузе через", "Hide when paused after"),
+                    s.pausedPlayerSeconds.toFloat(), 5f..300f, s.pausedPlayerSeconds.toString() + tr(" с", " s"),
+                    steps = 58, color = Tile.Music) { value -> set { copy(pausedPlayerSeconds = Math.round(value)) } }
+                val command by com.akira.island.core.Controls.lastMediaCommand.collectAsState()
+                if (command.isNotBlank()) {
+                    GroupItem(Pos.Middle, Icons.Outlined.Info, tr("Последнее нажатие", "Last media command"),
+                        command, color = Tile.Music)
+                }
                 GroupToggle(Pos.Middle, Icons.Outlined.Widgets, strings.getString(R.string.cards_filter),
                     null, s.mediaOnlySelectedApps, color = Tile.Music, newFeature = NewFeature.MEDIA_FILTER) {
                     set { copy(mediaOnlySelectedApps = it) }
@@ -88,9 +97,14 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.clockAutoTap, color = Tile.Time) { set { copy(clockAutoTap = it) } }
             GroupToggle(Pos.Middle, Icons.Outlined.KeyboardVoice, strings.getString(R.string.cards_assistant),
                 null, s.timerFromAssistant, color = Tile.Time) { set { copy(timerFromAssistant = it) } }
-            GroupToggle(Pos.Last, Icons.Outlined.Alarm, strings.getString(R.string.cards_alarm),
-                strings.getString(R.string.cards_alarm_hint, ALARM_LEAD_MS / 3_600_000L),
+            GroupToggle(if (s.cardAlarm) Pos.Middle else Pos.Last, Icons.Outlined.Alarm, strings.getString(R.string.cards_alarm),
+                strings.getString(R.string.cards_alarm_hint, s.alarmLeadHours),
                 s.cardAlarm, color = Tile.Time) { set { copy(cardAlarm = it) } }
+            SettingsDisclosure(s.cardAlarm, s.reduceEffects) {
+                GroupSlider(Pos.Last, null, tr("До звонка", "Alarm lead time"),
+                    s.alarmLeadHours.toFloat(), 1f..24f, s.alarmLeadHours.toString() + tr(" ч", " h"),
+                    steps = 22, color = Tile.Time) { value -> set { copy(alarmLeadHours = Math.round(value)) } }
+            }
         }
 
         SectionHeader(strings.getString(R.string.cards_device_section))

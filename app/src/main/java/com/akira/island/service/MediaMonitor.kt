@@ -58,7 +58,7 @@ internal data class MediaTrackMetadata(
 }
 
 internal fun MediaMetadata.trackMetadata(): MediaTrackMetadata? {
-    val title = getString(MediaMetadata.METADATA_KEY_TITLE)
+    val title = getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
         ?: getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
     if (title.isNullOrBlank()) return null
     val artist = getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -130,8 +130,12 @@ class MediaMonitor(private val context: Context) {
             }
         }
         scope.launch {
-            SettingsRepo.state.map { it.mediaOnlySelectedApps to it.mediaAllowedApps }
-                .distinctUntilChanged().collect { refresh() }
+            SettingsRepo.state.map { Triple(it.mediaOnlySelectedApps, it.mediaAllowedApps, it.pausedPlayerSeconds) }
+                .distinctUntilChanged().collect {
+                    hideJob?.cancel()
+                    hiddenKey = null
+                    refresh()
+                }
         }
         // Some recorders expose a MediaSession while capturing. Their confirmed recording belongs
         // to Chrono, not to a second music card. Reconsider playback as soon as capture ends.
@@ -228,11 +232,6 @@ class MediaMonitor(private val context: Context) {
         bound.clear()
     }
 
-    private fun isPlaying(c: MediaController): Boolean {
-        val st = c.playbackState?.state
-        return st == PlaybackState.STATE_PLAYING || isPlaybackLoading(st)
-    }
-
     private fun refresh(metadataGraceExpired: Boolean = false) {
         val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
         val settings = SettingsRepo.current
@@ -240,11 +239,32 @@ class MediaMonitor(private val context: Context) {
             it.packageName !in recordingPackages && it.packageName !in excludedCaptures.values &&
                 (!settings.mediaOnlySelectedApps || it.packageName in settings.mediaAllowedApps)
         }
-        val previous = current?.let { cur -> controllers.firstOrNull { it.sessionToken == cur.sessionToken } }
-        val chosen = previous?.takeIf(::isPlaying)
-            ?: controllers.firstOrNull { isPlaying(it) }
-            ?: previous
-            ?: controllers.firstOrNull { it.metadata != null }
+        // Snapshot each transport once. Query metadata only while a candidate can win.
+        var chosen: MediaController? = null
+        var state: PlaybackState? = null
+        var meta: MediaMetadata? = null
+        var best = -1
+        val candidates = controllers.map { controller ->
+            val playback = runCatching { controller.playbackState }.getOrNull()
+            val st = playback?.state
+            val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
+                st == PlaybackState.STATE_PAUSED, true)
+            Triple(controller, playback, rank)
+        }.sortedWith(compareByDescending<Triple<MediaController, PlaybackState?, Int>> { it.third }
+            .thenByDescending { it.first.sessionToken == current?.sessionToken })
+        for ((controller, playback, maxRank) in candidates) {
+            if (maxRank <= best) break
+            val metadata = runCatching { controller.metadata }.getOrNull()
+            val st = playback?.state
+            val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
+                st == PlaybackState.STATE_PAUSED, metadata?.trackMetadata() != null)
+            if (rank > best) {
+                best = rank
+                chosen = controller
+                state = playback
+                meta = metadata
+            }
+        }
         val sameSession = chosen != null && current?.sessionToken == chosen.sessionToken
         if (!sameSession) {
             missingMetadataJob?.cancel()
@@ -256,7 +276,6 @@ class MediaMonitor(private val context: Context) {
         current = chosen
         Controls.mediaController = chosen
 
-        val meta = chosen?.metadata
         val track = meta?.trackMetadata()
         if (chosen == null || meta == null || track == null) {
             if (sameSession && !metadataGraceExpired && IslandBus.media.value != null) {
@@ -272,7 +291,6 @@ class MediaMonitor(private val context: Context) {
 
         missingMetadataJob?.cancel()
         val (title, artist, album, duration) = track
-        val state = chosen.playbackState
         val loading = isPlaybackLoading(state?.state)
         val playing = state?.state == PlaybackState.STATE_PLAYING
         val key = track.key(chosen.packageName)
@@ -318,7 +336,7 @@ class MediaMonitor(private val context: Context) {
             dislike = dislike,
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
-            sessionToken = chosen.sessionToken.takeIf { chosen.packageName == SPOTIFY_PACKAGE },
+            sessionToken = chosen.sessionToken,
         )
 
         // На паузе карточка держится ещё немного и уходит, как на iPhone
@@ -334,11 +352,11 @@ class MediaMonitor(private val context: Context) {
                 hideJob?.cancel()
                 pendingHideKey = key
                 hideJob = scope.launch {
-                    delay(PAUSE_KEEP_MS)
+                    delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     // Never remove a paused player while the user is reading/using its expanded card.
                     while (IslandBus.expanded.value && IslandBus.focus.value == "media") {
                         combine(IslandBus.expanded, IslandBus.focus) { expanded, focus -> !expanded || focus != "media" }.first { it }
-                        delay(PAUSE_KEEP_MS)
+                        delay(settings.pausedPlayerSeconds.coerceIn(5, 300) * 1000L)
                     }
                     hiddenKey = key
                     publish(null)
@@ -561,7 +579,6 @@ class MediaMonitor(private val context: Context) {
     }
 
     private companion object {
-        const val PAUSE_KEEP_MS = 45_000L
         val DislikeWords = Regex("dislike|не нрав|thumbs?.?down|ban|block")
         val LikeWords = Regex("like|нрав|favou?rite|heart|thumbs?.?up|любим|избран")
         val UndoWords = Regex("unlike|un_like|undo|remove|убрать|удалить|отмен")

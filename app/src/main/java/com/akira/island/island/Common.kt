@@ -291,12 +291,12 @@ internal fun stableEqualizerBar(time: Long, bar: Int): Float =
         0.4f * pingPong(time + bar * 211L, 700 + (bar * 97) % 400))
 
 internal fun equalizerTint(color: Color): Color {
-    if (color.luminance() >= 0.24f) return color
+    if (color.luminance() >= 0.32f) return color
     var low = 0f
     var high = 1f
     repeat(8) {
         val mid = (low + high) / 2f
-        if (lerp(color, Color.White, mid).luminance() >= 0.24f) high = mid else low = mid
+        if (lerp(color, Color.White, mid).luminance() >= 0.32f) high = mid else low = mid
     }
     return lerp(color, Color.White, high)
 }
@@ -368,9 +368,10 @@ fun Art(art: ImageBitmap?, size: Dp, corner: Dp, modifier: Modifier = Modifier) 
 }
 
 @Composable
-fun AppIcon(icon: ImageBitmap?, size: Dp, fallback: ImageVector, tint: Color, modifier: Modifier = Modifier) {
+fun AppIcon(icon: ImageBitmap?, size: Dp, fallback: ImageVector, tint: Color, modifier: Modifier = Modifier,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape) {
     if (icon != null) {
-        Image(icon, null, modifier.size(size).clip(CircleShape))
+        Image(icon, null, modifier.size(size).clip(shape))
     } else {
         Icon(fallback, null, tint = tint, modifier = modifier.size(size))
     }

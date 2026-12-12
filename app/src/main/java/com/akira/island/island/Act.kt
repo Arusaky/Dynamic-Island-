@@ -52,5 +52,5 @@ sealed class Act(val id: String, val transient: Boolean = false) {
         override val pkg: String? get() = a.pkg
     }
     /** «История уведомлений»: прочитать позже — значки приложений в капсуле, список при раскрытии */
-    data class InboxA(val items: List<InboxItem>) : Act("inbox")
+    data class InboxA(val items: List<InboxItem>, val badges: List<InboxItem> = emptyList()) : Act("inbox")
 }

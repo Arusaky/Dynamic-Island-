@@ -74,6 +74,13 @@ fun NotifAppsScreen(onBack: () -> Unit) {
         val list = apps.entries.filter { (pkg, label) ->
             label.contains(query.trim(), ignoreCase = true) || pkg.contains(query.trim(), ignoreCase = true)
         }.sortedBy { it.value.lowercase() }
+        if (selecting && list.isNotEmpty()) {
+            val matches = list.map { it.key }.toSet()
+            val all = selected.containsAll(matches)
+            TextButton(onClick = { selected = if (all) selected - matches else selected + matches }) {
+                Text(if (all) tr("Снять выбор в списке", "Deselect results") else tr("Выбрать весь список", "Select all results"))
+            }
+        }
         if (list.isEmpty()) {
             Text(if (apps.isEmpty()) tr("Пока пусто: уведомлений приложений ещё не приходило.", "No app notifications have arrived yet.")
                 else tr("Приложения не найдены", "No matching apps"),

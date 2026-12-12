@@ -55,8 +55,8 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
             "Shizuku connection failed. Restart Shizuku and tap Check.")
         runtime == FaceAvailability.SOURCE_UNAVAILABLE -> tr("Shizuku подключён, но поток системных событий недоступен.",
             "Shizuku is connected, but the system event stream is unavailable.")
-        runtime == FaceAvailability.WAITING_FOR_EVENTS -> tr("Источник подключён. Погасите экран и разблокируйте телефон лицом, чтобы проверить совместимость.",
-            "Source connected. Turn off the screen and unlock with your face to check compatibility.")
+        runtime == FaceAvailability.WAITING_FOR_EVENTS -> tr("Доступ Shizuku есть, сигнал о лице пока не получен. Проверьте разблокировку лицом в системе, нажмите «Проверить», погасите экран и войдите лицом без PIN и отпечатка.",
+            "Shizuku is connected. No face signal yet. Verify system face unlock, tap Check, turn the screen off and unlock with your face without PIN or fingerprint.")
         else -> tr("Подключаем источник событий…", "Connecting to the event source…")
     }
     SectionHeader(tr("Распознавание лица", "Face recognition"))

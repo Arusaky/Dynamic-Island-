@@ -222,7 +222,7 @@ enum class MessageIconPosition(private val ru: String, private val en: String) {
  */
 @Serializable
 enum class AppLanguage(val code: String) {
-    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es"), TR("tr"), UK("uk");
+    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es"), TR("tr"), UK("uk"), HU("hu");
 
     val title: String
         get() = when (this) {
@@ -236,6 +236,7 @@ enum class AppLanguage(val code: String) {
             ES -> "Español"
             TR -> "Türkçe"
             UK -> "Українська"
+            HU -> "Magyar"
         }
 }
 
@@ -246,6 +247,12 @@ data class IslandSettings(
     val language: AppLanguage = AppLanguage.SYSTEM,
 
     // Динамические карточки
+    val pausedPlayerSeconds: Int = 45,
+    val alarmLeadHours: Int = 12,
+    val lyricsHideNotFound: Boolean = false,
+    val hideFromRecents: Boolean = false,
+    val unreadBadge: Boolean = false,
+    val notificationShape: String = "circle",
     val cardMedia: Boolean = true,
     val cardTorch: Boolean = true,
     val cardProgress: Boolean = true,
@@ -435,6 +442,12 @@ data class IslandSettings(
     val expandedWidthPercent: Int = 100,
     /** Размер текста и значков в раскрытом острове и в уведомлениях, % */
     val contentScale: Int = 100,
+    val thirdActivity: Boolean = false,
+    val stateGlow: Boolean = false,
+    val stateGlowPulse: Boolean = true,
+    val chargingGlowColor: Long = 0xFF30D158,
+    val torchGlowColor: Long = 0xFFFFD60A,
+    val downloadGlowColor: Long = 0xFF64D2FF,
     /** С какой стороны от капсулы кружок второй активности */
     val bubbleSide: BubbleSide = BubbleSide.RIGHT,
     /** Вид уведомлений приложений */
@@ -718,6 +731,8 @@ object SettingsRepo {
             glowStrength = d.glowStrength, glowSpread = d.glowSpread, glowSoftness = d.glowSoftness,
             glowPulse = d.glowPulse, glowCustomColor = d.glowCustomColor, glowAmbient = d.glowAmbient,
             glowBalance = d.glowBalance, glowColor = d.glowColor,
+            stateGlow = d.stateGlow, stateGlowPulse = d.stateGlowPulse, chargingGlowColor = d.chargingGlowColor,
+            torchGlowColor = d.torchGlowColor, downloadGlowColor = d.downloadGlowColor,
         )
     }
 }

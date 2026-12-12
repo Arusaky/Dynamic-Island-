@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="a11y_label">Dynamic Island</string>
+    <string name="tile_label">Sziget</string>
+    <string name="a11y_desc">A kamera felett kapszulában jeleníti meg a zenét, az időzítőket, a letöltéseket, a zseblámpát és a rendszereseményeket. A szolgáltatás látja, melyik alkalmazás van megnyitva, hogy elrejthesse a lejátszót és jelezhesse a fizetést. Navigáció közben a következő kanyar távolságát, az utcát, az érkezési időt és az irányt olvassa le. Az Óra alkalmazásban az időzítőt és a stoppert, a fizetési alkalmazásokban a mobilfizetés képernyőjét és az összeget figyeli, hogy jelezze a leolvasást és a fizetés eredményét. Ezek az adatok a telefonon maradnak. A dal címe, előadója, albuma és hossza a dalszövegszolgáltatókhoz kerül. Az opcionális időjárás funkció a választott várost és koordinátáit az Open-Meteo szolgáltatásnak küldi. Az értesítési panel észlelése csak a rendszerpanelt vizsgálja. A névjegyek és a lépésszám a telefonon maradnak. A felülre görgetéshez a szolgáltatás a megnyitott alkalmazás görgethető elemeit ellenőrzi a szövegük olvasása nélkül.</string>
+</resources>

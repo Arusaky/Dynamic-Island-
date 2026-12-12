@@ -396,6 +396,24 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
             }
         }
     }
+    Group {
+        GroupToggle(if (s.stateGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
+            tr("Свечение событий", "Activity glow"),
+            tr("Приоритет сверху вниз. Цвет события заменяет цвет обложки.",
+                "Top to bottom priority. Activity color overrides artwork."),
+            s.stateGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlow = v) } }
+        SettingsDisclosure(s.stateGlow, s.reduceEffects) {
+            val palette = listOf(0xFF30D158, 0xFFFFD60A, 0xFF64D2FF, 0xFFBF5AF2, 0xFFFF375F, 0xFFFFFFFF)
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Фонарик", "Flashlight"), color = Color(s.torchGlowColor))
+            Swatches(palette, s.torchGlowColor) { v -> SettingsRepo.update { copy(torchGlowColor = v) } }
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Загрузка", "Download"), color = Color(s.downloadGlowColor))
+            Swatches(palette, s.downloadGlowColor) { v -> SettingsRepo.update { copy(downloadGlowColor = v) } }
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Зарядка", "Charging"), color = Color(s.chargingGlowColor))
+            Swatches(palette, s.chargingGlowColor) { v -> SettingsRepo.update { copy(chargingGlowColor = v) } }
+            GroupToggle(Pos.Last, Icons.Rounded.Waves, tr("Пульсация", "Pulse"),
+                null, s.stateGlowPulse, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlowPulse = v) } }
+        }
+    }
     if (pickColorMode && s.fxGlow) ChoiceDialog(colorTitle, GlowColorMode.entries, colorMode, { it.title }, { mode ->
         SettingsRepo.update { copy(glowCustomColor = mode == GlowColorMode.CUSTOM, glowAmbient = mode == GlowColorMode.AMBIENT) }
     }) { pickColorMode = false }

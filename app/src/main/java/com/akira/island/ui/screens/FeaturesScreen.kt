@@ -197,6 +197,10 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
                     idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
             }
+            GroupToggle(Pos.Middle, Icons.Rounded.History, tr("Скрыть из недавних", "Hide from Recents"),
+                tr("Только окно настроек", "Settings window only"), s.hideFromRecents, color = Tile.Indigo) { v ->
+                SettingsRepo.update { copy(hideFromRecents = v) }
+            }
             // В играх и видео: спрятать, оставить над камерой (как на iPhone) или посередине сверху
             GroupItem(Pos.Middle, Icons.Rounded.ScreenRotation, tr("В альбомной ориентации", "In landscape"),
                 "${s.landscape.title} — ${s.landscape.hint}", color = Tile.Gray, onClick = { landscapeDialog = true })
@@ -272,6 +276,9 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 SettingsRepo.update { copy(bubble = v) }
             }
             SettingsDisclosure(s.bubble, s.reduceEffects) {
+                GroupToggle(Pos.Middle, Icons.Rounded.Circle, tr("Третья активность", "Third activity"),
+                    tr("Ещё один кружок, если хватает места", "Another small circle when space allows"),
+                    s.thirdActivity, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
                 GroupItem(Pos.Last, if (s.bubbleSide == BubbleSide.LEFT) Icons.Rounded.AlignHorizontalLeft else Icons.Rounded.AlignHorizontalRight,
                     tr("Сторона кружка", "Circle side"), s.bubbleSide.title, color = Tile.Purple, onClick = { previewScene = PreviewScene.MUSIC; sideDialog = true })
             }
@@ -339,6 +346,7 @@ private fun languageTitle(): String = when (Lang.code) {
     "id" -> "Bahasa · Language"
     "pt" -> "Idioma · Language"
     "kk" -> "Тіл · Language"
+    "hu" -> "Nyelv · Language"
     "uk" -> "Мова · Language"
     else -> "Language"
 }
@@ -363,6 +371,12 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
     var styleDialog by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf(false) }
     var historyDialog by remember { mutableStateOf(false) }
+    var shapeDialog by remember { mutableStateOf(false) }
+    val shapes = mapOf("circle" to tr("Круг", "Circle"), "square" to tr("Скруглённый квадрат", "Rounded square"),
+        "original" to tr("Исходная", "Original"))
+    val shapeTitle = tr("Форма значка приложения", "App icon shape")
+    if (shapeDialog) ChoiceDialog(shapeTitle, shapes.keys.toList(), s.notificationShape, { shapes.getValue(it) },
+        { v -> SettingsRepo.update { copy(notificationShape = v) } }) { shapeDialog = false }
     var iconDialog by remember { mutableStateOf(false) }
     var iconPositionDialog by remember { mutableStateOf(false) }
 
@@ -406,6 +420,15 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.ChatBubble, tr("Вид значка", "Icon style"), s.messageIconMode.title,
                 color = Tile.Blue, onClick = { iconDialog = true })
+            GroupItem(Pos.Middle, Icons.Rounded.Apps, shapeTitle, shapes[s.notificationShape],
+                color = Tile.Blue, onClick = { shapeDialog = true })
+            GroupToggle(Pos.Middle, Icons.Rounded.ChatBubble, tr("Значок непрочитанных", "Unread badge"),
+                tr("Нажмите значок, чтобы открыть последнее уведомление. Значок остаётся до удаления уведомления.",
+                    "Tap the icon to open the latest notification. It stays until the notification is removed."),
+                s.unreadBadge, color = Tile.Teal) { v ->
+                SettingsRepo.update { copy(unreadBadge = v) }
+                if (!v) com.akira.island.core.IslandBus.unread.value = emptyList()
+            }
             GroupItem(Pos.Last, Icons.Rounded.AlignHorizontalRight, tr("Положение значка", "Icon position"),
                 "${s.notificationIconPosition.title} · ${tr("В карточке и пилюле", "In cards and pills")}",
                 color = Tile.Purple, onClick = { iconPositionDialog = true })

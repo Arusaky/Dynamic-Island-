@@ -34,6 +34,12 @@ data class WeatherInfo(
     val updatedAt: Long,
     val isDay: Boolean? = null,
 ) {
+    fun formattedTemperature(fahrenheit: Boolean): String {
+        val degrees = if (fahrenheit) temperature * 1.8 + 32 else temperature
+        val rounded = java.math.BigDecimal.valueOf(degrees).setScale(0, java.math.RoundingMode.HALF_UP)
+        return rounded.toPlainString() + if (fahrenheit) "°F" else "°C"
+    }
+
     fun summary(): String = when (code) {
         0 -> tr("Ясно", "Clear sky")
         1, 2, 3 -> tr("Облачно", "Cloudy")

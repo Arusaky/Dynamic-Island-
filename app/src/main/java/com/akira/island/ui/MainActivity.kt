@@ -53,6 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -132,6 +133,15 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
+            val preferences by SettingsRepo.state.collectAsState()
+            LaunchedEffect(preferences.hideFromRecents) {
+                val manager = getSystemService(android.app.ActivityManager::class.java)
+                @Suppress("DEPRECATION")
+                runCatching {
+                    manager.appTasks.firstOrNull { it.taskInfo.id == taskId }
+                        ?.setExcludeFromRecents(preferences.hideFromRecents)
+                }
+            }
             IslandTheme(followSystem = true) {
                 AppSystemBars()
                 AppRoot(launcherSettingsRequest)

@@ -28,6 +28,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val s by ExtrasRepo.state.collectAsState()
     val scope = rememberCoroutineScope()
+    var pickVpn by remember { mutableStateOf(false) }
     var pickApps by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var cities by remember { mutableStateOf<List<WeatherCity>>(emptyList()) }
@@ -78,6 +79,9 @@ fun ExtrasScreen(onBack: () -> Unit) {
                 val visual = com.akira.island.island.rememberAppShortcut(pkg)
                 SelectedShortcutRow(visual.label, visual.icon, null) { ExtrasRepo.update { copy(apps = this.apps - pkg) } }
             }
+            GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Кнопка VPN", "VPN shortcut"),
+                s.vpnPackage.ifEmpty { tr("Открыть выбранное приложение", "Open a chosen app") },
+                color = Tile.Teal, onClick = { pickVpn = true })
             GroupItem(Pos.Middle, Icons.Rounded.PersonAdd, tr("Добавить контакт", "Add contact"), tr("Открывает карточку контакта; до шести", "Opens the contact card; up to six"), color = Tile.Green, onClick = { runCatching { contact.launch(null) }.onFailure { error = tr("Не удалось открыть контакты", "Could not open contacts") } })
             s.contacts.forEach { c ->
                 SelectedShortcutRow(c.name, null, c.name) { ExtrasRepo.update { copy(contacts = contacts - c) } }
@@ -86,6 +90,10 @@ fun ExtrasScreen(onBack: () -> Unit) {
                 tr("Приложения и контакты доступны после раскрытия пустого острова. Контакты скрыты на экране блокировки.", "Apps and contacts appear in the expanded idle island. Contacts are hidden on the lock screen."))
         }
         SectionHeader(tr("Погода", "Weather"))
+        GroupToggle(Pos.Single, Icons.Rounded.Cloud, tr("Температура в °F", "Temperature in °F"),
+            if (s.fahrenheit) "°F" else "°C", s.fahrenheit, color = Tile.Teal) {
+            ExtrasRepo.update { copy(fahrenheit = it) }
+        }
         val forecast by WeatherRepo.state.collectAsState()
         val forecastLoading by WeatherRepo.loading.collectAsState()
         val forecastError by WeatherRepo.error.collectAsState()
@@ -98,7 +106,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
         }
         if (s.weatherEnabled && s.weatherCity.isNotBlank()) {
             forecast?.takeIf { it.city == s.weatherCity && System.currentTimeMillis() - it.updatedAt in 0..3_600_000L }?.let { weather ->
-                Text(String.format(java.util.Locale.ROOT, "%.0f°C", weather.temperature) + " · " + weather.summary(), color = Ui.Text)
+                Text(weather.formattedTemperature(s.fahrenheit) + " · " + weather.summary(), color = Ui.Text)
             }
             if (forecastLoading) Text(tr("Загрузка погоды…", "Loading weather…"), color = Ui.Sub)
             else forecastError?.let { Text(it, color = Ui.Sub) }
@@ -130,6 +138,14 @@ fun ExtrasScreen(onBack: () -> Unit) {
     }
     if (clockStyle) ChoiceDialog(tr("Стиль часов", "Clock style"), BriefClockStyle.entries.toList(), s.briefClockStyle,
         { it.title }, { style -> ExtrasRepo.update { copy(briefClockStyle = style) } }) { clockStyle = false }
+    if (pickVpn) AppPicker(
+        tr("Приложение VPN", "VPN app"), setOf(s.vpnPackage).filter { it.isNotBlank() }.toSet(),
+        onDismiss = { pickVpn = false },
+        onApply = { packages ->
+            ExtrasRepo.update { copy(vpnPackage = packages.singleOrNull().orEmpty()) }
+            pickVpn = false
+        }, limit = 1,
+    )
     if (pickApps) AppPicker(
         tr("Выберите до шести приложений", "Choose up to six apps"), s.apps.toSet(),
         onDismiss = { pickApps = false },

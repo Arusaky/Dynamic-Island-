@@ -22,6 +22,8 @@ enum class BriefClockStyle {
 
 @Serializable
 data class ExtraSettings(
+    val fahrenheit: Boolean = false,
+    val vpnPackage: String = "",
     val controls: Boolean = false,
     val steps: Boolean = false,
     val analogClock: Boolean = false,
