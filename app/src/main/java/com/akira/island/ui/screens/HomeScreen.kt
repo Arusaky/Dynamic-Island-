@@ -1,9 +1,6 @@
 package com.akira.island.ui.screens
 
 import android.Manifest
-import android.app.PendingIntent
-import android.app.RemoteInput
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -55,7 +52,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalConfiguration
@@ -63,21 +59,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
-import com.akira.island.R
-import com.akira.island.core.AlarmInfo
-import com.akira.island.core.AppMessage
-import com.akira.island.core.Controls
-import com.akira.island.core.BatteryInfo
 import com.akira.island.core.IslandBus
-import com.akira.island.core.MsgAction
-import com.akira.island.core.Notice
-import com.akira.island.core.NoticeStyle
-import com.akira.island.core.PayReady
 import com.akira.island.core.Tints
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
-import com.akira.island.island.Ios
 import com.akira.island.island.rememberHaptic
 import com.akira.island.service.NotificationParser
 import com.akira.island.service.SystemBanners
@@ -95,8 +81,6 @@ import com.akira.island.ui.ToggleCard
 import com.akira.island.ui.Ui
 import com.akira.island.ui.readableAccent
 import com.akira.island.ui.UpdateSection
-import com.akira.island.update.UpdateChecker
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Какие разрешения есть. Проверяются заново каждый раз, когда возвращаемся из системных настроек. */
@@ -189,8 +173,8 @@ fun HomeScreen(open: (Screen) -> Unit) {
             // И про банки, которые не пускают, пока остров включён
             BanksItem(Pos.Middle, open)
             GroupItem(
-                Pos.Last, Icons.Rounded.Science, tr("Проверка", "Try it"),
-                tr("Событие, сообщение, звонок, оплата — прямо в острове", "An event, message, call, payment — right in the island"),
+                Pos.Last, Icons.Rounded.Science, tr("Примеры", "Examples"),
+                tr("Карточки, жесты и эффекты острова", "Island cards, gestures and effects"),
                 color = Tile.Purple, onClick = { open(Screen.TESTS) },
             ) { Arrow() }
         }
@@ -339,117 +323,6 @@ fun PermissionsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
         }
     }
 }
-
-/** Пример для «Проверки»: значок, название, что увидите, и что делает нажатие. */
-private class Demo(val icon: ImageVector, val title: String, val caption: String, val color: Color, val run: () -> Unit)
-
-/** «Проверка»: все примеры в одном месте — нажатие показывает событие в настоящем острове. */
-@Composable
-fun TestsScreen(onBack: () -> Unit) {
-    val context = LocalContext.current
-    val haptic = rememberHaptic()
-    val demos = remember { demos(context) }
-    Page(tr("Проверка", "Try it"), onBack,
-        subtitle = tr("Нажмите — пример появится в острове наверху экрана", "Tap — the example shows up in the island at the top of the screen")) {
-        val columns = if (LocalConfiguration.current.screenWidthDp >= 360 && LocalDensity.current.fontScale <= 1.25f) 2 else 1
-        demos.chunked(columns).forEach { row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { d ->
-                    DemoTile(d, Modifier.weight(1f).fillMaxHeight()) {
-                        haptic()
-                        d.run()
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DemoTile(d: Demo, modifier: Modifier, onClick: () -> Unit) {
-    Column(modifier.clip(RoundedCornerShape(12.dp)).background(Ui.Card).clickable(onClick = onClick).padding(14.dp)) {
-        ItemIcon(d.icon, d.color)
-        Spacer(Modifier.height(8.dp))
-        Text(d.title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(2.dp))
-        Text(d.caption, color = Ui.Sub, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-private fun demos(context: Context): List<Demo> = listOf(
-    Demo(Icons.Rounded.Bolt, tr("Зарядка", "Charging"), tr("Капсула с молнией и зарядом 75%", "Compact charging capsule at 75%"), Tile.Green) {
-        IslandBus.showChargingPulse(BatteryInfo(75, charging = true))
-    },
-    Demo(Icons.Rounded.NotificationsOff, tr("Режим звука", "Ring mode"),
-        tr("Капсула вздрагивает, колокольчик качается", "The capsule shakes, the bell swings"), Tile.Red) {
-        IslandBus.post(Notice("", tr("Без звука", "Silent"), Ios.load(context, R.drawable.ios_notifications_off), Tints.Red, style = NoticeStyle.PILL))
-    },
-    Demo(Icons.Rounded.ChatBubble, tr("Сообщение", "Message"),
-        tr("С кнопками «Ответить» и «Пометить прочитанным»", "With Reply and Mark as read buttons"), Tile.Blue) {
-        // Пробные кнопки: «Ответить» с полем ввода, как у Telegram и WhatsApp
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-        val test = PendingIntent.getBroadcast(context, 0, Intent("com.akira.island.TEST").setPackage(context.packageName), flags)
-        val input = RemoteInput.Builder("reply").setLabel(tr("Ответить", "Reply")).build()
-        IslandBus.post(
-            Notice(
-                tr("Анна", "Anna"), icon = Ios.load(context, R.drawable.ios_chatbubble_ellipses), tint = Tints.Blue,
-                style = NoticeStyle.MESSAGE,
-                extraMs = 4_500,
-                message = AppMessage("test", context.packageName, tr("Остров", "Island"),
-                    tr("Привет! Так выглядит уведомление в острове", "Hi! This is how a notification looks in the island"),
-                    null, com.akira.island.service.NotificationIcons.load(context, context.packageName), null,
-                    actions = listOf(
-                        MsgAction(tr("Ответить", "Reply"), test, listOf(input)),
-                        MsgAction(tr("Пометить прочитанным", "Mark as read"), test),
-                    ),
-                    history = listOf(tr("Как дела?", "How are you?"), tr("Есть минутка?", "Got a minute?"),
-                        tr("Привет! Так выглядит уведомление в острове", "Hi! This is how a notification looks in the island")),
-                ),
-            ),
-        )
-    },
-    Demo(Icons.Rounded.Call, tr("Входящий звонок", "Incoming call"), tr("Можно ответить и сбросить", "You can answer or decline"), Tile.Green) {
-        Controls.showTestCall()
-    },
-    Demo(Icons.Rounded.HourglassBottom, tr("Таймер", "Timer"), tr("Обратный отсчёт одной минуты", "A one-minute countdown"), Tile.Orange) {
-        Controls.startTimer(1)
-    },
-    Demo(Icons.Rounded.Alarm, tr("Будильник", "Alarm"), tr("Время подъёма и сколько осталось спать", "Wake-up time and how long you can sleep"), Tile.Indigo) {
-        IslandBus.post(
-            Notice(
-                title = tr("Будильник", "Alarm"),
-                icon = Ios.load(context, R.drawable.ios_alarm),
-                tint = Tints.Orange,
-                style = NoticeStyle.ALARM,
-                alarm = AlarmInfo(System.currentTimeMillis() + (8 * 60 + 15) * 60_000L, null, null),
-                extraMs = 2_000,
-            ),
-        )
-    },
-    Demo(Icons.Rounded.Nfc, tr("Оплата", "Payment"), tr("«К терминалу», затем «Оплачено» с суммой", "Hold near reader, then Paid with the amount"), Tile.Teal) {
-        // Как настоящая оплата: подсказка держится, пока ждём терминал, потом — «Оплачено»
-        val pkg = context.packageName
-        IslandBus.payReady.value = PayReady(pkg, NotificationParser.icon(context, pkg))
-        IslandBus.scope.launch {
-            delay(3000)
-            if (IslandBus.payReady.value?.pkg == pkg) IslandBus.payReady.value = null
-            IslandBus.post(
-                Notice(
-                    tr("Оплачено", "Paid"), tr("1 250 ₽", "$12.50"), Ios.load(context, R.drawable.ios_checkmark_circle), Tints.Green,
-                    caption = tr("Остров", "Island"), style = NoticeStyle.PAY_DONE, extraMs = 900,
-                ),
-            )
-        }
-    },
-    Demo(Icons.Rounded.Navigation, tr("Навигатор", "Navigation"), tr("Стрелка поворота и метры до неё", "The turn arrow and meters to it"), Tile.Purple) {
-        Controls.showTestLive(context)
-    },
-    Demo(Icons.Rounded.SystemUpdate, tr("Обновление", "Update"),
-        tr("Карточка новой версии: загрузка и «Обновлено»", "The new version card: download, then Updated"), Tile.Pink) {
-        UpdateChecker.showDemo(context)
-    },
-)
 
 @Composable
 internal fun Status(ok: Boolean) {

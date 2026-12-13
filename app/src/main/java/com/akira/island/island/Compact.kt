@@ -198,7 +198,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
     val icon = h * 0.5f
     val quiet = act.id in LocalQuiet.current
     if (quiet || (s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
-            !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value &&
+            (LocalGallery.current || !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value) &&
             act !is Act.Idle && !act.transient && !act.urgent)) {
         CompactRow(h, gap, side, minimal = true, left = {}, right = {
             if (quiet) QuietMark() else MinimalGlyph(act, icon)

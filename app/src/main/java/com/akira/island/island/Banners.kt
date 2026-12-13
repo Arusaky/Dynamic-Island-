@@ -100,7 +100,7 @@ fun SentBanner(n: Notice, s: IslandSettings, wideWidth: Dp) {
 fun UpdateCard(n: Notice, s: IslandSettings, wideWidth: Dp) {
     val context = LocalContext.current
     val release = n.update
-    val download by UpdateChecker.download.collectAsState()
+    val download = if (LocalIslandPreview.current) DownloadState.Idle else UpdateChecker.download.collectAsState().value
     val progress = (download as? DownloadState.Running)?.progress?.takeIf { release != null }
     // Скачалось, но установка не открылась (нужно разрешение) — «Установить» ставит уже скачанный файл
     val ready = release?.let { UpdateChecker.readyFile(it, download) }

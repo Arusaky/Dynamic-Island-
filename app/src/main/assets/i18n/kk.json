@@ -945,5 +945,21 @@
   "Spread": "Таралу ауқымы",
   "Softness": "Жұмсақтығы",
   "Pulse": "Пульсация",
-  "Brightness balance": "Жарықтық теңгерімі"
+  "Brightness balance": "Жарықтық теңгерімі",
+  "Examples": "Мысалдар",
+  "Island cards, gestures and effects": "Арал карталары, қимылдар мен әсерлер",
+  "All examples": "Барлық мысалдар",
+  "Show in island": "Аралда көрсету",
+  "See it on the examples: Home → Examples.": "Мысалдардан көріңіз: Басты бет → Мысалдар.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Мессенджер хабарландыруының астында оның өз түймелері шығады. «Жауап беру» аралдың ішінде мәтін енгізу өрісін ашады. Төлем қолданбасы телефонмен төлеу экранын көрсеткенде, аралда «Терминалға жақындатыңыз» шығады, ал төлегеннен кейін — сомасы бар белгі. Мұның бәрін көруге болады: Басты бет → Мысалдар.",
+  "Start a real one-minute timer": "1 минуттық нақты таймерді іске қосу",
+  "Pick a card and try different states. Examples use sample data.": "Картаны таңдап, әртүрлі күйлерін байқап көріңіз. Деректер ойдан шығарылған.",
+  "Island and gestures": "Арал және қимылдар",
+  "Live activities": "Белсенді әрекеттер",
+  "Communication": "Байланыс",
+  "Time and recording": "Уақыт және жазу",
+  "Events and panel": "Оқиғалар және панель",
+  "More options": "Басқа мүмкіндіктер",
+  "Fluid Milk": "Сұйық хабарландыру",
+  "Notification tap": "Хабарландыруды түрту"
 }

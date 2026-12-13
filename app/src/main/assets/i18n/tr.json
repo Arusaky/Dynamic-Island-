@@ -1049,5 +1049,21 @@
   "Spread": "Yayılım",
   "Softness": "Yumuşaklık",
   "Pulse": "Nabız",
-  "Brightness balance": "Parlaklık dengesi"
+  "Brightness balance": "Parlaklık dengesi",
+  "Examples": "Örnekler",
+  "Island cards, gestures and effects": "Ada kartları, hareketleri ve efektleri",
+  "All examples": "Tüm örnekler",
+  "Show in island": "Adada göster",
+  "See it on the examples: Home → Examples.": "Örneklere bakın: Ev → Örnekler.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Bir mesaj bildirimi altında bildirimin kendi düğmelerini alırsınız.   Reply   adada bir giriş alanı açar. Bir ödeme uygulaması telefon ödeme ekranını gösterdiğinde, adada   Hold near reader    gösterir ve ödeme yaptıktan sonra    bir çek işaretini tutarıyla gösterir. Tüm bunları deneyebilirsiniz: Home → Örnekler.",
+  "Start a real one-minute timer": "Gerçek bir dakikalık zamanlayıcı başlat",
+  "Pick a card and try different states. Examples use sample data.": "Bir kart seçip örnek verilerle farklı durumları deneyin.",
+  "Island and gestures": "Ada ve hareketler",
+  "Live activities": "Canlı etkinlikler",
+  "Communication": "İletişim",
+  "Time and recording": "Zaman ve kayıt",
+  "Events and panel": "Etkinlikler ve panel",
+  "More options": "Diğer seçenekler",
+  "Fluid Milk": "Akışkan bildirim",
+  "Notification tap": "Bildirime dokunma"
 }

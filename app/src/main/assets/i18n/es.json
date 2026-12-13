@@ -945,5 +945,21 @@
   "Spread": "Alcance",
   "Softness": "Suavidad",
   "Pulse": "Pulso",
-  "Brightness balance": "Equilibrio de brillo"
+  "Brightness balance": "Equilibrio de brillo",
+  "Examples": "Ejemplos",
+  "Island cards, gestures and effects": "Tarjetas, gestos y efectos de la isla",
+  "All examples": "Todos los ejemplos",
+  "Show in island": "Mostrar en la isla",
+  "See it on the examples: Home → Examples.": "Mira los ejemplos: Inicio → Ejemplos.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Las notificaciones de mensajería conservan sus propios botones. Responder abre un campo de texto en la isla. En la pantalla de pago aparece Acerca al terminal y, tras pagar, una marca con el importe. Prueba estas funciones en Inicio → Ejemplos.",
+  "Start a real one-minute timer": "Iniciar un temporizador real de 1 minuto",
+  "Pick a card and try different states. Examples use sample data.": "Elige una tarjeta y prueba sus estados con datos ficticios.",
+  "Island and gestures": "Isla y gestos",
+  "Live activities": "Actividades en directo",
+  "Communication": "Comunicación",
+  "Time and recording": "Tiempo y grabación",
+  "Events and panel": "Eventos y panel",
+  "More options": "Más opciones",
+  "Fluid Milk": "Notificación fluida",
+  "Notification tap": "Tocar una notificación"
 }

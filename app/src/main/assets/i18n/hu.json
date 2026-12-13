@@ -282,5 +282,20 @@
   "Check": "Ellenőrzés",
   "Shizuku permission required": "Shizuku-engedély szükséges",
   "Install and start Shizuku": "Telepítsd és indítsd el a Shizukut",
-  "Shizuku is connected. No face signal yet. Verify system face unlock, tap Check, turn the screen off and unlock with your face without PIN or fingerprint.": "A Shizuku csatlakozott, de még nincs arcjel. Ellenőrizd a rendszer arcfelismerését, koppints az Ellenőrzés gombra, majd kapcsold ki a képernyőt, és oldd fel arccal, PIN-kód és ujjlenyomat nélkül."
+  "Shizuku is connected. No face signal yet. Verify system face unlock, tap Check, turn the screen off and unlock with your face without PIN or fingerprint.": "A Shizuku csatlakozott, de még nincs arcjel. Ellenőrizd a rendszer arcfelismerését, koppints az Ellenőrzés gombra, majd kapcsold ki a képernyőt, és oldd fel arccal, PIN-kód és ujjlenyomat nélkül.",
+  "Examples": "Példák",
+  "Island cards, gestures and effects": "Kártyák, gesztusok és effektek",
+  "All examples": "Összes példa",
+  "Show in island": "Megjelenítés a szigeten",
+  "Start a real one-minute timer": "Valódi 1 perces időzítő indítása",
+  "Pick a card and try different states. Examples use sample data.": "Válassz kártyát, és próbáld ki az állapotait mintaadatokkal.",
+  "Island and gestures": "Sziget és gesztusok",
+  "Live activities": "Élő tevékenységek",
+  "Communication": "Kommunikáció",
+  "Time and recording": "Idő és felvétel",
+  "Events and panel": "Események és panel",
+  "Expand": "Kibontás",
+  "Collapse": "Összecsukás",
+  "Fluid Milk": "Folyékony értesítés",
+  "Notification tap": "Értesítés megérintése"
 }

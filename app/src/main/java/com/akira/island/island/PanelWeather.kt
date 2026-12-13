@@ -51,13 +51,14 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 @Composable
-internal fun PanelWeather(s: IslandSettings, extras: ExtraSettings, now: Long) {
+internal fun PanelWeather(s: IslandSettings, extras: ExtraSettings, now: Long, sample: WeatherInfo? = null) {
     val weather by WeatherRepo.state.collectAsState()
     val loading by WeatherRepo.loading.collectAsState()
     val error by WeatherRepo.error.collectAsState()
     val locked by IslandBus.locked.collectAsState()
     val scope = rememberCoroutineScope()
-    val details = briefDetails(extras, locked, null, weather, now, loading, error)
+    val details = if (sample != null) briefDetails(extras, false, null, sample, now)
+        else briefDetails(extras, locked, null, weather, now, loading, error)
     val city = details.weatherCity ?: return
     val current = details.weather
     val status = when {

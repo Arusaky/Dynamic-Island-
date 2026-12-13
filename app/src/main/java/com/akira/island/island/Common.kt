@@ -403,7 +403,7 @@ fun RoundButton(
             }
             .clip(CircleShape)
             .background(controlTint(bg))
-            .clickable(interaction, indication = null, onClickLabel = label, role = Role.Button) { haptic(); onClick() },
+            .clickable(interaction, indication = null, enabled = !LocalIslandPreview.current, onClickLabel = label, role = Role.Button) { haptic(); onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, tint = controlTint(fg), modifier = Modifier.size(size * iconScale).graphicsLayer { rotationZ = iconRotation })
@@ -425,7 +425,7 @@ fun PillButton(
         modifier
             .clip(CircleShape)
             .background(controlTint(bg))
-            .clickable { haptic(); onClick() }
+            .clickable(enabled = !LocalIslandPreview.current) { haptic(); onClick() }
             .padding(horizontal = if (compact) 11.dp else 14.dp, vertical = if (compact) 8.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

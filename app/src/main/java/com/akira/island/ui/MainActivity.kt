@@ -236,7 +236,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                         "tab2" -> CapsuleScreen(open)
                         "tab3" -> AppInfoScreen(open)
                         Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
-                        Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
+                        Screen.CARDS.name -> CardsScreen(back, { open(Screen.INSTRUCTION) }, { open(Screen.TESTS) })
                         Screen.EVENTS.name -> EventsScreen(back)
                         Screen.GESTURES.name -> GesturesScreen(back)
                         Screen.LYRICS.name -> LyricsScreen(back)
@@ -257,7 +257,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                         Screen.EFFECTS.name -> EffectsScreen(back)
                         Screen.BANNERS.name -> BannersScreen(back)
                         Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
-                        Screen.TESTS.name -> TestsScreen(back)
+                        Screen.TESTS.name -> TestsScreen(back, open)
                         Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
                         Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
                         Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)

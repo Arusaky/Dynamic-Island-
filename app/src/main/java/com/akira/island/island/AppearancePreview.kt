@@ -9,6 +9,8 @@ import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.animation.core.animateDpAsState
@@ -36,7 +38,7 @@ enum class PreviewScene { IDLE, MUSIC, MESSAGE, TIMER, CHARGING }
 @Composable
 fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, event: Act? = null, notificationStyle: Boolean = false, twoActivities: Boolean = false,
     light: GlassTilt = GlassTilt.Zero, onLight: ((GlassTilt) -> Unit)? = null, fixedViewport: Boolean = false,
-    previewKeyguard: Boolean = false) {
+    previewKeyguard: Boolean = false, expandableEvent: Boolean = false, sampleLyrics: Lyrics? = null) {
     val sampleMedia = remember { MediaInfo("preview", "", "Night Drive", "Alex · Demo", null, previewTrackArtwork, Tints.Lavender,
         180_000, 72_000, SystemClock.elapsedRealtime(), 1f, true, true,
         artworkSecondaryAccent = Color(0xFFF18A9B)) }
@@ -58,13 +60,13 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
     }
     val settings = if (scene == PreviewScene.MESSAGE && !notificationStyle)
         s.copy(messageStyle = if (card) MessageStyle.CARD else MessageStyle.PILL) else s
-    val canExpand = event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING
+    val canExpand = expandableEvent || event == null && scene != PreviewScene.MESSAGE && scene != PreviewScene.CHARGING
     val positioned = canExpand && (settings.softExpansion || fixedViewport)
     val previewLabel = (event as? Act.NoticeA)?.n?.let { sample ->
         listOfNotNull(sample.title.takeIf(String::isNotBlank), sample.caption, sample.state).joinToString(", ").ifBlank { null }
     } ?: tr("Живой пример — действия телефона отключены", "Live preview — phone actions are disabled")
     val lightCallback by rememberUpdatedState(onLight)
-    Box(Modifier.clearAndSetSemantics {
+    Box(Modifier.focusProperties { canFocus = false }.onPreviewKeyEvent { true }.clearAndSetSemantics {
         contentDescription = previewLabel
         testTag = "appearance-preview"
     }.pointerInput(Unit) {
@@ -106,16 +108,16 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                             false, {}, {}, fixedViewport = settings.thirdActivity)
                     }
                 } else if (positioned) {
-                    IslandRow(slot, settings, act, card, null, BatteryInfo(72), false, null, false, {}, {},
+                    IslandRow(slot, settings, act, card, sampleLyrics, BatteryInfo(72, charging = act is Act.ChargingA), false, null, false, {}, {},
                         fixedViewport = fixedViewport)
-                } else IslandBody(act, card && canExpand, settings, null, BatteryInfo(72, false), false, {})
+                } else IslandBody(act, card && canExpand, settings, sampleLyrics, BatteryInfo(72, act is Act.ChargingA), false, {})
             }
         }
     }
 }
 
 /** A small local cover so the Waves backdrop and record label can be previewed offline. */
-private val previewTrackArtwork by lazy {
+internal val previewTrackArtwork by lazy {
     val bitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888)
     val canvas = AndroidCanvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG)

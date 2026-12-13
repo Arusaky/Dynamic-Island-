@@ -945,5 +945,21 @@
   "Spread": "Jangkauan",
   "Softness": "Kelembutan",
   "Pulse": "Denyut",
-  "Brightness balance": "Keseimbangan kecerahan"
+  "Brightness balance": "Keseimbangan kecerahan",
+  "Examples": "Contoh",
+  "Island cards, gestures and effects": "Kartu, gestur, dan efek pulau",
+  "All examples": "Semua contoh",
+  "Show in island": "Tampilkan di pulau",
+  "See it on the examples: Home → Examples.": "Lihat di contoh: Beranda → Contoh.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Di bawah notifikasi messenger ada tombol dari notifikasi itu sendiri. “Balas” membuka kolom ketik langsung di pulau. Saat aplikasi pembayaran menampilkan layar bayar dengan ponsel, pulau menampilkan “Dekatkan ke terminal”, dan setelah membayar — tanda centang dengan jumlahnya. Semua ini bisa dicoba: Beranda → Contoh.",
+  "Start a real one-minute timer": "Mulai pewaktu nyata selama 1 menit",
+  "Pick a card and try different states. Examples use sample data.": "Pilih kartu dan coba berbagai kondisi dengan data contoh.",
+  "Island and gestures": "Pulau dan gestur",
+  "Live activities": "Aktivitas langsung",
+  "Communication": "Komunikasi",
+  "Time and recording": "Waktu dan rekaman",
+  "Events and panel": "Peristiwa dan panel",
+  "More options": "Opsi lainnya",
+  "Fluid Milk": "Notifikasi cair",
+  "Notification tap": "Ketuk notifikasi"
 }

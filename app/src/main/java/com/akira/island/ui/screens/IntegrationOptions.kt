@@ -29,7 +29,7 @@ import com.akira.island.island.liveTint
 import java.util.Locale
 
 @Composable
-internal fun IntegrationOptions(s: IslandSettings) {
+internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
     var show by remember { mutableStateOf(false) }
     val samples = tr("Посмотреть примеры", "See examples")
     var pickFlight by remember { mutableStateOf<Boolean?>(null) }
@@ -60,6 +60,8 @@ internal fun IntegrationOptions(s: IslandSettings) {
                     "Sample data. Tap a capsule for details."))
                 SampleCards(s.reduceEffects)
             }
+        }, dismissButton = {
+            TextButton(onClick = { show = false; onExamples() }) { Text(tr("Все примеры", "All examples")) }
         }, confirmButton = { TextButton(onClick = { show = false }) { Text(tr("Готово", "Done")) } })
 }
 

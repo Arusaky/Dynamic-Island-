@@ -147,18 +147,19 @@ object UpdateChecker {
         extraMs = 2_000,
     )
 
-    /** «Проверка» → «Обновление»: та же карточка, что придёт с новой версией, только понарошку. */
+    /** «Примеры» → «Обновление»: та же карточка, что придёт с новой версией, только понарошку. */
     fun showDemo(context: Context) {
-        download.value = DownloadState.Idle
+        if (download.value !is DownloadState.Idle) return
+        val version = currentVersion(context)
         IslandBus.post(
             Notice(
-                title = tr("Доступна версия 1.7", "Version 1.7 is available"),
+                title = tr("Пример обновления", "Sample update"),
                 icon = Ios.load(context, R.drawable.ios_download),
                 tint = Tints.Lavender,
                 caption = tr("Пример: так придёт новая версия", "Example: a new version arrives"),
                 style = NoticeStyle.UPDATE,
                 appIcon = com.akira.island.service.NotificationIcons.load(context, context.packageName),
-                update = Release("1.7", "", DEMO_APK, "", 0L),
+                update = Release(version, "", DEMO_APK, "", 0L),
                 openPkg = context.packageName,
                 extraMs = 3_500,
             ),

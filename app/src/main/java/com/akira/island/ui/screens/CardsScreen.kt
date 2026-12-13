@@ -46,7 +46,7 @@ import com.akira.island.ui.settingsStrings
 
 /** «Динамические карточки»: что остров показывает, пока это идёт, — по разделам. */
 @Composable
-fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
+fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () -> Unit) {
     val strings = settingsStrings()
     val s by SettingsRepo.state.collectAsState()
     var pickMediaApps by rememberSaveable { mutableStateOf(false) }
@@ -144,7 +144,7 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit) {
                 s.idleNetworkRate, color = Tile.Teal, newFeature = NewFeature.IDLE_NETWORK_RATE) { set { copy(idleNetworkRate = it) } }
         }
 
-        IntegrationOptions(s)
+        IntegrationOptions(s, onExamples)
 
         SectionHeader(strings.getString(R.string.cards_travel_section))
         Group {

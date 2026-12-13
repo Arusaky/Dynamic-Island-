@@ -237,7 +237,7 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !locked) {
+                        .clickable(enabled = !locked && !LocalIslandPreview.current) {
                             if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
                                 if (!badgesOnly) Inbox.remove(item.key)
                                 Controls.collapse()
@@ -344,7 +344,7 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, seco
 @Composable
 private fun MediaLyrics(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, clock: State<Long>) {
     val lines = lyrics?.takeIf { it.key == m.key && s.lyricsEnabled && it.lines.isNotEmpty() }
-    val status by IslandBus.lyricsStatus.collectAsState()
+    val status = if (LocalGallery.current) m.key to LyricsStatus.MISSING else IslandBus.lyricsStatus.collectAsState().value
     if (lines != null) {
         Spacer(Modifier.height(14.dp))
         KaraokeLine(lines, m.positionAt(clock.value), s, m.playing, m.durationMs)

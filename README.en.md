@@ -127,7 +127,7 @@ New versions install over old ones; your settings are kept (from 1.6.0 or older 
 
 Four tabs:
 
-- **Home** («Главная») — the live preview, whether the island is on, **permissions** and **Try it** («Проверка»): every island demo on one screen.
+- **Home** («Главная») — the live preview, whether the island is on, **permissions** and **Examples** («Примеры») with interactive island cards.
 - **Features** («Функции») — what the island shows and how you handle it:
   - **Dynamic cards**, **notifications** and **events** — each can be turned off; notifications also have reply buttons, the number of text lines and the button color: lavender, system, from the avatar or custom.
   - **Lyrics** — in the expanded player.

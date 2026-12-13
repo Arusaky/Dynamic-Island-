@@ -1110,5 +1110,20 @@
   "Spread": "Поширення",
   "Softness": "М’якість",
   "Pulse": "Пульсація",
-  "Brightness balance": "Баланс яскравості"
+  "Brightness balance": "Баланс яскравості",
+  "Examples": "Приклади",
+  "Island cards, gestures and effects": "Картки, жести й ефекти острова",
+  "All examples": "Усі приклади",
+  "Show in island": "Показати в острові",
+  "See it on the examples: Home → Examples.": "Подивіться на прикладах: Дом → Приклади.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Під повідомленням посланника ви отримуєте власні кнопки повідомлення. — Reply — відкриває поле вводу прямо на острові. Коли платіжна програма показує свій телефонний екран оплати, острів показує — Hold near reader — , а після оплати — чека з сумою. Ви можете спробувати все це: Додому → Приклади.",
+  "Start a real one-minute timer": "Запустити таймер на 1 хвилину",
+  "Pick a card and try different states. Examples use sample data.": "Виберіть картку й спробуйте різні стани. Дані в прикладах вигадані.",
+  "Island and gestures": "Острів і жести",
+  "Live activities": "Динамічні картки",
+  "Communication": "Спілкування",
+  "Time and recording": "Час і запис",
+  "Events and panel": "Події та панель",
+  "Fluid Milk": "Рідке сповіщення",
+  "Notification tap": "Натискання на сповіщення"
 }

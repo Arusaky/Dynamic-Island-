@@ -945,5 +945,21 @@
   "Spread": "Portée",
   "Softness": "Douceur",
   "Pulse": "Pulsation",
-  "Brightness balance": "Équilibre de luminosité"
+  "Brightness balance": "Équilibre de luminosité",
+  "Examples": "Exemples",
+  "Island cards, gestures and effects": "Cartes, gestes et effets de l’îlot",
+  "All examples": "Tous les exemples",
+  "Show in island": "Afficher dans l’îlot",
+  "See it on the examples: Home → Examples.": "Voir les exemples : Accueil → Exemples.",
+  "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, and after paying — a check mark with the amount. You can try all of this: Home → Examples.": "Les notifications de messagerie conservent leurs propres boutons. Répondre ouvre un champ de saisie dans l’îlot. Sur l’écran de paiement, l’îlot affiche Approchez du terminal puis, après le paiement, une coche avec le montant. Essayez ces fonctions dans Accueil → Exemples.",
+  "Start a real one-minute timer": "Démarrer un vrai minuteur de 1 minute",
+  "Pick a card and try different states. Examples use sample data.": "Choisissez une carte et testez ses états avec des données fictives.",
+  "Island and gestures": "Îlot et gestes",
+  "Communication": "Communication",
+  "Live activities": "Activités en direct",
+  "Time and recording": "Heure et enregistrement",
+  "Events and panel": "Événements et panneau",
+  "More options": "Autres options",
+  "Fluid Milk": "Notification fluide",
+  "Notification tap": "Appui sur une notification"
 }

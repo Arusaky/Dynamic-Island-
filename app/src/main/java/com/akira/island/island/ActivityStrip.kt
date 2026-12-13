@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import com.akira.island.core.*
 
+internal val LocalGallery = staticCompositionLocalOf { false }
 internal val LocalCycle = compositionLocalOf<List<Act>> { emptyList() }
 internal val LocalQuiet = compositionLocalOf<Set<String>> { emptySet() }
 internal val LocalToggleQuiet = compositionLocalOf<(String) -> Unit> { {} }
@@ -64,7 +65,8 @@ internal fun MinimalGlyph(act: Act, size: Dp) {
 @Composable
 internal fun ActivityStrip(current: Act, enabled: Boolean) {
     if ((!enabled && current !is Act.TimerA) || current.urgent || IslandBus.keyguard.collectAsState().value ||
-        IslandBus.locked.collectAsState().value || LocalIslandPreview.current) return
+        IslandBus.locked.collectAsState().value || (LocalIslandPreview.current && !LocalGallery.current)) return
+    val interactive = !LocalIslandPreview.current
     val items = LocalActivities.current.filter { enabled || it is Act.TimerA }
     val quiet = LocalQuiet.current
     val toggle = LocalToggleQuiet.current
@@ -78,13 +80,13 @@ internal fun ActivityStrip(current: Act, enabled: Boolean) {
                 if (act.id != current.id) {
                     val number = java.text.NumberFormat.getIntegerInstance().format(index + 1)
                     Text("$number · $name", modifier = Modifier.widthIn(48.dp, 150.dp)
-                        .clickable {
+                        .clickable(enabled = interactive) {
                             if (!IslandBus.keyguard.value && !IslandBus.locked.value) Controls.expand(act.id)
                         }.padding(horizontal = 8.dp).wrapContentHeight().heightIn(min = 48.dp).padding(vertical = 12.dp),
                         fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (act.canQuiet && (muted || act.id != current.id)) {
-                    Box(Modifier.size(48.dp).clickable(onClickLabel = action) { toggle(act.id) }
+                    Box(Modifier.size(48.dp).clickable(enabled = interactive, onClickLabel = action) { toggle(act.id) }
                         .semantics { contentDescription = "$action · $name" }, contentAlignment = Alignment.Center) {
                         Icon(if (muted) Icons.Rounded.Restore else Icons.Rounded.RemoveCircleOutline, null,
                             Modifier.size(20.dp), tint = Color(0xffcdc6ff))

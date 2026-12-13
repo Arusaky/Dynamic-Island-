@@ -132,10 +132,10 @@ fun InstructionScreen(onBack: () -> Unit) {
             tr(
                 "Под уведомлением от мессенджера стоят кнопки из самого уведомления. «Ответить» открывает строку ввода прямо в острове. " +
                     "Когда приложение оплаты показывает экран оплаты телефоном, остров показывает «К терминалу», а после оплаты — галочку с суммой. " +
-                    "Всё это можно попробовать: «Главная» → «Проверка».",
+                    "Всё это можно попробовать: «Главная» → «Примеры».",
                 "Under a messenger notification you get the notification's own buttons. “Reply” opens an input field right" +
                     " in the island. When a payment app shows its phone payment screen, the island shows “Hold near reader”, " +
-                    "and after paying — a check mark with the amount. You can try all of this: Home → Try it.",
+                    "and after paying — a check mark with the amount. You can try all of this: Home → Examples.",
             ))
         Step(8, tr("Навигатор", "Navigation"),
             tr(
