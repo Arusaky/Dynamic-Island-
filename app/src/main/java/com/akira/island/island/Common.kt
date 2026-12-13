@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import com.akira.island.core.IslandBus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -46,7 +48,7 @@ import com.akira.island.core.MediaInfo
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -93,8 +95,6 @@ import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import com.akira.island.core.IslandBus
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlinx.coroutines.launch
@@ -139,47 +139,46 @@ fun animDurationMs(s: IslandSettings): Int = 160 + s.durationPercent.coerceIn(0,
 @Composable
 fun rememberNow(periodMs: Long, active: Boolean = true): Long = rememberNowState(periodMs, active).value
 
-/** Can be read in DrawScope, so progress does not recompose or remeasure the player. */
+internal fun untilNextMinute(now: Long): Long = 60_000L - Math.floorMod(now, 60_000L)
+
+/** HH:mm has no seconds. Re-align on wake, clock changes and time zone changes. */
 @Composable
-fun rememberNowState(periodMs: Long, active: Boolean = true): State<Long> {
-    val now = remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(periodMs, active) {
-        while (active) {
-            if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            now.longValue = SystemClock.elapsedRealtime()
-            delay(periodMs)
+internal fun rememberClockMinute(): Long {
+    val revision by IslandBus.screenWakeRevision.collectAsState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var now by remember(revision) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(lifecycle, revision) {
+        lifecycle.whileDrawing {
+            while (true) {
+                val wall = System.currentTimeMillis()
+                now = wall
+                delay(untilNextMinute(wall))
+            }
         }
     }
     return now
 }
 
-/**
- * Время для живых украшений — эквалайзера, свечения: обновляется с частотой из «Эффектов» (по умолчанию 60 раз
- * в секунду) и только пока горит экран. Музыка играет часами, и с полной частотой экрана остров перерисовывался бы
- * до 120 раз в секунду всё это время — телефон грелся. 60 кадров на глаз так же плавно, а работы вдвое меньше.
- * Между кадрами корутина спит почти до следующего нужного, а не просыпается на каждом кадре экрана.
- * Читать значение нужно при рисовании, тогда меняется только картинка.
- */
+/** Can be read in DrawScope, so progress does not recompose or remeasure the player. */
 @Composable
-fun rememberFxClock(active: Boolean): State<Long> {
-    val time = remember { mutableLongStateOf(0L) }
-    LaunchedEffect(active) {
-        var last = 0L
-        while (active) {
-            if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            val fps = SettingsRepo.current.fxRate.fps
-            val step = if (fps > 0) 1000L / fps else 0L
-            // Кадр экрана раньше срока пропускаем: на 120 Гц при 60 кадрах рисуется каждый второй
-            withInfiniteAnimationFrameMillis { t ->
-                if (t - last >= step - 3) {
-                    time.longValue = t
-                    last = t
-                }
+fun rememberNowState(periodMs: Long, active: Boolean = true): State<Long> {
+    return rememberUiTime(periodMs, active, wall = false)
+}
+
+@Composable
+private fun rememberUiTime(periodMs: Long, active: Boolean, wall: Boolean): State<Long> {
+    fun readClock() = if (wall) System.currentTimeMillis() else SystemClock.elapsedRealtime()
+    val now = remember(wall) { mutableLongStateOf(readClock()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, periodMs, active, wall) {
+        if (active) lifecycle.whileDrawing {
+            while (true) {
+                now.longValue = readClock()
+                delay(periodMs.coerceAtLeast(1L))
             }
-            if (step > 0) delay(step - 6)
         }
     }
-    return time
+    return now
 }
 
 /**
@@ -194,15 +193,7 @@ fun pingPong(t: Long, halfMs: Int): Float {
 /** То же для настенных часов (System.currentTimeMillis). */
 @Composable
 fun rememberWallNow(periodMs: Long, active: Boolean = true): Long {
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs, active) {
-        while (active) {
-            if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            now = System.currentTimeMillis()
-            delay(periodMs)
-        }
-    }
-    return now
+    return rememberUiTime(periodMs, active, wall = true).value
 }
 
 @Composable

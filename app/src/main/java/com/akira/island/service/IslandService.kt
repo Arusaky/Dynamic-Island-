@@ -135,6 +135,7 @@ class IslandService : AccessibilityService() {
     private var screenRotation = Surface.ROTATION_0
     private val tiltListener = object : SensorEventListener {
         override fun onSensorChanged(e: SensorEvent) {
+            if (!tiltOn) return
             val next = tiltFilter.update(glassTiltFromGravity(e.values[0], e.values[1], screenRotation,
                 IslandBus.contentRotation.value), e.timestamp)
             val previous = IslandBus.glassTilt.value
@@ -145,6 +146,7 @@ class IslandService : AccessibilityService() {
     }
 
     private var visible = true
+    private var islandVisible = false
     private var body = Rect.Zero
     private var bubble = Rect.Zero
     private var banner = Rect.Zero
@@ -395,6 +397,10 @@ class IslandService : AccessibilityService() {
                                 onBodyBounds = { r -> val q = r.snapped(); if (q != body) { body = q; onBoundsChanged() } },
                                 onBubbleBounds = { r -> val q = r.snapped(); if (q != bubble) { bubble = q; onBoundsChanged() } },
                                 onBannerBounds = { r -> val q = r.snapped(); if (q != banner) { banner = q; scheduleTouchWindow() } },
+                                onIslandVisible = { shown ->
+                                    islandVisible = shown
+                                    refreshTilt()
+                                },
                                 onIdleNetworkVisible = { NetworkRates.idleVisible.value = it },
                                 rotation = rotation,
                                 onBackdropSampler = { sampler ->
@@ -730,7 +736,7 @@ class IslandService : AccessibilityService() {
 
     private fun refreshTilt() {
         val s = SettingsRepo.current.forPowerSave(IslandBus.powerSave.value)
-        setTiltEnabled(visible && s.liquidGlass && s.enabled && !s.reduceEffects && IslandBus.screenOn.value)
+        setTiltEnabled(visible && islandVisible && s.liquidGlass && s.enabled && !s.reduceEffects && IslandBus.screenOn.value)
     }
 
     private fun setTiltEnabled(on: Boolean) {

@@ -60,8 +60,8 @@ class SystemEvents(private val context: Context) {
             if (IslandBus.battery.value.charging) main.postDelayed(this, 15_000)
         }
     }
-    private var vpnState: Boolean? = null
-    private var debugState: Pair<Boolean?, Boolean?>? = null
+    private val vpnState = ConnectionBaseline<Boolean>()
+    private val debugState = ConnectionBaseline<Pair<Boolean?, Boolean?>>()
     private var connectionJob: kotlinx.coroutines.Job? = null
     private val s get() = SettingsRepo.current
     private val chargeCue = Runnable {
@@ -114,12 +114,18 @@ class SystemEvents(private val context: Context) {
         }
     }
 
+    private val vpnRefresh = Runnable { if (active) readVpn(announce = true) }
+
     private val vpnCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { main.post { if (active) readVpn(announce = true) } }
-        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            main.post { if (active) readVpn(announce = true) }
+        private fun refresh() {
+            main.removeCallbacks(vpnRefresh)
+            main.post(vpnRefresh)
         }
-        override fun onLost(network: Network) { main.post { if (active) readVpn(announce = true) } }
+        override fun onAvailable(network: Network) = refresh()
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            refresh()
+        }
+        override fun onLost(network: Network) { refresh() }
     }
 
     @Suppress("DEPRECATION")
@@ -130,14 +136,13 @@ class SystemEvents(private val context: Context) {
                 manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
             }
         }.getOrNull()
-        val previous = vpnState
-        vpnState = next
+        val previous = vpnState.sample(next, s.enabled)
         SystemEventObservation.state.value = SystemEventObservation.state.value.copy(vpn = next)
         if (announce && eventChanged(previous, next)) connectionNotice(s.evVpn, ConnectionEvent.VPN.notice(next == true))
     }
 
     private val debuggingObserver = object : ContentObserver(main) {
-        override fun onChange(selfChange: Boolean) = readDebugging(announce = true)
+        override fun onChange(selfChange: Boolean) { if (active) readDebugging(announce = true) }
     }
 
     private val brightnessObserver = object : ContentObserver(main) {
@@ -197,19 +202,6 @@ class SystemEvents(private val context: Context) {
         }
         readVpn(announce = false)
         readDebugging(announce = false)
-        connectionJob = IslandBus.scope.launch {
-            combine(SettingsRepo.state, IslandBus.screenOn, IslandBus.powerSave) { settings, screen, saving ->
-                if (screen && (settings.evVpn || settings.evDebugging)) {
-                    if (saving && settings.batterySaver) 10_000L else 2_000L
-                } else 0L
-            }.distinctUntilChanged().collectLatest { interval ->
-                if (interval > 0) while (active) {
-                    if (s.evVpn) readVpn(announce = true)
-                    if (s.evDebugging) readDebugging(announce = true)
-                    delay(interval)
-                }
-            }
-        }
         listOf(Settings.Global.ADB_ENABLED, WIRELESS_DEBUGGING).forEach { key ->
             runCatching { context.contentResolver.registerContentObserver(Settings.Global.getUriFor(key), false, debuggingObserver) }
         }
@@ -227,6 +219,25 @@ class SystemEvents(private val context: Context) {
             )
         }
 
+        // Some devices silently miss callbacks even after successful registration.
+        connectionJob = IslandBus.scope.launch {
+            combine(SettingsRepo.state, IslandBus.screenOn, IslandBus.powerSave) { settings, screen, saving ->
+                settings.enabled to connectionWatch(settings.enabled && screen, settings.evVpn,
+                    settings.evDebugging, saving && settings.batterySaver)
+            }.distinctUntilChanged().collectLatest { (enabled, watch) ->
+                if (!enabled) {
+                    vpnState.clear()
+                    debugState.clear()
+                }
+                if (watch == null) return@collectLatest
+                while (active) {
+                    if (watch.vpn) readVpn(announce = true)
+                    if (watch.debug) readDebugging(announce = true)
+                    delay(watch.intervalMs)
+                }
+            }
+        }
+
         runCatching {
             connectivity?.registerNetworkCallback(
                 NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(),
@@ -237,6 +248,7 @@ class SystemEvents(private val context: Context) {
 
     fun stop() {
         active = false
+        main.removeCallbacks(vpnRefresh)
         main.removeCallbacks(chargeCue)
         IslandBus.chargingPulse.value = null
         HotspotMonitor.broadcastStopped()
@@ -440,8 +452,7 @@ class SystemEvents(private val context: Context) {
         // A missing/denied setting is unknown. A default false hid unsupported readings.
         fun read(key: String): Boolean? = runCatching { Settings.Global.getInt(context.contentResolver, key) != 0 }.getOrNull()
         val next = read(Settings.Global.ADB_ENABLED) to read(WIRELESS_DEBUGGING)
-        val old = debugState
-        debugState = next
+        val old = debugState.sample(next, s.enabled)
         SystemEventObservation.state.value = SystemEventObservation.state.value.copy(usbDebug = next.first, wirelessDebug = next.second)
         if (!announce || old == null) return
         if (eventChanged(old.first, next.first)) connectionNotice(s.evDebugging, ConnectionEvent.USB_DEBUG.notice(next.first == true))

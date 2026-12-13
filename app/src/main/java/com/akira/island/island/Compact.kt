@@ -219,7 +219,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                     right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
                 )
             } else if (s.idleClockBattery) {
-                val now = rememberWallNow(1000)
+                val now = rememberClockMinute()
                 val context = LocalContext.current
                 CompactRow(h, gap, side,
                     left = {

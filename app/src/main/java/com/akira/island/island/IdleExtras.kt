@@ -49,10 +49,13 @@ fun IdleExtras(s: IslandSettings) {
             val maximum = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
             var volume by remember { mutableFloatStateOf((audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).toFloat()) }
             var changingVolume by remember { mutableStateOf(false) }
-            LaunchedEffect(audio) {
-                while (true) {
-                    if (!changingVolume) volume = runCatching { audio?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: volume }.getOrDefault(volume)
-                    kotlinx.coroutines.delay(1000)
+            val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+            LaunchedEffect(audio, lifecycle) {
+                lifecycle.whileDrawing {
+                    while (true) {
+                        if (!changingVolume) volume = runCatching { audio?.getStreamVolume(AudioManager.STREAM_MUSIC)?.toFloat() ?: volume }.getOrDefault(volume)
+                        kotlinx.coroutines.delay(1000)
+                    }
                 }
             }
             Text(tr("Громкость мультимедиа", "Media volume"), color = Color.White, fontSize = 13.sp)

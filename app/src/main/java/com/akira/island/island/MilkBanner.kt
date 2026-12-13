@@ -42,7 +42,7 @@ import kotlinx.coroutines.delay
 /** The capsule and bubble remain independent siblings above this layer. */
 @Composable
 internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBounds: (Rect) -> Unit,
-    preview: Boolean = false) {
+    preview: Boolean = false, anchorProvider: (() -> Rect)? = null) {
     var shown by remember { mutableStateOf<Notice?>(null) }
     val latest by rememberUpdatedState(target)
     var measured by remember { mutableIntStateOf(0) }
@@ -87,8 +87,9 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val density = LocalDensity.current
     val safe = if (preview) 0.dp else maxOf(statusBarHeight(),
         with(density) { WindowInsets.displayCutout.getTop(this).toDp() }) + ISLAND_PAD_DP.dp - s.topOffsetDp.dp
-    val attached = !anchor.isEmpty
-    val top = if (attached) with(density) { anchor.bottom.toDp() } else safe.coerceAtLeast(0.dp)
+    val currentAnchor = anchorProvider?.invoke() ?: anchor
+    val attached = !currentAnchor.isEmpty
+    val top = if (attached) with(density) { currentAnchor.bottom.toDp() } else safe.coerceAtLeast(0.dp)
     val y = maxOf(top + 14.dp, safe + 6.dp)
     val dark = isSystemInDarkTheme()
     val ink = if (dark) Color(0xfffafafc) else Color(0xff17171b)
@@ -96,7 +97,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val content = if (enabled) Modifier else Modifier.clearAndSetSemantics {}
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = y), contentAlignment = Alignment.TopCenter) {
         val width = minOf(480.dp, maxWidth * .94f, (maxWidth - 24.dp).coerceAtLeast(1.dp))
-        val anchorX = if (attached) anchor.center.x else with(density) {
+        val anchorX = if (attached) currentAnchor.center.x else with(density) {
             (maxWidth / 2 + s.offsetXDp.dp).coerceIn(0.dp, maxWidth).toPx()
         }
         val origin = anchorX - with(density) { ((maxWidth - width) / 2).toPx() }

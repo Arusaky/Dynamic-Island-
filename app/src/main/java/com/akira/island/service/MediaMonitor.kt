@@ -97,8 +97,23 @@ class MediaMonitor(private val context: Context) {
     private var lyricsKey: String? = null
     private var pendingHideKey: String? = null
 
+    // Playback and metadata callbacks often arrive in the same main-loop turn. Read the
+    // latest controller snapshot once, without delaying transport commands or session removal.
+    private var refreshQueued = false
+    private val refreshTask = Runnable {
+        refreshQueued = false
+        if (started) refresh()
+    }
+    private fun cancelRefresh() {
+        if (refreshQueued) handler.removeCallbacks(refreshTask)
+        refreshQueued = false
+    }
+    private fun queueRefresh() {
+        if (started && !refreshQueued) refreshQueued = handler.post(refreshTask)
+    }
+
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        bind((list.orEmpty() + notificationSessions.values).distinctBy { it.sessionToken })
+        if (started) bind((list.orEmpty() + notificationSessions.values).distinctBy { it.sessionToken })
     }
 
     fun start() {
@@ -147,6 +162,7 @@ class MediaMonitor(private val context: Context) {
 
     fun stop() {
         started = false
+        cancelRefresh()
         notificationSessions.clear()
         spotifyNotices.clear()
         excludedCaptures.clear()
@@ -210,9 +226,10 @@ class MediaMonitor(private val context: Context) {
                 return@forEach
             }
             val cb = object : MediaController.Callback() {
-                override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
-                override fun onMetadataChanged(metadata: MediaMetadata?) = refresh()
+                override fun onPlaybackStateChanged(state: PlaybackState?) = queueRefresh()
+                override fun onMetadataChanged(metadata: MediaMetadata?) = queueRefresh()
                 override fun onSessionDestroyed() {
+                    if (!started) return
                     notificationSessions.entries.removeAll { it.value.sessionToken == c.sessionToken }
                     spotifyNotices.entries.removeAll { it.value.session == c.sessionToken }
                     val remaining = bound.map { it.first }.filter { it.sessionToken != c.sessionToken }
@@ -233,6 +250,7 @@ class MediaMonitor(private val context: Context) {
     }
 
     private fun refresh(metadataGraceExpired: Boolean = false) {
+        cancelRefresh()
         val recordingPackages = IslandBus.chrono.value.values.asSequence().filter { it.isRecording }.map { it.pkg }.toSet()
         val settings = SettingsRepo.current
         val controllers = bound.map { it.first }.filter {

@@ -199,6 +199,7 @@ fun IslandOverlay(
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
     rotation: Int = 0,
+    onIslandVisible: ((Boolean) -> Unit)? = null,
 ) {
     val saved by SettingsRepo.state.collectAsState()
     val powerSave by IslandBus.powerSave.collectAsState()
@@ -418,15 +419,15 @@ fun IslandOverlay(
 
     // Пока двигают ползунок «Ширина с активностью», на острове пример: стрелка и метры
     val previewUntil by IslandBus.widthPreviewUntil.collectAsState()
-    var previewNow by remember { mutableLongStateOf(0L) }
-    LaunchedEffect(previewUntil) {
-        while (true) {
-            previewNow = android.os.SystemClock.elapsedRealtime()
-            if (previewNow >= previewUntil) break
-            delay(250)
+    var previewing by remember(previewUntil, wakeRevision) {
+        mutableStateOf(previewUntil > SystemClock.elapsedRealtime())
+    }
+    LaunchedEffect(previewUntil, wakeRevision) {
+        if (previewing) {
+            delay((previewUntil - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+            previewing = false
         }
     }
-    val previewing = previewNow < previewUntil
 
     // Во время подгонки размера показываем только пустую красную капсулу
     val primary = when {
@@ -496,6 +497,7 @@ fun IslandOverlay(
     val timedHidden = autoHideEligible && idleTimedOut
     // Explicitly hiding the empty capsule retains its previous non-interactive behavior.
     val hidden = timedHidden || s.hideIdle && primary is Act.Idle && secondary == null && !showExpanded && !calibrating && !(s.evLock && keyguard)
+    LaunchedEffect(hidden, onIslandVisible) { onIslandVisible?.invoke(!hidden) }
     val idleRateVisible = s.idleNetworkRate && !hidden && !showExpanded && !keyguard && !calibrating &&
         !(s.collapseOnShade && shadeOpen) && primary is Act.Idle
     if (onIdleNetworkVisible != null) {
@@ -534,14 +536,16 @@ fun IslandOverlay(
         val showingMilkDetail = milkDetail && primary is Act.NoticeA && primary.n.id == banner?.id
         if (s.messageStyle == MessageStyle.MILK && !showingMilkDetail && !privateScreen && s.cardMessages && screenOn &&
             !calibrating && !shadeOpen && !minimal && !incoming && mode == ContextMode.NORMAL) {
-            val rect = body.value
-            val local = when {
-                hidden || rect.isEmpty -> Rect.Zero
-                rotation < 0 -> Rect(viewport.width - rect.bottom, rect.left, viewport.width - rect.top, rect.right)
-                rotation > 0 -> Rect(rect.top, viewport.height - rect.right, rect.bottom, viewport.height - rect.left)
-                else -> rect
-            }
-            MilkBanner(banner, s, local, onBannerBounds)
+            // Only observe animated bounds while a notification is actually being drawn.
+            MilkBanner(banner, s, Rect.Zero, onBannerBounds, anchorProvider = {
+                val rect = body.value
+                when {
+                    hidden || rect.isEmpty -> Rect.Zero
+                    rotation < 0 -> Rect(viewport.width - rect.bottom, rect.left, viewport.width - rect.top, rect.right)
+                    rotation > 0 -> Rect(rect.top, viewport.height - rect.right, rect.bottom, viewport.height - rect.left)
+                    else -> rect
+                }
+            })
         }
         // Оплата: волны NFC и вспышка успеха вокруг острова, как в ролике
         if (!calibrating) PayEffects(primary, { body.value }, s)

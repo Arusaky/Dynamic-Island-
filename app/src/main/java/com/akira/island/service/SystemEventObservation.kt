@@ -46,3 +46,26 @@ enum class ConnectionEvent {
     fun notice(on: Boolean) = Notice(title, if (on) tr("Вкл", "On") else tr("Выкл", "Off"), icon,
         if (!on) Tints.Gray else if (this == VPN || this == HOTSPOT) Tints.Blue else Tints.Teal)
 }
+
+internal data class ConnectionWatch(val vpn: Boolean, val debug: Boolean, val intervalMs: Long)
+
+internal fun connectionWatch(
+    enabled: Boolean, vpn: Boolean, debug: Boolean,
+    saving: Boolean,
+): ConnectionWatch? {
+    if (!enabled || (!vpn && !debug)) return null
+    return ConnectionWatch(vpn, debug, if (saving) 10_000L else 2_000L)
+}
+
+/** A master switch cycle invalidates comparisons. A screen sleep alone preserves the baseline. */
+internal class ConnectionBaseline<T> {
+    private var last: T? = null
+
+    fun clear() { last = null }
+
+    fun sample(next: T?, enabled: Boolean): T? {
+        val previous = last
+        last = if (enabled) next else null
+        return if (enabled) previous else null
+    }
+}

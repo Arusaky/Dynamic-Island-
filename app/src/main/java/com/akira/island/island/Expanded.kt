@@ -336,7 +336,9 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
 /** Only the lyric/timeline subtree ticks; artwork, title and playback controls stay outside it. */
 @Composable
 private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, secondaryText: Color) {
-    val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100, active = m.playing)
+    val timedLyrics = s.lyricsEnabled && lyrics != null && lyrics.key == m.key && lyrics.lines.isNotEmpty()
+    val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100,
+        active = m.playing && (m.durationMs > 0 || timedLyrics))
     MediaLyrics(m, s, lyrics, clock)
     if (m.durationMs > 0) MediaSeek(m, clock, secondaryText, s)
 }
@@ -929,7 +931,9 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val context = LocalContext.current
     val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
     val locked by IslandBus.locked.collectAsState()
-    val now = rememberWallNow(1000)
+    val alarm by IslandBus.nextAlarm.collectAsState()
+    // The analog dial and alarm countdown can change between wall-clock minute boundaries.
+    val now = if (extras.briefEnabled || alarm != null) rememberWallNow(1000) else rememberClockMinute()
     val time = DateFormat.getTimeFormat(context).format(Date(now))
     // «Пятница, 24 октября» или «Friday, October 24» — на языке острова
     val pattern = when (Lang.code) {
@@ -939,7 +943,6 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     }
     val date = SimpleDateFormat(pattern, Lang.locale).format(Date(now))
         .replaceFirstChar { it.titlecase(Lang.locale) }
-    val alarm by IslandBus.nextAlarm.collectAsState()
     val weatherInMenu = !extras.briefEnabled && extras.weatherEnabled && extras.weatherCity.isNotBlank() && !locked
     val scroll = rememberScrollState()
     Column(Modifier.verticalScroll(scroll, enabled = scroll.maxValue > 0).testTag("expanded-idle-menu")) {

@@ -62,7 +62,7 @@ private fun rememberSpin(playing: Boolean, animate: Boolean, periodMs: Float): S
     val clock = rememberFxClock(animate && (spinning || speed.value > 0.002f))
     val angle = remember { mutableFloatStateOf(0f) }
     val currentSpeed by rememberUpdatedState(speed)
-    LaunchedEffect(periodMs) {
+    LaunchedEffect(periodMs, clock) {
         var last = 0L
         snapshotFlow { clock.value }.collect { t ->
             // После паузы часы возвращаются скачком — за раз никогда не продвигаемся больше чем на мгновение
