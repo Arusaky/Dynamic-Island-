@@ -19,8 +19,8 @@ internal fun ActivityOptions(s: IslandSettings) {
                 "Return after a call or alarm. Expand to select a task or reduce it to a dot."),
             s.activityQueue, color = Tile.Purple) { SettingsRepo.update { copy(activityQueue = it) } }
         GroupToggle(Pos.Middle, Icons.Rounded.TouchApp, tr("Жесты как на iPhone", "iPhone gestures"),
-            tr("Касание открывает источник, удержание — карточку. Свои жесты сохранятся.",
-                "Tap to open the source, hold for details. Your bindings stay saved."),
+            tr("Удерживайте активность, чтобы открыть приложение. Касание раскрывает остров.",
+                "Hold an activity to open its app. Tap to expand the island."),
             s.phoneGestures, color = Tile.Blue) { SettingsRepo.update { copy(phoneGestures = it) } }
         GroupToggle(Pos.Middle, Icons.Rounded.ScreenRotation, tr("Минимум у камеры", "Minimal at camera"),
             tr("В альбомном режиме «У камеры» оставлять только значок", "Just a glyph in landscape At the camera mode"),

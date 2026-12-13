@@ -22,6 +22,7 @@ import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
@@ -76,6 +77,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     SideEffect { if (shown?.message?.key == m.key && target != null) shown = n }
     val replying = !preview && IslandBus.reply.collectAsState().value != null
     val enabled = ready && target?.id == n.id && !preview
+    val inlineDetail = enabled && IslandBus.messageDetail.collectAsState().value
     val bounds by rememberUpdatedState(onBounds)
     var area by remember { mutableStateOf(Rect.Zero) }
     DisposableEffect(enabled, area) {
@@ -141,11 +143,19 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                 }
                 drawPath(silhouette, surface)
                 drawPath(silhouette, Color.White.copy(alpha = .32f), style = edge)
-                clipPath(silhouette) { this@onDrawWithContent.drawContent() }
+                clipPath(silhouette) {
+                    translate(left = x - size.width / 2, top = y0) {
+                        scale(minOf(pose.width, pose.height), pivot = Offset(size.width / 2, 0f)) {
+                            this@onDrawWithContent.drawContent()
+                        }
+                    }
+                }
             }
         }
         val context = LocalContext.current
-        Column(Modifier.width(width).onGloballyPositioned { area = it.boundsInWindow(); measured = it.size.height }.then(shape).then(content)
+        Column(Modifier.width(width).onGloballyPositioned { area = it.boundsInWindow(); measured = it.size.height }.then(shape)
+            .graphicsLayer { alpha = milkPose(rise.value, attached).foreground * swap.value }
+            .then(content)
             .pointerInput(n.id, enabled) {
                 if (enabled) {
                     var drag = 0f
@@ -153,37 +163,32 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                         if (drag < -24.dp.toPx() && IslandBus.notice.value?.id == n.id) IslandBus.notice.value = null
                     }) { _, dy -> drag += dy }
                 }
+            }.clickable(enabled = enabled && !replying && s.tapAction != TapAction.NOTHING,
+                onClickLabel = if (inlineDetail && s.tapAction == TapAction.EXPAND) TapAction.OPEN_APP.title else s.tapAction.title) {
+                handleMessageTap(context, n, s.tapAction)
             }.padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(enabled = enabled && !replying && m.intent != null) {
-                    if (IslandBus.notice.value?.id == n.id &&
-                        Controls.openNotificationTarget(context, m.intent, m.pkg)) {
-                        IslandBus.notice.value = null
-                    }
-                }, verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (s.messageIconMode != MessageIconMode.NONE) {
-                    Box(Modifier.graphicsLayer { alpha = milkPose(rise.value, attached).avatar * swap.value }) {
-                        NotifIcon(if (s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
-                            n, 40.dp, surface, s.notificationShape)
-                    }
+                    NotifIcon(if (s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
+                        n, 40.dp, surface, s.notificationShape)
                     Spacer(Modifier.width(10.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(n.title, Modifier.graphicsLayer { alpha = rise.value.phase(.66f, .88f) * swap.value },
+                    if (inlineDetail) Text(m.appName, fontSize = 12.sp, color = ink.copy(alpha = .7f),
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(n.title,
                         color = ink, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 19.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (m.text.isNotBlank()) Text(m.text, Modifier.graphicsLayer { alpha = rise.value.phase(.72f, .94f) * swap.value },
+                    if (m.text.isNotBlank()) Text(m.text,
                         color = ink, fontSize = 14.sp, lineHeight = 18.sp,
-                        maxLines = s.msgLines.coerceIn(1, 6), overflow = TextOverflow.Ellipsis)
+                        maxLines = if (inlineDetail) 12 else s.msgLines.coerceIn(1, 6), overflow = TextOverflow.Ellipsis)
                 }
             }
             val action = m.actions.singleOrNull { it.isReply && it.inputs.all { i -> i.allowFreeFormInput } &&
                 it.intent.creatorPackage == m.pkg && it.intent.creatorUserHandle == android.os.Process.myUserHandle() &&
                 (android.os.Build.VERSION.SDK_INT < 31 || !it.intent.isImmutable) }
             if (preview && s.msgActions) {
-                Box(Modifier.fillMaxWidth().height(48.dp).graphicsLayer {
-                    alpha = rise.value.phase(.60f, .82f) * swap.value
-                }, contentAlignment = Alignment.Center) {
+                Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
                     Row(Modifier.background(ink.copy(alpha = .08f), CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(17.dp), tint = ink)
@@ -193,9 +198,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                 }
             }
             if (!preview && action != null && s.msgActions) key(n.id) {
-                Column(Modifier.graphicsLayer { alpha = rise.value.phase(.60f, .82f) * swap.value }) {
-                    MilkReply(n.id, m.key, action, enabled, ink, instant)
-                }
+                MilkReply(n.id, m.key, action, enabled, ink, instant)
             }
         }
     }

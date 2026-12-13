@@ -111,13 +111,6 @@ fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationS
     }
 }
 
-/** Проявление и таяние содержимого острова: та же скорость, что у формы, но быстрее и без отскока. */
-fun <T> fadeSpec(s: IslandSettings): FiniteAnimationSpec<T> = when (s.expandStyle) {
-    ExpandStyle.INSTANT -> snap()
-    ExpandStyle.SOFT, ExpandStyle.HYPEROS -> tween(animDurationMs(s) / 2)
-    else -> spring(stiffness = animStiffness(s) * 6f)
-}
-
 /** Жёсткость пружины в ролике (damping 12, stiffness 190, mass 0.85): остров перетекает за полсекунды с перелётом. */
 private const val VIDEO_STIFFNESS = 223f
 

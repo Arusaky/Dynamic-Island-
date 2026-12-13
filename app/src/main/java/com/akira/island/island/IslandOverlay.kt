@@ -125,6 +125,7 @@ import com.akira.island.core.ChronoInfo
 import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
 import com.akira.island.core.Lyrics
+import com.akira.island.core.Notice
 import com.akira.island.core.NoticeStyle
 import com.akira.island.core.RecordingKind
 import com.akira.island.core.Tints
@@ -147,7 +148,6 @@ import com.akira.island.service.PayMonitor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sqrt
 
 /** Пример активности для подбора ширины: стрелка направо и «300 м». */
 private val WidthDemo = com.akira.island.core.LiveInfo(
@@ -334,6 +334,7 @@ fun IslandOverlay(
     val allowedLive = liveActive.filter { it.followed == null && (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val allowedProgress = progress.values.filter { (!it.experimentalOnly || s.structuredCards) && it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val milk = s.messageStyle == MessageStyle.MILK && notice?.style == NoticeStyle.MESSAGE && notice?.message != null
+    val milkDetail = milk && IslandBus.messageDetail.collectAsState().value
     val banner = notice?.takeIf {
         milk && s.cardMessages && !privateScreen && screenOn && !minimal && mode == ContextMode.NORMAL &&
             !calibrating && !shadeOpen && call?.incoming != true && timers.none { t -> t.ringing } &&
@@ -343,7 +344,7 @@ fun IslandOverlay(
     val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
-        notice?.takeUnless { milk }?.takeIf {
+        notice?.takeUnless { milk && (!milkDetail || banner == null) }?.takeIf {
             (!minimal && mode == ContextMode.NORMAL && (it.live == null || !privateScreen &&
                 s.cardLive && (!it.live.experimentalOnly || s.structuredCards) &&
                 (it.live.instance == 0L || live[it.live.key]?.instance == it.live.instance) &&
@@ -529,7 +530,9 @@ fun IslandOverlay(
     // Остров меряется по своему размеру, а не по окну, и стоит сверху по центру окна
     var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }, contentAlignment = Alignment.TopCenter) {
-        if (s.messageStyle == MessageStyle.MILK && !privateScreen && s.cardMessages && screenOn &&
+        // An ongoing call or payment can own the main slot even after a request for details.
+        val showingMilkDetail = milkDetail && primary is Act.NoticeA && primary.n.id == banner?.id
+        if (s.messageStyle == MessageStyle.MILK && !showingMilkDetail && !privateScreen && s.cardMessages && screenOn &&
             !calibrating && !shadeOpen && !minimal && !incoming && mode == ContextMode.NORMAL) {
             val rect = body.value
             val local = when {
@@ -793,7 +796,7 @@ internal fun IslandBody(
         else -> activeHeight(s) / 2
     }
     val realDetail by IslandBus.messageDetail.collectAsState()
-    val detail = realDetail && !preview
+    val detail = realDetail && !preview && primary is Act.NoticeA && primary.n.message != null
     val large = s.usesCardSurface(expanded, (primary as? Act.NoticeA)?.n?.style, detail)
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
@@ -891,7 +894,7 @@ internal fun IslandBody(
 
     // Короткая пилюля (режим звука) вздрагивает вбок, как остров на iPhone при переключении «Звонок/Бесшумно»
     val shake = remember { Animatable(0f) }
-    val pillId = (primary as? Act.NoticeA)?.n?.takeIf { it.style == NoticeStyle.PILL }?.id
+    val pillId = (primary as? Act.NoticeA)?.n?.takeIf { it.style == NoticeStyle.PILL && it.state != null }?.id
     val shakeEnabled = s.fxShake && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
     LaunchedEffect(pillId, shakeEnabled) {
         if (pillId != null && shakeEnabled) {
@@ -902,9 +905,8 @@ internal fun IslandBody(
 
     val current by rememberUpdatedState(primary)
     val isExpanded by rememberUpdatedState(expanded)
-    val settings by rememberUpdatedState(remember(s) {
-        if (s.phoneGestures) s.copy(tapAction = TapAction.OPEN_APP, longPressAction = TapAction.EXPAND) else s
-    })
+    val settings by rememberUpdatedState(s)
+    val holdSource = s.phoneGestures && !primary.transient && !primary.urgent && primary.pkg != null
     val realEgg by IslandBus.egg.collectAsState()
     val egg = realEgg && !preview
     // Native material follows the drawn contour, including spring/drag transforms.
@@ -989,9 +991,9 @@ internal fun IslandBody(
                     }
                 }
             }
-            .pointerInput(s.doubleTapAction != TapAction.NOTHING, s.phoneGestures, s.longPressAction != TapAction.NOTHING, scene, gestureNotice) {
+            .pointerInput(s.doubleTapAction != TapAction.NOTHING, holdSource, s.longPressAction != TapAction.NOTHING, scene, gestureNotice) {
                 val doubleOn = settings.doubleTapAction != TapAction.NOTHING
-                val longOn = settings.longPressAction != TapAction.NOTHING
+                val longOn = holdSource || settings.longPressAction != TapAction.NOTHING
                 val onDouble: ((Offset) -> Unit)? = if (!doubleOn) null else {
                     { _: Offset ->
                         haptic()
@@ -1001,7 +1003,8 @@ internal fun IslandBody(
                 val onLong: ((Offset) -> Unit)? = if (!longOn) null else {
                     { _: Offset ->
                         haptic()
-                        perform(context, settings.longPressAction, current)
+                        if (holdSource) openActivitySource(context, current)
+                        else perform(context, settings.longPressAction, current)
                     }
                 }
                 detectTapGestures(
@@ -1089,12 +1092,10 @@ internal fun IslandBody(
             }),
     ) {
         // Keep live updates such as track position in the same scene.
-        val widths = remember {
-            object : LinkedHashMap<Frame, Int>(16, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Frame, Int>?) = size > 16
-            }
-        }
+        val liquid = s.liquidExpand && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
+        val viewport = remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         frames.AnimatedContent(
+            modifier = if (liquid) Modifier.onSizeChanged { viewport.value = it } else Modifier,
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
                 val resizing = initialState.expanded != targetState.expanded
@@ -1106,11 +1107,11 @@ internal fun IslandBody(
                         val half = if (s.reduceEffects) 0 else 120
                         fadeIn(tween(half, delayMillis = half)) togetherWith fadeOut(tween(half))
                     }
+                    liquid && (resizing || !targetState.expanded) -> EnterTransition.None togetherWith ExitTransition.None
                     softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
                     s.notch || s.expandStyle == ExpandStyle.HYPEROS ->
                         fadeIn(tween(140, easing = ExpoOut)) togetherWith fadeOut(tween(155))
-                    s.liquidExpand -> EnterTransition.None togetherWith ExitTransition.None
                     else -> classicChange(s)
                 }
                 change.using(SizeTransform(clip = true) { _, _ ->
@@ -1125,9 +1126,9 @@ internal fun IslandBody(
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
+                liquid -> liquidFlow(frame, frames, viewport, s)
                 s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
                 s.notch || s.expandStyle == ExpandStyle.INSTANT || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
-                s.liquidExpand -> liquidFlow(frame, frames, widths, s)
                 else -> classicFlow(s)
             }
             val fitAtCamera = if (frame.expanded && s.expandStyle == ExpandStyle.SOFT) Modifier.layout { measurable, constraints ->
@@ -1227,46 +1228,33 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
     return Modifier.graphicsLayer { blurLayer(blur.value, blurCache) }
 }
 
-/**
- * «Жидкое раскрытие», как в образце: новое содержимое вырастает из прежнего вместе с формой острова и проявляется
- * из размытия, прежнее растягивается или сжимается к размеру нового и тает. Ход — та же пружина, что у формы,
- * поэтому содержимое не обгоняет форму и не отстаёт. [widths] — ширина каждого содержимого, запомненная при измерении.
- */
+/** Fit the entire foreground, including the bottom controls, inside the current animated bounds. */
+internal fun liquidScale(width: Float, height: Float, viewportWidth: Int, viewportHeight: Int): Float {
+    if (width <= 0f || height <= 0f || viewportWidth <= 0 || viewportHeight <= 0) return 1f
+    return minOf(1f, viewportWidth / width, viewportHeight / height)
+}
+
 @Composable
-private fun AnimatedVisibilityScope.liquidFlow(key: Frame, frames: Transition<Frame>, widths: HashMap<Frame, Int>, s: IslandSettings): Modifier {
+private fun AnimatedVisibilityScope.liquidFlow(
+    frame: Frame, frames: Transition<Frame>, viewport: State<androidx.compose.ui.unit.IntSize>, s: IslandSettings,
+): Modifier {
+    val opening = frames.targetState.expanded
+    val resizing = frames.currentState.expanded != opening
     val blurCache = remember { BlurEffectCache() }
-    // «Другое» содержимое: для нового — прежнее, для уходящего — новое. Если на полпути направление
-    // сменилось (раскрыли и тут же свернули), «другое» остаётся прежним — масштаб идёт дальше без скачка
-    val target = frames.targetState
-    val other = if (key == target) frames.currentState else target
-    val from = remember { arrayOfNulls<Frame>(1) }
-    if (other != key) from[0] = other
-    // 0 — содержимого ещё (или уже) нет, 1 — оно на месте; читается только при рисовании
-    val presence = transition.animateFloat({ islandSpec(s) }, label = "presence") { if (it == EnterExitState.Visible) 1f else 0f }
-    // Проявление и таяние — своя пружина, быстрее и без отскока: новое видно уже в начале хода
-    val fade = transition.animateFloat({ fadeSpec(s) }, label = "fade") { if (it == EnterExitState.Visible) 1f else 0f }
-    DisposableEffect(key) { onDispose { widths.remove(key) } }
-    val zoom = !s.reduceEffects
-    val blurDp = if (s.reduceEffects || !s.fxBlur) 0f else 8f
-    return Modifier.layout { measurable, constraints ->
-        val content = measurable.measure(constraints)
-        widths[key] = content.width
-        layout(content.width, content.height) {
-            content.placeWithLayer(0, 0) {
-                val p = presence.value.coerceIn(0f, 1f)
-                alpha = fade.value.coerceIn(0f, 1f)
-                val ow = from[0]?.let { widths[it] }
-                if (zoom && ow != null && content.width > 0) {
-                    val k = (ow.toFloat() / content.width).coerceIn(0.82f, 1.14f)
-                    scaleX = k + (1f - k) * p
-                    scaleY = scaleX
-                    transformOrigin = TransformOrigin(0.5f, 0f)
-                }
-                // Размытие сильное в начале и сходит к концу хода, а не тянется до последнего кадра
-                val rest = (1f - p).coerceAtLeast(0f)
-                blurLayer(blurDp * rest * sqrt(rest), blurCache)
-            }
-        }
+    val presence = transition.animateFloat({
+        if (s.softExpansion && resizing) softExpansionSpec(s) else islandSpec(s, settle = !opening)
+    }, label = "liquidForeground") { if (it == EnterExitState.Visible) 1f else 0f }
+    // Read the measured SizeTransform in the layer, without recomposing the player on each frame.
+    return Modifier.graphicsLayer {
+        val box = viewport.value
+        val scale = liquidScale(size.width, size.height, box.width, box.height)
+        scaleX = scale
+        scaleY = scale
+        transformOrigin = TransformOrigin(0.5f, 0f)
+        val p = presence.value.coerceIn(0f, 1f)
+        alpha = if (frame.expanded) p * (2f - p) else if (resizing) p * p else p
+        val blur = if (!s.fxBlur) 0f else if (resizing) 1.5f else 6f
+        blurLayer(blur * (1f - p) * (1f - p), blurCache)
     }
 }
 
@@ -1301,89 +1289,87 @@ internal fun openBadge(context: Context, act: Act.InboxA) {
     }
 }
 
+private fun openActivitySource(context: Context, act: Act) {
+    if (IslandBus.keyguard.value || IslandBus.locked.value) return
+    val ticket = when (act) {
+        is Act.LiveA -> act.l.source
+        is Act.ProgressA -> act.p.source
+        is Act.ChronoA -> act.c.source
+        is Act.MediaA -> {
+            if (IslandBus.media.value?.activityId == act.id) Controls.openApp(context, act.m.pkg)
+            return
+        }
+        else -> null
+    }
+    if (ticket != null) com.akira.island.service.NotifListener.openSource(ticket)
+    else Controls.expand(act.expansionTarget)
+}
+
+/** Null means the surface has its own action, e.g. answering a call or stopping an alarm. */
+internal fun Act.singleTapAction(s: IslandSettings): TapAction? = when {
+    this is Act.NoticeA -> s.tapAction.takeIf { n.message != null }
+    this is Act.PayA || this is Act.TimerA && t.ringing || this is Act.CallA && c.incoming -> null
+    this is Act.InboxA && items.isEmpty() -> null
+    this is Act.Idle && !s.idleExpand -> TapAction.NOTHING
+    else -> TapAction.EXPAND
+}
+
 private fun onTap(context: Context, act: Act, expanded: Boolean, s: IslandSettings) {
     if (expanded) {
         if (act is Act.MediaA && s.playerGradient) return
-
         Controls.collapse()
         return
     }
-    if (s.phoneGestures && !act.transient && !act.urgent && act.pkg != null) {
-        if (IslandBus.keyguard.value || IslandBus.locked.value) return
-        val ticket = when (act) {
-            is Act.LiveA -> act.l.source
-            is Act.ProgressA -> act.p.source
-            is Act.ChronoA -> act.c.source
-            is Act.MediaA -> {
-                if (IslandBus.media.value?.activityId == act.id) Controls.openApp(context, act.m.pkg)
-                return
-            }
-            else -> null
-        }
-        if (ticket != null) com.akira.island.service.NotifListener.openSource(ticket)
-        else Controls.expand(act.expansionTarget)
-        return
-    }
-    if (act is Act.InboxA && act.items.isEmpty()) {
-        openBadge(context, act)
-        return
-    }
-    if (s.tapAction == TapAction.SCROLL_TOP) {
-        perform(context, s.tapAction, act)
+    act.singleTapAction(s)?.let {
+        perform(context, it, act)
         return
     }
     when (act) {
         is Act.NoticeA -> {
-            // Пока вводят ответ, нажатие по карточке не должно открывать приложение
-            if (IslandBus.reply.value != null) return
-            if (act.n.message != null) {
-                when (s.tapAction) {
-                    TapAction.OPEN_APP, TapAction.DISMISS_NOTIFICATION -> perform(context, s.tapAction, act)
-                    TapAction.NOTHING -> Unit
-                    else -> {
-                        if (IslandBus.notice.value?.id != act.n.id) return
-                        if (IslandBus.messageDetail.value) Controls.openNotice(context, act.n)
-                        else IslandBus.messageDetail.value = true
-                    }
-                }
-                return
-            }
+            if (IslandBus.reply.value != null || IslandBus.notice.value?.id != act.n.id) return
             if (act.n.live != null && s.phoneGestures) {
                 act.n.live.source?.let { com.akira.island.service.NotifListener.openSource(it) }
             } else act.n.openPkg?.let { Controls.openApp(context, it) }
             act.n.alarm?.let { openAlarm(context, it) }
             IslandBus.notice.value = null
         }
-        // Пустой остров раскрывается, если это не выключили в «Поведении»
-        is Act.Idle -> if (s.idleExpand) Controls.expand(act.expansionTarget)
-        // Оплата: нажатие открывает приложение оплаты (окно Google открывать нечего)
+        is Act.InboxA -> openBadge(context, act)
         is Act.PayA -> if (act.pkg != PayMonitor.GMS) Controls.openApp(context, act.pkg)
-        is Act.TimerA -> if (act.t.ringing) Controls.cancelTimer(act.t) else perform(context, s.tapAction, act)
-        is Act.CallA -> if (act.c.incoming) {
-            Controls.openCall(context, act.c)
-        } else {
-            perform(context, s.tapAction, act)
+        is Act.TimerA -> Controls.cancelTimer(act.t)
+        is Act.CallA -> Controls.openCall(context, act.c)
+        else -> Unit
+    }
+}
+
+// The island itself always expands. Only a message uses the selected single-tap binding.
+internal fun handleMessageTap(context: Context, notice: Notice, action: TapAction) {
+    if (IslandBus.locked.value || IslandBus.keyguard.value || IslandBus.reply.value != null) return
+    val current = IslandBus.notice.value ?: return
+    val message = current.message ?: return
+    if (current.id != notice.id || message.key != notice.message?.key) return
+    when (action) {
+        TapAction.EXPAND -> if (IslandBus.messageDetail.value) Controls.openNotice(context, current)
+            else IslandBus.messageDetail.value = true
+        TapAction.OPEN_APP -> Controls.openNotice(context, current)
+        TapAction.DISMISS_NOTIFICATION -> {
+            if (!com.akira.island.service.NotifListener.dismiss(message.key)) android.widget.Toast.makeText(context,
+                tr("Не удалось удалить уведомление", "Couldn't dismiss notification"), android.widget.Toast.LENGTH_SHORT).show()
         }
-        else -> perform(context, s.tapAction, act)
+        TapAction.PLAY_PAUSE -> IslandBus.media.value?.let { Controls.playPause(it.pkg, it.sessionToken) }
+        TapAction.NEXT_TRACK -> IslandBus.media.value?.let { Controls.next(it.pkg, it.sessionToken) }
+        TapAction.SCREENSHOT -> Controls.screenshot()
+        TapAction.SCROLL_TOP -> Controls.scrollToTop()
+        TapAction.NOTHING -> Unit
     }
 }
 
 private fun perform(context: Context, action: TapAction, act: Act) {
-    if (action == TapAction.SCROLL_TOP) {
-        Controls.scrollToTop()
+    if (act is Act.NoticeA && act.n.message != null) {
+        handleMessageTap(context, act.n, action)
         return
     }
-    if (act is Act.NoticeA && act.n.message != null) {
-        if (IslandBus.locked.value) return
-        val message = act.n.message
-        when (action) {
-            TapAction.OPEN_APP -> Controls.openNotice(context, act.n)
-            TapAction.DISMISS_NOTIFICATION -> {
-                if (!com.akira.island.service.NotifListener.dismiss(message.key)) android.widget.Toast.makeText(context,
-                    tr("Не удалось удалить уведомление", "Couldn't dismiss notification"), android.widget.Toast.LENGTH_SHORT).show()
-            }
-            else -> Unit
-        }
+    if (action == TapAction.SCROLL_TOP) {
+        Controls.scrollToTop()
         return
     }
     if (act.transient) return

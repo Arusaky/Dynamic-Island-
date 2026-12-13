@@ -21,13 +21,13 @@ class MilkMotionTest {
             for (step in 1..120) {
                 val p = milkPose(step / 120f, attached)
                 assertTrue(p.height >= last.height && p.width >= last.width)
-                assertTrue(p.avatar >= p.title && p.title >= p.body)
+                assertTrue(p.foreground >= last.foreground)
                 last = p
             }
             assertEquals(1f, last.width, .0001f)
             assertEquals(1f, last.height, .0001f)
             assertEquals(if (attached) 1f else 0f, last.neck)
-            assertEquals(1f, last.body)
+            assertEquals(1f, last.foreground)
         }
     }
 
@@ -35,7 +35,32 @@ class MilkMotionTest {
         assertTrue(milkPose(.17f, false).neck > 0)
         assertEquals(0f, milkPose(.42f, false).neck)
         assertEquals(1f, milkPose(.42f, true).neck)
-        assertEquals(0f, milkPose(.58f, true).avatar)
-        assertEquals(0f, milkPose(.7f, false).body)
+        for (attached in listOf(false, true)) {
+            for (step in 39..80) {
+                val pose = milkPose(step / 100f, attached)
+                assertTrue(pose.foreground > 0f)
+                assertEquals((pose.width - .11f) / .89f, pose.foreground, .0001f)
+            }
+        }
+    }
+
+    @Test fun playerFitsThroughoutExpansionAndReversal() {
+        for (hz in listOf(60, 120)) {
+            val steps = hz / 2
+            var previous = 0f
+            for (frame in 0..2 * steps) {
+                val i = minOf(frame, 2 * steps - frame)
+                val w = 132 + 228 * i / steps
+                val h = 36 + 204 * i / steps
+                val scale = liquidScale(360f, 240f, w, h)
+                assertTrue(if (frame <= steps) scale > previous else scale < previous)
+                assertTrue(360 * scale <= w + .001f && 240 * scale <= h + .001f)
+                assertEquals(1f, liquidScale(132f, 36f, w, h))
+                previous = scale
+            }
+            assertEquals(.15f, previous, .0001f)
+        }
+        assertEquals(1f, liquidScale(360f, 240f, 395, 270))
+        assertEquals(.5f, liquidScale(360f, 240f, 180, 190))
     }
 }

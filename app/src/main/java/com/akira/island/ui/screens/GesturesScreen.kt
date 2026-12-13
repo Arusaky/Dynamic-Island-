@@ -32,11 +32,11 @@ fun GesturesScreen(onBack: () -> Unit) {
     var dialog by remember { mutableStateOf<Which?>(null) }
 
     Page(tr("Жесты", "Gestures"), onBack,
-        subtitle = tr("Раскрытый остров сворачивается нажатием или касанием за его пределами",
-            "The expanded island collapses with a tap or a touch outside it")) {
+        subtitle = tr("Коснитесь острова, чтобы раскрыть его. Для уведомлений выберите действие ниже.",
+            "Tap the island to expand it. Choose what tapping a notification does below.")) {
         SectionHeader(tr("Нажатия", "Taps"))
         Group {
-            GroupItem(Pos.First, Icons.Rounded.TouchApp, tr("Одиночное нажатие", "Single tap"), s.tapAction.title,
+            GroupItem(Pos.First, Icons.Rounded.TouchApp, tr("Нажатие на уведомление", "Notification tap"), s.tapAction.title,
                 onClick = { dialog = Which.TAP }, color = Tile.Blue)
             GroupItem(Pos.Middle, Icons.Rounded.TouchApp, tr("Двойное нажатие", "Double tap"), s.doubleTapAction.title,
                 onClick = { dialog = Which.DOUBLE }, color = Tile.Indigo)
@@ -65,7 +65,7 @@ fun GesturesScreen(onBack: () -> Unit) {
     if (swipeDialog) ChoiceDialog(tr("Горизонтальный свайп", "Horizontal swipe"), SideSwipe.entries, s.sideSwipe, ::swipeLabel,
         { mode -> SettingsRepo.update { withSideSwipe(mode) } }) { swipeDialog = false }
     when (dialog) {
-        Which.TAP -> ChoiceDialog(tr("Одиночное нажатие", "Single tap"), TapAction.entries, s.tapAction, { it.title },
+        Which.TAP -> ChoiceDialog(tr("Нажатие на уведомление", "Notification tap"), TapAction.entries, s.tapAction, { it.title },
             { v -> SettingsRepo.update { copy(tapAction = v) } }) { dialog = null }
         Which.DOUBLE -> ChoiceDialog(tr("Двойное нажатие", "Double tap"), TapAction.entries, s.doubleTapAction, { it.title },
             { v -> SettingsRepo.update { copy(doubleTapAction = v) } }) { dialog = null }

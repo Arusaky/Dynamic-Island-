@@ -122,7 +122,9 @@ import com.akira.island.core.NoticeStyle
 import com.akira.island.core.Tints
 import com.akira.island.core.formatDuration
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.TapAction
 import com.akira.island.data.ExpandStyle
+import kotlin.math.roundToInt
 import com.akira.island.data.MessageStyle
 import com.akira.island.data.MessageIconMode
 import com.akira.island.data.MessageIconPosition
@@ -273,7 +275,14 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                 val left = act.t.left(now)
                 val color = if (left <= 10_000 && !act.t.paused) Tints.Red else Tints.Orange
                 CompactRow(h, gap, side * 1.4f,
-                    left = { Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"), tint = color, modifier = Modifier.size(icon)) },
+                    left = {
+                        Box(Modifier.size(h * .6f), contentAlignment = Alignment.Center) {
+                            ProgressRing(left.toFloat() / act.t.totalMs.coerceAtLeast(1L), color,
+                                Modifier.size(h * .6f), stroke = h * .06f)
+                            Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"),
+                                tint = color, modifier = Modifier.size(h * .32f))
+                        }
+                    },
                     right = { TimeText(formatDuration(left + 999), color, 18, FontWeight.Bold.island) },
                 )
             }
@@ -296,13 +305,21 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                 left = {
                     when {
                         act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(icon))
-                        act.c.recordingKind == RecordingKind.VOICE -> Equalizer(tint, act.c.pausedMs == null, s.liveEqualizer,
+                        act.c.recordingKind == RecordingKind.VOICE -> Equalizer(tint, true, s.liveEqualizer,
                             Modifier.size(h * 0.62f, h * 0.42f).semantics { contentDescription = RecordingKind.VOICE.title }, bars = 5)
+                        act.c.recordingKind == RecordingKind.SCREEN -> Box(
+                            Modifier.size(h * .43f).background(tint.copy(alpha = .24f), CircleShape)
+                                .padding(h * .075f).background(tint, CircleShape)
+                                .semantics { contentDescription = RecordingKind.SCREEN.title }
+                        )
                         recording -> Icon(act.c.recordingKind!!.icon, act.c.recordingKind.title, tint = tint, modifier = Modifier.size(icon))
                         else -> AppIcon(act.c.icon, h * 0.56f, Ios.timer, tint)
                     }
                 },
-                right = { TimeText(formatDuration(act.c.elapsed(now)), tint, 18, FontWeight.Bold.island) },
+                right = {
+                    val digits = if (act.c.recordingKind == RecordingKind.SCREEN) Color.White else tint
+                    TimeText(formatDuration(act.c.elapsed(now)), digits, 17, FontWeight.SemiBold.island)
+                },
             )
         }
 
@@ -542,12 +559,16 @@ private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp, belowStat
 
 @Composable
 private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
-    // Значок «выпрыгивает», батарейка и кольцо заполняются — как на iPhone
-    val pop = remember(n.id) { Animatable(if (s.reduceEffects) 1f else 0.3f) }
-    val fill = remember(n.id) { Animatable(if (s.reduceEffects) 1f else 0f) }
-    LaunchedEffect(n.id) {
-        launch { pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 320f)) }
-        fill.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+    val animate = !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
+    val level = n.ring ?: n.battery?.let { it / 100f } ?: 0f
+    // Keep an updated battery reading continuous while the same device is still visible.
+    val pop = remember(n.icon, animate) { Animatable(if (animate) .76f else 1f) }
+    val fill = remember(n.icon, n.title, animate) { Animatable(if (animate) 0f else level) }
+    LaunchedEffect(pop) {
+        if (animate) pop.animateTo(1f, spring(dampingRatio = .78f, stiffness = 520f))
+    }
+    LaunchedEffect(fill, level) {
+        if (animate) fill.animateTo(level, tween(340, easing = FastOutSlowInEasing))
     }
     val height = noticeHeight(s)
     // Как в ролике: слева значок и что случилось, справа — значение цветом события и батарейка или кольцо.
@@ -561,7 +582,7 @@ private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Icon(n.icon, null, tint = n.tint, modifier = Modifier.size(height * 0.355f).scale(pop.value))
+            Icon(n.icon, null, tint = n.tint, modifier = Modifier.size(height * .37f).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
             Spacer(Modifier.width(9.dp))
             // «Не беспокоить», «Режим полёта» не влезают до камеры — шрифт чуть меньше, а не многоточие
             FitText(n.title, Color.White, 17.sp, 13.sp, FontWeight.SemiBold.island, Modifier.weight(1f, fill = false))
@@ -575,11 +596,11 @@ private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
             }
             if (n.battery != null) {
                 Spacer(Modifier.width(8.dp))
-                BatteryGlyph((n.battery * fill.value).toInt(), n.tint, Modifier.size(30.dp, 14.dp))
+                BatteryGlyph(if (animate) (fill.value * 100).roundToInt() else n.battery, n.tint, Modifier.size(30.dp, 14.dp))
             }
             if (n.ring != null) {
                 Spacer(Modifier.width(8.dp))
-                ProgressRing(n.ring * fill.value, n.tint, Modifier.size(20.dp), stroke = 3.dp)
+                ProgressRing(if (animate) fill.value else n.ring, n.tint, Modifier.size(19.dp), stroke = 2.5.dp)
             }
         }
     }
@@ -590,8 +611,12 @@ private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
 private fun PillNotice(n: Notice, s: IslandSettings) {
     val h = activeHeight(s)
     val swing = remember(n.id) { Animatable(0f) }
-    LaunchedEffect(n.id) {
-        if (s.reduceEffects || !s.fxShake) return@LaunchedEffect
+    val shake = n.state != null && !s.reduceEffects && s.fxShake && s.expandStyle != ExpandStyle.INSTANT
+    LaunchedEffect(n.id, shake) {
+        if (!shake) {
+            swing.snapTo(0f)
+            return@LaunchedEffect
+        }
         // Затухающее покачивание: 22° → -16° → 12° → … → 0
         var amp = 22f
         repeat(6) {
@@ -612,7 +637,7 @@ private fun PillNotice(n: Notice, s: IslandSettings) {
         },
         right = {
             if (n.state != null) {
-                Text(n.state, color = n.tint, fontSize = 16.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1, softWrap = false)
+                FitText(n.state, n.tint, 16.sp, 11.sp, FontWeight.SemiBold.island, Modifier)
             }
         },
         // Как в ролике: подпись в полный размер, пилюля для неё чуть шире
@@ -741,9 +766,13 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                Modifier.weight(1f).then(if (locked || preview) Modifier else Modifier.clickable(
-                    onClickLabel = tr("Открыть приложение", "Open the app"),
-                ) { Controls.openNotice(context, n) }),
+                Modifier.weight(1f).then(
+                    if (locked || preview || reply != null || s.tapAction == TapAction.NOTHING) Modifier
+                    else Modifier.clickable(onClickLabel = if (detail && s.tapAction == TapAction.EXPAND)
+                        TapAction.OPEN_APP.title else s.tapAction.title) {
+                        handleMessageTap(context, n, s.tapAction)
+                    }
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (m.appIcon != null && s.messageIconMode != MessageIconMode.NONE) {

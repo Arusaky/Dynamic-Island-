@@ -87,6 +87,128 @@ class FeedbackRegressionTest {
         }
     }
 
+    @Test fun singleTapOnPlayingMusicExpandsEvenWithPhoneGesturesAndOpenApp() {
+        val player = Act.MediaA(MediaInfo("track", "example.music", "Track", "Artist", null, null, Tints.Lavender,
+            180_000, 20_000, android.os.SystemClock.elapsedRealtime(), 1f, true, true))
+        val bounds = AtomicReference(Rect.Zero)
+        val settings = SettingsRepo.current.copy(tapAction = TapAction.OPEN_APP, phoneGestures = true)
+        try {
+            compose.runOnUiThread { Controls.collapse() }
+            content { IslandBody(player, false, settings, null, BatteryInfo(), false, { bounds.set(it) }) }
+            compose.onRoot().performTouchInput { click(bounds.get().center) }
+            compose.runOnIdle {
+                assertTrue(IslandBus.expanded.value)
+                assertEquals(player.id, IslandBus.focus.value)
+            }
+        } finally {
+            compose.runOnUiThread { Controls.collapse() }
+        }
+    }
+
+    @Test fun oneNotificationTapHonorsTheBindingEvenWithPhoneGestures() {
+        val context = compose.activity
+        val target = PendingIntent.getBroadcast(context, 97, Intent("single-open-test").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notice = Notice("Messages", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = AppMessage("single", "example.chat", "Messages", "Hello", null, null, target))
+        val bounds = AtomicReference(Rect.Zero)
+        var settings by mutableStateOf(SettingsRepo.current.copy(tapAction = TapAction.NOTHING,
+            phoneGestures = true, messageStyle = MessageStyle.PILL))
+        try {
+            compose.runOnUiThread {
+                IslandBus.notice.value = notice
+                IslandBus.messageDetail.value = false
+            }
+            content { IslandBody(Act.NoticeA(notice), false, settings, null, BatteryInfo(), false, { bounds.set(it) }) }
+            fun tap() = compose.onRoot().performTouchInput { click(bounds.get().center) }
+            tap()
+            compose.runOnIdle {
+                assertEquals(notice, IslandBus.notice.value)
+                assertFalse(IslandBus.messageDetail.value)
+                settings = settings.copy(tapAction = TapAction.OPEN_APP)
+            }
+            tap()
+            compose.runOnIdle {
+                assertNull(IslandBus.notice.value)
+                assertFalse(IslandBus.messageDetail.value)
+            }
+        } finally {
+            target.cancel()
+        }
+    }
+
+    @Test fun milkBannerRespectsLockAndDoesNotRedirectATapToANewerMessage() {
+        val context = compose.activity
+        val target = PendingIntent.getBroadcast(context, 98, Intent("milk-test").setPackage(context.packageName),
+            PendingIntent.FLAG_IMMUTABLE)
+        val notice = Notice("Chat", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = AppMessage("milk", "example.chat", "Chat", "Hello", null, null, target))
+        val settings = SettingsRepo.current.copy(tapAction = TapAction.OPEN_APP, messageStyle = MessageStyle.MILK)
+        try {
+            compose.runOnUiThread { IslandBus.notice.value = notice }
+            content { MilkBanner(notice, settings, Rect.Zero, {}) }
+            fun tap() = compose.onNodeWithText("Hello", useUnmergedTree = true).performTouchInput { click() }
+            compose.runOnIdle { IslandBus.keyguard.value = true }
+            tap()
+            val newer = notice.copy(id = notice.id + 1)
+            compose.runOnIdle {
+                assertEquals(notice, IslandBus.notice.value)
+                IslandBus.keyguard.value = false
+                IslandBus.notice.value = newer
+            }
+            tap()
+            compose.runOnIdle {
+                assertEquals(newer, IslandBus.notice.value)
+                IslandBus.notice.value = notice
+            }
+            tap()
+            compose.runOnIdle { assertNull(IslandBus.notice.value) }
+        } finally {
+            compose.runOnUiThread { IslandBus.keyguard.value = false }
+            target.cancel()
+        }
+    }
+
+    @Test fun milkDetailsRemainAccessibleDuringAnOngoingCall() {
+        val message = AppMessage("inline", "example.chat", "Messages", "New message", null, null, null)
+        val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        val call = CallInfo("call", "example.phone", "Sam", null, false, System.currentTimeMillis(),
+            1, null, null, null, null)
+        try {
+            compose.runOnUiThread {
+                SettingsRepo.update { copy(activityQueue = true, cardCall = true, cardMessages = true,
+                    messageStyle = MessageStyle.MILK, tapAction = TapAction.EXPAND) }
+                IslandBus.calls.value = mapOf(call.key to call)
+                IslandBus.notice.value = notice
+                IslandBus.messageDetail.value = false
+            }
+            content { IslandOverlay() }
+            compose.onNodeWithText("New message", useUnmergedTree = true).performTouchInput { click() }
+            compose.onNodeWithText("Messages", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText("New message", useUnmergedTree = true).assertIsDisplayed()
+            compose.runOnIdle { assertEquals(notice, IslandBus.notice.value) }
+        } finally {
+            compose.runOnUiThread {
+                IslandBus.calls.value = emptyMap()
+                IslandBus.messageDetail.value = false
+            }
+        }
+    }
+
+    @Test fun messageHeaderAccessibilityClickHonorsTheChosenAction() {
+        val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = AppMessage("access", "example.chat", "Messages", "Hello", null, null, null))
+        try {
+            compose.runOnUiThread { IslandBus.notice.value = notice; IslandBus.messageDetail.value = false }
+            content { MessageCard(notice, notice.message!!, SettingsRepo.current.copy(tapAction = TapAction.EXPAND), 338.dp) }
+            compose.onNode(hasText("Messages") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+            compose.runOnIdle { assertTrue(IslandBus.messageDetail.value) }
+        } finally {
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+        }
+    }
+
     @Test fun secondMessageTapDispatchesTheNotificationTarget() {
         val context = compose.activity
         val target = PendingIntent.getBroadcast(context, 96, Intent("message-open-test").setPackage(context.packageName),
