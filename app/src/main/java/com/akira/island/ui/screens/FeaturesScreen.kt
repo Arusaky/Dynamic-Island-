@@ -383,7 +383,7 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
     var iconPositionDialog by remember { mutableStateOf(false) }
 
     Page(tr("Уведомления", "Notifications"), onBack, preview = {
-        SettingsPreview(card = s.messageStyle == MessageStyle.CARD, scene = PreviewScene.MESSAGE, notificationStyle = true)
+        SettingsPreview(card = s.messageStyle == MessageStyle.CARD || s.messageStyle == MessageStyle.MILK, scene = PreviewScene.MESSAGE, notificationStyle = true)
     }) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.ChatBubble, tr("Уведомления приложений", "App notifications"),

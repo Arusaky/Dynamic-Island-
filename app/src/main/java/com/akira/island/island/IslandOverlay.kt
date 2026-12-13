@@ -1,6 +1,7 @@
 package com.akira.island.island
 
 import com.akira.island.service.NotificationIcons.forShape
+import com.akira.island.service.isFollowedBy
 
 import com.akira.island.data.CompactTrackInfo
 import com.akira.island.data.PlayerStyle
@@ -101,6 +102,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -192,6 +194,7 @@ private fun sceneActivity(frame: Frame, target: Frame, activity: Act): Act {
 fun IslandOverlay(
     onBodyBounds: (Rect) -> Unit = {},
     onBubbleBounds: (Rect) -> Unit = {},
+    onBannerBounds: (Rect) -> Unit = {},
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
@@ -328,12 +331,19 @@ fun IslandOverlay(
     val minimal = s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
         IslandBus.landscape.collectAsState().value
     val privateScreen = keyguard || IslandBus.locked.collectAsState().value
-    val allowedLive = liveActive.filter { (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
+    val allowedLive = liveActive.filter { it.followed == null && (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val allowedProgress = progress.values.filter { (!it.experimentalOnly || s.structuredCards) && it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
+    val milk = s.messageStyle == MessageStyle.MILK && notice?.style == NoticeStyle.MESSAGE && notice?.message != null
+    val banner = notice?.takeIf {
+        milk && s.cardMessages && !privateScreen && screenOn && !minimal && mode == ContextMode.NORMAL &&
+            !calibrating && !shadeOpen && call?.incoming != true && timers.none { t -> t.ringing } &&
+            s.msgAppRules[it.message?.pkg] != com.akira.island.data.AppRule.NEVER &&
+            (!s.hideWhenSourceOpen || it.message?.pkg != foreground)
+    }
     val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
-        notice?.takeIf {
+        notice?.takeUnless { milk }?.takeIf {
             (!minimal && mode == ContextMode.NORMAL && (it.live == null || !privateScreen &&
                 s.cardLive && (!it.live.experimentalOnly || s.structuredCards) &&
                 (it.live.instance == 0L || live[it.live.key]?.instance == it.live.instance) &&
@@ -353,6 +363,10 @@ fun IslandOverlay(
         if (call != null && !call.incoming) persistent += Act.CallA(call)
         if (torch.on && s.cardTorch) persistent += Act.TorchA(torch)
         timers.filterNot { it.ringing }.forEach { persistent += Act.TimerA(it) }
+        if (!privateScreen && mode == ContextMode.NORMAL) {
+            liveActive.filter { it.followed != null && it.isFollowedBy(s) }
+                .sortedByDescending { it.postTime }.forEach { persistent += Act.LiveA(it) }
+        }
         if (s.cardLive && (s.activityQueue || mode == ContextMode.MAP))
             allowedLive.forEach { persistent += Act.LiveA(it) }
         else if (s.cardLive && !privateScreen) allowedLive.maxByOrNull { it.postTime }?.let { persistent += Act.LiveA(it) }
@@ -513,7 +527,19 @@ fun IslandOverlay(
     val eggOn = egg && !calibrating
 
     // Остров меряется по своему размеру, а не по окну, и стоит сверху по центру окна
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+    var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }, contentAlignment = Alignment.TopCenter) {
+        if (s.messageStyle == MessageStyle.MILK && !privateScreen && s.cardMessages && screenOn &&
+            !calibrating && !shadeOpen && !minimal && !incoming && mode == ContextMode.NORMAL) {
+            val rect = body.value
+            val local = when {
+                hidden || rect.isEmpty -> Rect.Zero
+                rotation < 0 -> Rect(viewport.width - rect.bottom, rect.left, viewport.width - rect.top, rect.right)
+                rotation > 0 -> Rect(rect.top, viewport.height - rect.right, rect.bottom, viewport.height - rect.left)
+                else -> rect
+            }
+            MilkBanner(banner, s, local, onBannerBounds)
+        }
         // Оплата: волны NFC и вспышка успеха вокруг острова, как в ролике
         if (!calibrating) PayEffects(primary, { body.value }, s)
         // Пасхалка: свечение за островом, вспышки и звёзды поверх
@@ -1075,6 +1101,11 @@ internal fun IslandBody(
                 val softCard = s.softExpansion && (initialState.expanded || targetState.expanded)
                 val change = when {
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
+                    initialState.expanded && targetState.expanded &&
+                        initialState.mediaRecorderPair(targetState) -> {
+                        val half = if (s.reduceEffects) 0 else 120
+                        fadeIn(tween(half, delayMillis = half)) togetherWith fadeOut(tween(half))
+                    }
                     softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
                     s.notch || s.expandStyle == ExpandStyle.HYPEROS ->
@@ -1108,7 +1139,15 @@ internal fun IslandBody(
                 val card = measurable.measure(constraints.copy(maxWidth = width))
                 layout(card.width, card.height) { card.place(0, 0) }
             } else Modifier
-            Box(reportWidth.then(contentMotion).then(fitAtCamera)) {
+            val swapping = frames.isRunning && frames.currentState.mediaRecorderPair(frames.targetState)
+            val block = if (swapping || frame != scene && frame.mediaRecorderPair(scene)) {
+                Modifier.clearAndSetSemantics {}.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                    }
+                }
+            } else Modifier
+            Box(reportWidth.then(contentMotion).then(fitAtCamera).then(block)) {
                 if (frame.expanded && s.expandStyle == ExpandStyle.SOFT && rotation != 0) {
                     val scroll = rememberScrollState()
                     val inset = cameraInset(s)
@@ -1132,6 +1171,11 @@ private fun softContentChange(s: IslandSettings, resizing: Boolean, opening: Boo
     val exit = fadeOut(tween(duration * 2 / 3))
     if (!resizing || !opening) return enter togetherWith exit
     return (enter + slideInVertically(tween(duration, easing = SoftExpansionEasing)) { it / 18 }) togetherWith exit
+}
+
+private fun Frame.mediaRecorderPair(other: Frame): Boolean {
+    fun Frame.recorder() = activityId.startsWith("chrono:") && RecordingKind.entries.any { it.name == presentation }
+    return recorder() && other.activityId.startsWith("media") || other.recorder() && activityId.startsWith("media")
 }
 
 private fun switchExpandedActivity(s: IslandSettings): ContentTransform {

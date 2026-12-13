@@ -32,7 +32,7 @@ internal fun QuietMark() {
 internal fun Act.queueLabel() = when (this) {
     is Act.TimerA -> t.name.ifBlank { tr("Таймер", "Timer") }
     is Act.MediaA -> tr("Музыка", "Music")
-    is Act.LiveA -> l.title
+    is Act.LiveA -> l.followed?.let { followLabel(it) } ?: l.title
     is Act.ProgressA -> p.title
     is Act.ChronoA -> c.title
     is Act.TorchA -> tr("Фонарик", "Flashlight")
@@ -49,7 +49,7 @@ internal fun MinimalGlyph(act: Act, size: Dp) {
     val glyph = when (act) {
         is Act.MediaA -> Icons.Rounded.LibraryMusic
         is Act.TimerA, is Act.StopwatchA, is Act.ChronoA -> Icons.Rounded.Timer
-        is Act.LiveA -> Icons.Rounded.Navigation
+        is Act.LiveA -> act.l.followed?.let { followIcon(it) } ?: Icons.Rounded.Navigation
         is Act.ProgressA -> Icons.Rounded.Download
         is Act.ChargingA -> Icons.Rounded.BatteryChargingFull
         is Act.TorchA -> Icons.Rounded.FlashlightOn
@@ -91,6 +91,41 @@ internal fun ActivityStrip(current: Act, enabled: Boolean) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** One compact source switch above the expanded player or recorder. */
+@Composable
+internal fun RecordingMediaSlot(other: Act, s: com.akira.island.data.IslandSettings) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = other.queueLabel()) {
+        if (!IslandBus.keyguard.value && !IslandBus.locked.value) Controls.expand(other.id)
+    }.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        when (other) {
+            is Act.ChronoA -> {
+                val now = rememberWallNow(1000, other.c.pausedMs == null)
+                Icon(if (other.c.pausedMs == null) Icons.Rounded.FiberManualRecord else Icons.Rounded.Pause,
+                    other.c.recordingKind?.title, Modifier.size(18.dp), tint = Tints.Red)
+                Text(formatDuration(other.c.elapsed(now)), color = Tints.Red, fontSize = 16.sp)
+            }
+            is Act.MediaA -> {
+                Art(other.m.art, 28.dp, 7.dp)
+                Text(other.m.title.ifBlank { other.queueLabel() }, color = Color.White, fontSize = 15.sp,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                PlayerIndicator(other.m, s, Modifier.size(22.dp))
+                if (s.activityQueue) {
+                    val toggle = LocalToggleQuiet.current
+                    val muted = other.id in LocalQuiet.current
+                    val action = if (muted) tr("Вернуть", "Restore") else tr("Свернуть до точки", "Reduce to dot")
+                    Box(Modifier.size(48.dp).clickable(onClickLabel = action) { toggle(other.id) },
+                        contentAlignment = Alignment.Center) {
+                        Icon(if (muted) Icons.Rounded.Restore else Icons.Rounded.RemoveCircleOutline,
+                            "$action · ${other.queueLabel()}", Modifier.size(20.dp), tint = Color(0xffcdc6ff))
+                    }
+                }
+            }
+            else -> Unit
         }
     }
 }

@@ -8,6 +8,9 @@ import android.graphics.Path as AndroidPath
 import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.*
@@ -84,7 +87,17 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
             IslandTheme {
                 val pair = twoActivities && !card && (scene == PreviewScene.MUSIC || scene == PreviewScene.TIMER)
                 val slot = animateDpAsState(if (pair && settings.bubble) miniDiameter(act, settings) + 6.dp else 0.dp, islandSpec(settings), label = "previewBubble")
-                if (pair) {
+                if (settings.messageStyle == MessageStyle.MILK && notificationStyle && scene == PreviewScene.MESSAGE) {
+                    var parent by remember { mutableStateOf(Rect.Zero) }
+                    var capsule by remember { mutableStateOf(Rect.Zero) }
+                    Box(Modifier.onGloballyPositioned { parent = it.boundsInWindow() },
+                        contentAlignment = Alignment.TopCenter) {
+                        MilkBanner(notice, settings, if (settings.hideIdle || capsule.isEmpty) Rect.Zero
+                            else capsule.translate(-parent.topLeft), {}, preview = true)
+                        if (!settings.hideIdle) IslandBody(Act.Idle, false, settings, null,
+                            BatteryInfo(72), false, { capsule = it })
+                    }
+                } else if (pair) {
                     val pairItems = listOf(Act.MediaA(media), Act.TimerA(timer))
                     val activities = if (settings.thirdActivity) pairItems + Act.ChargingA(BatteryInfo(75, charging = true)) else pairItems
                     CompositionLocalProvider(LocalActivities provides activities) {

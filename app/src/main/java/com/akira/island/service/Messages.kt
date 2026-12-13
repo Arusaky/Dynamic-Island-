@@ -131,7 +131,8 @@ object Messages {
         val avatar = runCatching {
             n.getLargeIcon()?.loadDrawable(service)?.toBitmap(128, 128)?.asImageBitmap()
         }.getOrNull()
-        val actions = if (s.msgActions) buttons(n) else emptyList()
+        val canAct = s.messageStyle != com.akira.island.data.MessageStyle.MILK || SourceActions.eligible(sbn)
+        val actions = if (s.msgActions && canAct) buttons(n) else emptyList()
         val message = AppMessage(
             key = sbn.key,
             pkg = sbn.packageName,
@@ -174,7 +175,7 @@ object Messages {
      * Кнопки из уведомления, как в шторке: сначала «Ответить» (с полем ввода), потом ещё одна —
      * «Пометить прочитанным» и т. п. Больше двух в острове не помещается.
      */
-    private fun buttons(n: Notification): List<MsgAction> {
+    internal fun buttons(n: Notification): List<MsgAction> {
         val all = n.actions?.mapNotNull { a ->
             val intent = a.actionIntent ?: return@mapNotNull null
             val title = a.title?.toString()?.trim().orEmpty()

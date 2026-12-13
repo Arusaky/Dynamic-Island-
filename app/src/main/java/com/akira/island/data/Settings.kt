@@ -154,6 +154,7 @@ enum class BubbleSide(private val ru: String, private val en: String) {
 enum class MessageStyle(private val ru: String, private val en: String, private val hintRu: String, private val hintEn: String) {
     CARD("Карточка", "Card", "Остров раскрывается сверху: аватар, текст и кнопки", "The island opens from the top: avatar, text and buttons"),
     PILL("Пилюля", "Pill", "Небольшая капсула у камеры: имя и одна строка текста", "A small capsule at the camera: the name and one line of text"),
+    MILK("Жидкое уведомление", "Fluid Milk", "Капля под островом с быстрым ответом", "A drop beneath the island with inline reply"),
     ICON("Компактный счётчик", "Compact count", "Без текста у камеры; считает текущее уведомление и историю острова. Нажмите, чтобы прочитать", "No text around the camera; counts the current notification and island history. Tap to read"),
     ;
 
@@ -256,6 +257,12 @@ data class IslandSettings(
     val cardMedia: Boolean = true,
     val cardTorch: Boolean = true,
     val structuredCards: Boolean = false,
+    val quickShare: Boolean = false,
+    val flightApp: String = "",
+    val flightNumber: String = "",
+    val matchApp: String = "",
+    val matchTeams: String = "",
+    val matchStartedAt: Long = 0L,
     val cardProgress: Boolean = true,
     val showNetworkRate: Boolean = false,
     val cardTimer: Boolean = true,

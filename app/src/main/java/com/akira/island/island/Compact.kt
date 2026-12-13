@@ -1003,7 +1003,7 @@ internal fun notificationShape(name: String): androidx.compose.ui.graphics.Shape
 
 /** Круглый аватар (или значок приложения) со значком приложения в углу. */
 @Composable
-private fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color, shape: String) {
+internal fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color, shape: String) {
     Box(Modifier.size(size + 4.dp).semantics { contentDescription = tr("Значок уведомления", "Notification icon") }) {
         val big = m.avatar ?: m.appIcon
         if (big != null) {
@@ -1178,6 +1178,9 @@ fun liveTint(kind: LiveKind): Color = when (kind) {
     LiveKind.NAV -> Tints.Green
     LiveKind.RIDE -> Tints.Yellow
     LiveKind.DELIVERY -> Tints.Orange
+    LiveKind.FLIGHT -> Color(0xff70c8ff)
+    LiveKind.GAME -> Color(0xff7be5b6)
+    LiveKind.SHARE -> Color(0xff62acff)
 }
 
 /**
@@ -1195,6 +1198,7 @@ fun liveShort(l: LiveInfo): String? = l.distance
 @Composable
 fun LiveGlyph(l: LiveInfo, size: Dp, tint: Color) {
     when {
+        l.followed != null -> FollowGlyph(l.followed, size, tint)
         l.turn != null -> TurnArrow(l.turn, tint, Modifier.size(size))
         l.art != null -> Image(l.art, null, Modifier.size(size).clip(CircleShape))
         else -> AppIcon(l.icon, size, Ios.navigate, tint)
@@ -1204,6 +1208,7 @@ fun LiveGlyph(l: LiveInfo, size: Dp, tint: Color) {
 /** Навигатор, такси или доставка в капсуле: значок приложения у левого края, главное — у правого. */
 @Composable
 private fun LiveCompact(l: LiveInfo, s: IslandSettings) {
+    if (l.followed != null) return FollowCompact(l.followed, s, liveTint(l.kind))
     val h = activeHeight(s)
     val tint = liveTint(l.kind)
     CompactRow(h, compactGap(s), sideMax(s) * 1.5f,

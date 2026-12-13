@@ -159,7 +159,7 @@ data class CallInfo(
     val instance: Long = 0L,
 )
 
-enum class LiveKind { NAV, RIDE, DELIVERY }
+enum class LiveKind { NAV, RIDE, DELIVERY, SHARE, FLIGHT, GAME }
 
 /** Куда поворачивать по подсказке навигатора. */
 enum class Turn { STRAIGHT, LEFT, RIGHT, UTURN }
@@ -185,6 +185,7 @@ data class LiveInfo(
     val turn: Turn? = null,
     /** До какого времени (System.currentTimeMillis) показывать; 0 — пока живо само уведомление. Нужно пробной активности. */
     val expiresAt: Long = 0,
+    val followed: Followed? = null,
     val instance: Long = 0L,
     val source: SourceAction? = null,
     val experimentalOnly: Boolean = false,

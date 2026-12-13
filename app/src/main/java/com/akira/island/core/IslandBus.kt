@@ -100,7 +100,8 @@ object IslandBus {
     @Volatile
     var lastTouch = 0L
 
-    private data class QueuedNotice(val notice: Notice, val revision: Long)
+    private var listenerGeneration = 0L
+    private data class QueuedNotice(val notice: Notice, val revision: Long, val generation: Long)
     // A burst of messages should not disappear behind a single long-lived card.
     private val queue = Channel<QueuedNotice>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val messageRevisions = object : LinkedHashMap<String, Long>(128, 0.75f, true) {
@@ -112,7 +113,7 @@ object IslandBus {
             for (queued in queue) {
                 val n = queued.notice
                 val key = n.message?.key
-                fun removed() = key != null && (messageRevisions[key] ?: 0L) != queued.revision ||
+                fun removed() = key != null && (queued.generation != listenerGeneration || (messageRevisions[key] ?: 0L) != queued.revision) ||
                     n.live?.let { l -> l.instance != 0L && (live.value[l.key]?.instance != l.instance ||
                         !SettingsRepo.current.cardLive || !SettingsRepo.current.liveBanner ||
                         l.experimentalOnly && !SettingsRepo.current.structuredCards || keyguard.value || locked.value) } == true
@@ -144,7 +145,7 @@ object IslandBus {
                 }
                 if (notice.value?.id == n.id) notice.value = null
                 // Короткая пауза между плашками, чтобы они не слипались, — но без заметного ожидания
-                delay(110)
+                if (!message || s.messageStyle != com.akira.island.data.MessageStyle.MILK) delay(110)
             }
         }
     }
@@ -163,8 +164,23 @@ object IslandBus {
     private val posted = MutableStateFlow(0)
 
     fun post(n: Notice) {
-        queue.trySend(QueuedNotice(n, n.message?.key?.let { messageRevisions[it] } ?: 0L))
+        val current = notice.value
+        if (n.message != null && current?.message != null &&
+            SettingsRepo.current.messageStyle == com.akira.island.data.MessageStyle.MILK) {
+            if (n.message.key == current.message.key) {
+                notice.value = n.copy(id = current.id)
+                return
+            }
+            // Let the queue advance immediately, except while answering or acknowledging.
+            if (!noticeHold.value && reply.value == null) notice.value = null
+        }
+        queue.trySend(QueuedNotice(n, n.message?.key?.let { messageRevisions[it] } ?: 0L, listenerGeneration))
         posted.value++
+    }
+
+    internal fun listenerGone() {
+        listenerGeneration++
+        notice.value?.message?.let { removeMessage(it.key) }
     }
 
     /** Invalidate queued copies too, so a notification dismissed in the shade cannot reappear later. */

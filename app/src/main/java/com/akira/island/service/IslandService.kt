@@ -147,6 +147,15 @@ class IslandService : AccessibilityService() {
     private var visible = true
     private var body = Rect.Zero
     private var bubble = Rect.Zero
+    private var banner = Rect.Zero
+    private var bannerTouch: TouchRoot? = null
+    private val bannerParams by lazy {
+        WindowManager.LayoutParams().apply {
+            copyFrom(touchParams)
+            flags = flags and WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH.inv()
+            title = "DynamicIslandMessage"
+        }
+    }
     private var touchPending = false
     private val touchUpdate = Runnable {
         touchPending = false
@@ -385,6 +394,7 @@ class IslandService : AccessibilityService() {
                                 // До целых пикселей: доли пикселя в конце пружины не двигают окна
                                 onBodyBounds = { r -> val q = r.snapped(); if (q != body) { body = q; onBoundsChanged() } },
                                 onBubbleBounds = { r -> val q = r.snapped(); if (q != bubble) { bubble = q; onBoundsChanged() } },
+                                onBannerBounds = { r -> val q = r.snapped(); if (q != banner) { banner = q; scheduleTouchWindow() } },
                                 onIdleNetworkVisible = { NetworkRates.idleVisible.value = it },
                                 rotation = rotation,
                                 onBackdropSampler = { sampler ->
@@ -665,6 +675,7 @@ class IslandService : AccessibilityService() {
         }
         val origin = touchOrigin
         display?.getLocationOnScreen(origin)
+        updateBannerTouch(origin)
         val left = origin[0] + floor(area.left).toInt()
         val right = origin[0] + ceil(area.right).toInt()
         val bottom = origin[1] + ceil(area.bottom).toInt()
@@ -685,6 +696,36 @@ class IslandService : AccessibilityService() {
         touchParams.height = h
         touchParams.flags = flags
         runCatching { wm?.updateViewLayout(view, touchParams) }
+    }
+
+    // Keep the gap beside the neck and the status bar transparent to input.
+    // The forwarding view exists only while the card is settled and interactive.
+    private fun updateBannerTouch(origin: IntArray) {
+        if (banner.isEmpty || !visible || !IslandBus.screenOn.value) {
+            bannerTouch?.let { runCatching { wm?.removeViewImmediate(it) } }
+            bannerTouch = null
+            return
+        }
+        val p = bannerParams
+        val x = origin[0] + banner.left.toInt()
+        val y = origin[1] + banner.top.toInt()
+        val w = banner.width.toInt()
+        val h = banner.height.toInt()
+        if (bannerTouch != null && x == p.x && y == p.y && w == p.width && h == p.height) return
+        p.x = x
+        p.y = y
+        p.width = w
+        p.height = h
+        p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+        val manager = wm ?: return
+        val view = bannerTouch
+        runCatching {
+            if (view == null) {
+                val root = TouchRoot(this, { display }) {}
+                manager.addView(root, p)
+                bannerTouch = root
+            } else manager.updateViewLayout(view, p)
+        }
     }
 
     private fun refreshTilt() {
@@ -1014,6 +1055,8 @@ class IslandService : AccessibilityService() {
         ClockControl.reader = null
         alarmMonitor?.stop()
         scope.cancel()
+        bannerTouch?.let { runCatching { wm?.removeView(it) } }
+        bannerTouch = null
         touch?.let { runCatching { wm?.removeView(it) } }
         display?.let { runCatching { wm?.removeView(it) } }
         touch = null

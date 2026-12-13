@@ -18,7 +18,10 @@ import android.widget.TextView
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.drawable.toBitmap
+import com.akira.island.core.Followed
 import com.akira.island.core.CallInfo
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import com.akira.island.core.ChronoInfo
 import com.akira.island.core.nextInstance
 import com.akira.island.core.IslandBus
@@ -31,6 +34,7 @@ import com.akira.island.data.SettingsRepo
  * и уведомления с прогрессом или секундомером (загрузки, Часы, звонки).
  */
 class NotifListener : NotificationListenerService() {
+    private var watch: Job? = null
     private var media: MediaMonitor? = null
     private val handler = Handler(Looper.getMainLooper())
     private var reconnectAttempts = 0
@@ -56,9 +60,21 @@ class NotifListener : NotificationListenerService() {
             IslandBus.unread.value = IslandBus.unread.value.filter { it.key in keys }
         }
         existing?.forEach { postSafely(it, initial = true) }
+        watch?.cancel()
+        watch = CoroutineScope(Dispatchers.Main.immediate).launch {
+            SettingsRepo.state.map { it.followFilters() }.distinctUntilChanged().drop(1).collect { filters ->
+                if (connected !== this@NotifListener) return@collect
+                val keys = IslandBus.live.value.filterValues { it.followed != null }.keys
+                IslandBus.live.value = IslandBus.live.value - keys
+                runCatching { activeNotifications }.getOrNull()?.filter {
+                    it.key in keys || filters.accepts(it.packageName)
+                }?.sortedBy { it.postTime }?.forEach { postSafely(it, initial = true) }
+            }
+        }
     }
 
     override fun onListenerDisconnected() {
+        watch?.cancel()
         if (connected === this) {
             HotspotMonitor.notificationsUnavailable()
             IslandBus.unread.value = emptyList()
@@ -66,6 +82,7 @@ class NotifListener : NotificationListenerService() {
             IslandBus.progress.value = emptyMap()
             if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
             connected = null
+            IslandBus.listenerGone()
         }
         media?.stop()
         media = null
@@ -82,6 +99,7 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        watch?.cancel()
         if (connected === this) {
             HotspotMonitor.notificationsUnavailable()
             IslandBus.unread.value = emptyList()
@@ -89,6 +107,7 @@ class NotifListener : NotificationListenerService() {
             IslandBus.progress.value = emptyMap()
             if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
             connected = null
+            IslandBus.listenerGone()
         }
         handler.removeCallbacksAndMessages(null)
         media?.stop()
@@ -101,6 +120,25 @@ class NotifListener : NotificationListenerService() {
         private var lastReconnectAt = -30_000L
 
         val isConnected: Boolean get() = connected != null
+
+        // Re-read the exact current notification. Never dispatch a cached or replaced action.
+        internal fun submitMilk(id: Long, key: String, expected: com.akira.island.core.MsgAction, text: String): Boolean = runCatching {
+            val service = connected ?: return false
+            val n = IslandBus.notice.value ?: return false
+            val s = SettingsRepo.current
+            if (n.id != id || n.message?.key != key || IslandBus.reply.value?.noticeId != id ||
+                !s.enabled || !s.cardMessages || !s.msgActions || s.messageStyle != com.akira.island.data.MessageStyle.MILK ||
+                IslandBus.locked.value || IslandBus.keyguard.value ||
+                service.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != false) return false
+            val real = service.getActiveNotifications(arrayOf(key))?.singleOrNull() ?: return false
+            if (!SourceActions.eligible(real) || real.packageName != n.message.pkg) return false
+            val fresh = Messages.buttons(real.notification).singleOrNull { it.isReply } ?: return false
+            if (Build.VERSION.SDK_INT >= 31 && fresh.intent.isImmutable) return false
+            if (fresh.intent != expected.intent || fresh.intent.creatorPackage != real.packageName ||
+                fresh.intent.creatorUserHandle != real.user ||
+                fresh.inputs.map { it.resultKey } != expected.inputs.map { it.resultKey }) return false
+            com.akira.island.core.Controls.sendReply(service, fresh, text)
+        }.getOrDefault(false)
 
         internal fun openSource(ticket: com.akira.island.core.SourceAction): Boolean {
             val service = connected ?: return false
@@ -343,7 +381,8 @@ object NotificationParser {
         }
 
         val live = if (safe && call == null && !isMedia && !recorder) {
-            LiveParser.parse(context, sbn, title) ?: if (experimental && ongoing &&
+            followActivity(sbn, ongoing, value.takeIf { ex.containsKey(Notification.EXTRA_PROGRESS) },
+                max, indeterminate) ?: LiveParser.parse(context, sbn, title) ?: if (experimental && ongoing &&
                 n.category == Notification.CATEGORY_NAVIGATION) {
                 com.akira.island.core.LiveInfo(sbn.key, sbn.packageName, com.akira.island.core.LiveKind.NAV,
                     title.take(160), ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().take(240),
@@ -353,12 +392,25 @@ object NotificationParser {
         val liveWasKnown = sbn.key in IslandBus.live.value
         IslandBus.live.value = IslandBus.live.value.toMutableMap().apply {
             if (live != null) {
-                val instance = get(sbn.key)?.instance ?: nextInstance()
+                val instance = get(sbn.key)?.takeIf { it.kind == live.kind }?.instance ?: nextInstance()
+                if (live.kind == LiveKind.GAME || live.kind == LiveKind.FLIGHT) {
+                    entries.removeAll { it.value.kind == live.kind }
+                }
                 put(sbn.key, live.copy(instance = instance, source = SourceActions.ticket(sbn, instance)))
             } else remove(sbn.key)
         }
+        if ((live?.followed as? Followed.Game)?.finished == true) {
+            val selection = SettingsRepo.current.matchStartedAt
+            IslandBus.scope.launch {
+                delay((live.expiresAt - System.currentTimeMillis()).coerceAtLeast(1L))
+                SettingsRepo.update {
+                    if (matchStartedAt == selection && matchApp == live.pkg)
+                        copy(matchApp = "", matchTeams = "", matchStartedAt = 0L) else this
+                }
+            }
+        }
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
-        if (live != null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
+        if (live != null && live.followed == null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
             LiveParser.postBannerLater(context, sbn.key)
         }
         // Навигатор и такси показываются своей карточкой, а не полоской прогресса или таймером

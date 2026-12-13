@@ -32,7 +32,7 @@ internal object SourceActions {
     @Synchronized fun open(service: NotifListener, action: SourceAction): Boolean = runCatching {
         val settings = SettingsRepo.current
         val active = settings.enabled && (
-            settings.cardLive && IslandBus.live.value[action.key]?.let { it.source == action && (!it.experimentalOnly || settings.structuredCards) } == true ||
+            IslandBus.live.value[action.key]?.let { (if (it.followed == null) settings.cardLive else it.isFollowedBy(settings)) && it.source == action && (!it.experimentalOnly || settings.structuredCards) } == true ||
             settings.cardProgress && IslandBus.progress.value[action.key]?.let { it.source == action && (!it.experimentalOnly || settings.structuredCards) } == true ||
             IslandBus.chrono.value[action.key]?.let { it.source == action &&
                 if (it.recording) settings.cardRecording else settings.cardTimer } == true)

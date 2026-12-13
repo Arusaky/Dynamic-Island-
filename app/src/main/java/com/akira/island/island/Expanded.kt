@@ -175,7 +175,15 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
         .padding(start = if (s.activityQueue) 16.dp else 22.dp, end = if (s.activityQueue) 16.dp else 22.dp,
             top = if (sideCamera) 16.dp else cameraInset(s), bottom = if (s.activityQueue) 16.dp else 20.dp)) {
         Column {
-            ActivityStrip(act, s.activityQueue)
+            val pair = LocalActivities.current.filter { it is Act.MediaA || it is Act.ChronoA && it.c.isRecording }
+            val swap = pair.firstOrNull {
+                act is Act.MediaA && it is Act.ChronoA || act is Act.ChronoA && act.c.isRecording && it is Act.MediaA
+            }
+            if (swap != null && (s.messageStyle == com.akira.island.data.MessageStyle.MILK || s.activityQueue) &&
+                !IslandBus.keyguard.collectAsState().value && !IslandBus.locked.collectAsState().value &&
+                !LocalIslandPreview.current && (!s.activityQueue || LocalActivities.current.size == 2)) {
+                RecordingMediaSlot(swap, s)
+            } else ActivityStrip(act, s.activityQueue)
             Scaled(s.contentScale) {
                 ActivityBody(act, s, lyrics, battery)
             }
@@ -193,7 +201,7 @@ private fun ActivityBody(act: Act, s: IslandSettings, lyrics: Lyrics?, battery: 
         is Act.TorchA -> Unit
         is Act.ChronoA -> ChronoExpanded(act.c, s)
         is Act.ProgressA -> ProgressExpanded(act.p, s)
-        is Act.LiveA -> LiveExpanded(act.l)
+        is Act.LiveA -> LiveExpanded(act.l, s.reduceEffects)
         is Act.CallA -> CallExpanded(act.c)
         is Act.AlarmA -> AlarmExpanded(act.a, s)
         is Act.InboxA -> InboxExpanded(act.items.ifEmpty { act.badges }, act.items.isEmpty(), s.notificationShape)
@@ -874,7 +882,7 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
  * время прибытия цветом и маленькая кнопка «Открыть».
  */
 @Composable
-private fun SourceButton(source: com.akira.island.core.SourceAction?, tint: Color) {
+internal fun SourceButton(source: com.akira.island.core.SourceAction?, tint: Color) {
     if (source == null || LocalIslandPreview.current || IslandBus.locked.collectAsState().value ||
         IslandBus.keyguard.collectAsState().value) return
     Row(Modifier.padding(top = 6.dp).heightIn(min = 48.dp).clip(CircleShape).background(tint)
@@ -886,7 +894,8 @@ private fun SourceButton(source: com.akira.island.core.SourceAction?, tint: Colo
 }
 
 @Composable
-private fun LiveExpanded(l: LiveInfo) {
+private fun LiveExpanded(l: LiveInfo, reduce: Boolean) {
+    if (l.followed != null) return FollowExpanded(l, l.followed, reduce)
     val tint = liveTint(l.kind)
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.padding(top = 4.dp).size(62.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
