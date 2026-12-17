@@ -87,6 +87,7 @@ import com.akira.island.ui.screens.AppInfoScreen
 import com.akira.island.ui.screens.BannersScreen
 import com.akira.island.ui.screens.BanksScreen
 import com.akira.island.ui.screens.BehaviorScreen
+import com.akira.island.ui.screens.BackupScreen
 import com.akira.island.ui.screens.CapsuleScreen
 import com.akira.island.ui.screens.CardsScreen
 import com.akira.island.ui.screens.ColorsScreen
@@ -118,7 +119,7 @@ import com.akira.island.update.UpdateChecker
 
 enum class Screen {
     CARDS, EVENTS, GESTURES, LYRICS, SIZE, COLORS, PLAYER_LOOK, PLAYER_CAPSULE, INSTRUCTION, ABOUT, DIAG, LOOK, ANIM, EFFECTS, BANNERS,
-    PERMISSIONS, TESTS, NOTIFICATIONS, BEHAVIOR, PAYDIAG, KEEPALIVE, BANKS, NOTIF_APPS, NOTIF_DIAG, FONT, EXTRAS, SEARCH, LAUNCHER, SUPPORT,
+    PERMISSIONS, TESTS, NOTIFICATIONS, BEHAVIOR, PAYDIAG, KEEPALIVE, BANKS, NOTIF_APPS, NOTIF_DIAG, FONT, EXTRAS, SEARCH, LAUNCHER, SUPPORT, BACKUP,
 }
 
 class MainActivity : ComponentActivity() {
@@ -256,6 +257,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                             Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
                             Screen.FONT.name -> FontScreen(back)
                             Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                            Screen.BACKUP.name -> BackupScreen(back)
                         }
                     }
                 }
