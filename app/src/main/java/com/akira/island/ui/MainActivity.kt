@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -180,6 +181,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
     var forward by remember { mutableStateOf(true) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var bottomBarHeight by remember { mutableStateOf(0.dp) }
+    val screenState = rememberSaveableStateHolder()
     val open: (Screen) -> Unit = {
         forward = true
         stack = stack + it
@@ -218,41 +220,43 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                 },
                 label = "nav",
             ) { k ->
-                CompositionLocalProvider(LocalBottomBarHeight provides bottomBarHeight) {
-                    when (k) {
-                        Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
-                        "tab0" -> HomeScreen(open)
-                        "tab1" -> FeaturesScreen(open)
-                        "tab2" -> CapsuleScreen(open)
-                        "tab3" -> AppInfoScreen(open)
-                        Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
-                        Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
-                        Screen.EVENTS.name -> EventsScreen(back)
-                        Screen.GESTURES.name -> GesturesScreen(back)
-                        Screen.LYRICS.name -> LyricsScreen(back)
-                        Screen.SIZE.name -> SizeScreen(back)
-                        Screen.COLORS.name -> ColorsScreen(back)
-                        Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
-                        Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
-                        Screen.INSTRUCTION.name -> InstructionScreen(back)
-                        Screen.ABOUT.name -> IdeaScreen(back)
-                        Screen.SUPPORT.name -> SupportScreen(back)
-                        Screen.DIAG.name -> DiagScreen(back)
-                        Screen.PAYDIAG.name -> PayDiagScreen(back)
-                        Screen.KEEPALIVE.name -> KeepAliveScreen(back)
-                        Screen.LAUNCHER.name -> LauncherScreen(back)
-                        Screen.BANKS.name -> BanksScreen(back)
-                        Screen.LOOK.name -> LookScreen(back)
-                        Screen.ANIM.name -> AnimScreen(back)
-                        Screen.EFFECTS.name -> EffectsScreen(back)
-                        Screen.BANNERS.name -> BannersScreen(back)
-                        Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
-                        Screen.TESTS.name -> TestsScreen(back)
-                        Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
-                        Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
-                        Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
-                        Screen.FONT.name -> FontScreen(back)
-                        Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                screenState.SaveableStateProvider(k) {
+                    CompositionLocalProvider(LocalBottomBarHeight provides bottomBarHeight) {
+                        when (k) {
+                            Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
+                            "tab0" -> HomeScreen(open)
+                            "tab1" -> FeaturesScreen(open)
+                            "tab2" -> CapsuleScreen(open)
+                            "tab3" -> AppInfoScreen(open)
+                            Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
+                            Screen.CARDS.name -> CardsScreen(back) { open(Screen.INSTRUCTION) }
+                            Screen.EVENTS.name -> EventsScreen(back)
+                            Screen.GESTURES.name -> GesturesScreen(back)
+                            Screen.LYRICS.name -> LyricsScreen(back)
+                            Screen.SIZE.name -> SizeScreen(back)
+                            Screen.COLORS.name -> ColorsScreen(back)
+                            Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
+                            Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
+                            Screen.INSTRUCTION.name -> InstructionScreen(back)
+                            Screen.ABOUT.name -> IdeaScreen(back)
+                            Screen.SUPPORT.name -> SupportScreen(back)
+                            Screen.DIAG.name -> DiagScreen(back)
+                            Screen.PAYDIAG.name -> PayDiagScreen(back)
+                            Screen.KEEPALIVE.name -> KeepAliveScreen(back)
+                            Screen.LAUNCHER.name -> LauncherScreen(back)
+                            Screen.BANKS.name -> BanksScreen(back)
+                            Screen.LOOK.name -> LookScreen(back)
+                            Screen.ANIM.name -> AnimScreen(back)
+                            Screen.EFFECTS.name -> EffectsScreen(back)
+                            Screen.BANNERS.name -> BannersScreen(back)
+                            Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
+                            Screen.TESTS.name -> TestsScreen(back)
+                            Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
+                            Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
+                            Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
+                            Screen.FONT.name -> FontScreen(back)
+                            Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                        }
                     }
                 }
             }
