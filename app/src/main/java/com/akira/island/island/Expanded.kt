@@ -910,6 +910,7 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val pattern = when (Lang.code) {
         "en" -> "EEEE, MMMM d"
         "pt" -> "EEEE, d 'de' MMMM"
+        "zh" -> "M月d日 EEEE"
         else -> "EEEE, d MMMM"
     }
     val date = SimpleDateFormat(pattern, Lang.locale).format(Date(now))

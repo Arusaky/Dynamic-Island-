@@ -340,6 +340,7 @@ private fun languageTitle(): String = when (Lang.code) {
     "pt" -> "Idioma · Language"
     "kk" -> "Тіл · Language"
     "uk" -> "Мова · Language"
+    "zh" -> "简体中文 · Language"
     else -> "Language"
 }
 

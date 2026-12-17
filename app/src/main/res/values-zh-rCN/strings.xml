@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dynamic Island</string>
+    <string name="a11y_label">Dynamic Island</string>
+    <string name="tile_label">灵动岛</string>
+    <string name="a11y_desc">在摄像头前显示一枚灵动岛风格的胶囊：音乐、计时器、下载进度、手电筒和系统事件都会出现在这里。服务会识别当前打开的是哪个应用：播放器自己的界面打开时隐藏音乐卡片，出现支付界面时显示支付状态。只有导航应用（2GIS、Yandex Navigator、地图等）、时钟和支付应用在前台时，服务才会读取屏幕：在导航应用里读取下一转向的距离、街道、预计到达时间和箭头方向；在时钟里读取计时器和秒表时间；在支付应用（Mir Pay、T-Pay、Google Wallet 等）里读取手机付款页面和金额，用来显示“靠近读卡器”以及随后的“已付款”。读取到的内容只留在手机上。歌曲标题、歌手、专辑和时长会发送给歌词服务。启用可选天气功能后，你选择的城市和坐标会发送给 Open-Meteo。可选的检测通知栏功能只会检查系统通知面板；联系人信息和步数仍只留在手机上。启用可选的回顶部手势后，服务会检查前台应用里可滚动的元素，但不会读取其中的文字。</string>
+</resources>
