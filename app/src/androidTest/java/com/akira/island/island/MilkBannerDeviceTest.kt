@@ -194,6 +194,10 @@ class MilkBannerDeviceTest {
                 advance(1200)
                 compose.onNodeWithText("Reopened").assertIsDisplayed()
                 compose.runOnUiThread { current.value = null }
+                // Allow recomposition and the first animation frame, as above.
+                // The hit area must disappear before the visual exit completes.
+                repeat(4) { advance(16) }
+                compose.runOnUiThread { assertTrue(area.isEmpty) }
             }
             advance(400)
             compose.onNodeWithText("Last").assertDoesNotExist()
