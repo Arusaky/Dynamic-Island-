@@ -94,6 +94,9 @@ class IslandService : AccessibilityService() {
     private var backdrop: IslandBackdropBlur? = null
     private var thirdBackdrop: IslandBackdropBlur? = null
     private var bubbleBackdrop: IslandBackdropBlur? = null
+    private var bannerBackdrop: IslandBackdropBlur? = null
+    private var bannerSampler: (() -> Rect)? = null
+    private var bannerArea = Rect.Zero
     private var backdropGeometry: com.akira.island.island.BackdropGeometry? = null
     private var backdropPending = false
     private var backdropSampler: (() -> Unit)? = null
@@ -397,6 +400,10 @@ class IslandService : AccessibilityService() {
                                 onBodyBounds = { r -> val q = r.snapped(); if (q != body) { body = q; onBoundsChanged() } },
                                 onBubbleBounds = { r -> val q = r.snapped(); if (q != bubble) { bubble = q; onBoundsChanged() } },
                                 onBannerBounds = { r -> val q = r.snapped(); if (q != banner) { banner = q; scheduleTouchWindow() } },
+                                onBannerSampler = { sampler ->
+                                    bannerSampler = sampler
+                                    if (sampler == null && !bannerArea.isEmpty) scheduleBackdrop()
+                                },
                                 onIslandVisible = { shown ->
                                     islandVisible = shown
                                     refreshTilt()
@@ -434,6 +441,17 @@ class IslandService : AccessibilityService() {
         drawRoot.viewTreeObserver.addOnPreDrawListener {
             // Sample animated graphics-layer transforms even when content itself is cached.
             backdropSampler?.invoke()
+            // The liquid banner can outlive the capsule and changes shape before it accepts taps.
+            // Its sampler already returns window coordinates, including camera-side rotation.
+            if (!backdropClosed && (bannerSampler != null || !bannerArea.isEmpty)) {
+                val next = bannerSampler?.invoke()?.let(::bannerBlurArea) ?: Rect.Zero
+                if (next != bannerArea) {
+                    val visibilityChanged = bannerArea.isEmpty != next.isEmpty
+                    bannerArea = next
+                    if (visibilityChanged) refreshTilt()
+                    backdropPending = true
+                }
+            }
             // Layout has supplied the current bounds; prepare the material before foreground draw.
             if (backdropPending) backdropUpdate.run()
             true
@@ -505,12 +523,30 @@ class IslandService : AccessibilityService() {
         scheduleBackdrop()
     }
 
+    private fun hideBackdrops() {
+        backdrop?.hide()
+        bubbleBackdrop?.hide()
+        thirdBackdrop?.hide()
+        bannerBackdrop?.hide()
+    }
+
+    private fun closeBackdrops() {
+        backdrop?.close(); backdrop = null
+        bubbleBackdrop?.close(); bubbleBackdrop = null
+        thirdBackdrop?.close(); thirdBackdrop = null
+        bannerBackdrop?.close(); bannerBackdrop = null
+    }
+
     private fun scheduleBackdrop() {
-        if (backdropClosed || (backdrop == null && (!SettingsRepo.current.usesBackdropBlur || Build.VERSION.SDK_INT < 31))) return
+        if (backdropClosed || Build.VERSION.SDK_INT < 31) return
         val s = SettingsRepo.current
+        if (!s.usesBackdropBlur) {
+            closeBackdrops()
+            return
+        }
         if (!s.enabled || !visible || !IslandBus.screenOn.value || IslandBus.locked.value ||
-            IslandBus.powerSave.value || s.reduceEffects || !s.usesBackdropBlur) {
-            backdrop?.hide(); bubbleBackdrop?.hide(); thirdBackdrop?.hide()
+            IslandBus.powerSave.value || s.reduceEffects) {
+            hideBackdrops()
         }
         if (backdropPending) return
         backdropPending = true
@@ -521,25 +557,28 @@ class IslandService : AccessibilityService() {
 
     private fun updateBackdrop() {
         val s = SettingsRepo.current
+        val geometry = backdropGeometry
         val allowed = backdropAllowed(s.usesBackdropBlur, s.enabled, visible && display?.alpha == 1f,
-            IslandBus.screenOn.value, IslandBus.locked.value, IslandBus.powerSave.value, s.reduceEffects, backdropGeometry?.usable == true)
+            IslandBus.screenOn.value, IslandBus.locked.value, IslandBus.powerSave.value, s.reduceEffects,
+            geometry?.usable == true || !bannerArea.isEmpty)
         if (!allowed || Build.VERSION.SDK_INT < 31) {
-            backdrop?.hide(); bubbleBackdrop?.hide(); thirdBackdrop?.hide()
-            if (!s.usesBackdropBlur) {
-                backdrop?.close(); backdrop = null
-                bubbleBackdrop?.close(); bubbleBackdrop = null; thirdBackdrop?.close(); thirdBackdrop = null
-            }
+            hideBackdrops()
             return
         }
         val view = display ?: return
-        val geometry = backdropGeometry
-        if (geometry != null && backdropTransmits(s, geometry.card) && !body.isEmpty && !geometry.area.isEmpty) {
+        val area = bannerArea
+        if (!area.isEmpty && s.glassBlurStrength > 0 && backdropTransmits(s, card = true)) {
+            val layer = bannerBackdrop ?: IslandBackdropBlur(this, view).also { bannerBackdrop = it }
+            layer.update(android.graphics.Rect(area.left.toInt(), area.top.toInt(), area.right.toInt(), area.bottom.toInt()),
+                bannerBlurRadius(area, resources.displayMetrics.density), true, strengthPercent = s.glassBlurStrength)
+        } else bannerBackdrop?.hide()
+        if (geometry?.usable == true && backdropTransmits(s, geometry.card) && !body.isEmpty && !geometry.area.isEmpty) {
             val layer = backdrop ?: IslandBackdropBlur(this, view).also { backdrop = it }
             layer.update(android.graphics.Rect(ceil(geometry.area.left).toInt(), ceil(geometry.area.top).toInt(),
                 floor(geometry.area.right).toInt(), floor(geometry.area.bottom).toInt()), geometry.bottomRadius, true,
                 geometry.topRadius, strengthPercent = s.glassBlurStrength)
         } else backdrop?.hide()
-        if (!IslandBus.expanded.value && !bubble.isEmpty && backdropTransmits(s, card = false)) {
+        if (geometry?.usable == true && !IslandBus.expanded.value && !bubble.isEmpty && backdropTransmits(s, card = false)) {
             val layer = bubbleBackdrop ?: IslandBackdropBlur(this, view).also { bubbleBackdrop = it }
             val diameter = minOf(bubble.width, bubble.height)
             val vertical = bubble.height > bubble.width
@@ -644,8 +683,7 @@ class IslandService : AccessibilityService() {
     private fun screenshotWithoutIsland() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         Controls.collapse()
-        backdrop?.hide()
-        bubbleBackdrop?.hide(); thirdBackdrop?.hide()
+        hideBackdrops()
         val view = display ?: return
         view.alpha = 0f
         handler.removeCallbacks(shoot)
@@ -736,7 +774,8 @@ class IslandService : AccessibilityService() {
 
     private fun refreshTilt() {
         val s = SettingsRepo.current.forPowerSave(IslandBus.powerSave.value)
-        setTiltEnabled(visible && islandVisible && s.liquidGlass && s.enabled && !s.reduceEffects && IslandBus.screenOn.value)
+        setTiltEnabled(visible && (islandVisible || !bannerArea.isEmpty) && s.liquidGlass && s.enabled &&
+            !s.reduceEffects && IslandBus.screenOn.value)
     }
 
     private fun setTiltEnabled(on: Boolean) {
@@ -1029,11 +1068,12 @@ class IslandService : AccessibilityService() {
         networkRateMonitor?.stop(); networkRateMonitor = null
         backdropClosed = true
         backdropSampler = null
+        bannerSampler = null
+        bannerArea = Rect.Zero
         display?.removeCallbacks(backdropUpdate)
         backdropPending = false
         handler.removeCallbacks(backdropUpdate)
-        backdrop?.close(); backdrop = null
-        bubbleBackdrop?.close(); bubbleBackdrop = null; thirdBackdrop?.close(); thirdBackdrop = null
+        closeBackdrops()
         // Остров выключили в спец. возможностях — держать его процесс больше незачем
         stopService(Intent(this, KeepAliveService::class.java))
         handler.removeCallbacks(shoot)

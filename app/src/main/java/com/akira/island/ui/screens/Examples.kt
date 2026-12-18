@@ -210,6 +210,7 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
     val expandable = when (id) {
         Example.TIMER -> step != 2
         Example.CALL -> step == 1
+        Example.GLOW -> step == 0
         Example.MUSIC -> step != 2
         Example.QUEUE -> step != 2
         Example.FLIGHT, Example.SHARE, Example.SCORE, Example.DOWNLOAD, Example.TAXI, Example.DELIVERY,

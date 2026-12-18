@@ -12,14 +12,28 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
+import androidx.compose.ui.geometry.Rect as ComposeRect
 import com.akira.island.R
 import java.util.function.Consumer
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal fun backdropAllowed(requested: Boolean, enabled: Boolean, visible: Boolean,
     screenOn: Boolean, locked: Boolean, saving: Boolean, reduced: Boolean, shape: Boolean): Boolean =
     requested && enabled && visible && screenOn && !locked && !saving && !reduced && shape
+
+/** Unlike hit bounds, the blur must round inward so it never extends past the droplet. */
+internal fun bannerBlurArea(area: ComposeRect): ComposeRect {
+    if (area.isEmpty || !area.left.isFinite() || !area.top.isFinite() ||
+        !area.right.isFinite() || !area.bottom.isFinite()) return ComposeRect.Zero
+    val inset = ComposeRect(ceil(area.left), ceil(area.top), floor(area.right), floor(area.bottom))
+    return if (inset.isEmpty) ComposeRect.Zero else inset
+}
+
+internal fun bannerBlurRadius(area: ComposeRect, density: Float): Float =
+    minOf(area.width / 2f, area.height / 2f, 30f * density)
 
 internal fun backdropTransmits(s: com.akira.island.data.IslandSettings, card: Boolean = true): Boolean {
     val color = if (card && s.expandedColorEnabled) s.expandedColor else s.color

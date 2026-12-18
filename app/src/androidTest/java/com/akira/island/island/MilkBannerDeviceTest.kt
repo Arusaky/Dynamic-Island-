@@ -100,13 +100,21 @@ class MilkBannerDeviceTest {
             compose.onNodeWithText("Two").assertDoesNotExist()
             compose.runOnUiThread { assertFalse(area.isEmpty) }
             show("c", "Updated")
-            advance(60)
+            repeat(4) { advance(16) }
+            // Even a new message in the same conversation waits for droplet impact.
+            compose.runOnUiThread { assertTrue(area.isEmpty) }
+            advance(MILK_SWAP_MS.toLong() + 50)
             compose.onNodeWithText("Updated").assertIsDisplayed()
+            compose.onNodeWithText("Three").assertDoesNotExist()
+            compose.runOnUiThread { assertFalse(area.isEmpty) }
+            show("d", "Interrupted")
+            advance(320)
             compose.runOnUiThread { current.value = null }
-            advance(50)
+            repeat(4) { advance(16) }
             compose.runOnUiThread { assertTrue(area.isEmpty) }
             advance(400)
             compose.onNodeWithText("Updated").assertDoesNotExist()
+            compose.onNodeWithText("Interrupted").assertDoesNotExist()
         }
     }
 }

@@ -1,9 +1,26 @@
 package com.akira.island.service
 
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.*
 import org.junit.Test
 
 class BackdropBlurPolicyTest {
+    @Test fun `liquid banner stays inside the visible surface at either camera orientation`() {
+        val portrait = bannerBlurArea(Rect(10.2f, 55.8f, 302.7f, 103.4f))
+        val landscape = bannerBlurArea(Rect(55.8f, 10.2f, 103.4f, 302.7f))
+        assertEquals(Rect(11f, 56f, 302f, 103f), portrait)
+        assertEquals(Rect(56f, 11f, 103f, 302f), landscape)
+        assertEquals(23.5f, bannerBlurRadius(portrait, 2f), 0f)
+        assertEquals(23.5f, bannerBlurRadius(landscape, 2f), 0f)
+        assertEquals(60f, bannerBlurRadius(Rect(0f, 0f, 400f, 160f), 2f), 0f)
+    }
+
+    @Test fun `hidden and subpixel droplets cannot leave a blur window`() {
+        assertEquals(Rect.Zero, bannerBlurArea(Rect.Zero))
+        assertEquals(Rect.Zero, bannerBlurArea(Rect(1.2f, 0f, 1.8f, 100f)))
+        assertEquals(Rect.Zero, bannerBlurArea(Rect(0f, 0f, Float.NaN, 64f)))
+    }
+
     @Test fun `opaque fills do not spend GPU work on an invisible backdrop`() {
         val s = com.akira.island.data.IslandSettings()
         assertFalse(backdropTransmits(s))

@@ -12,15 +12,10 @@ import androidx.compose.ui.platform.testTag
 import android.content.Context
 import android.media.AudioManager
 import android.text.format.DateFormat
-import android.os.SystemClock
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.rememberScrollState
@@ -31,13 +26,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
 import com.akira.island.service.SPOTIFY_PACKAGE
 import com.akira.island.service.NotifListener
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.animation.core.Animatable
-import kotlinx.coroutines.launch
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
@@ -133,7 +122,6 @@ import com.akira.island.core.ProgressInfo
 import com.akira.island.core.StopwatchState
 import com.akira.island.core.Tints
 import com.akira.island.core.TimerState
-import com.akira.island.core.TorchState
 import com.akira.island.core.formatDuration
 import com.akira.island.core.tr
 import com.akira.island.core.trf
@@ -642,83 +630,6 @@ private fun StopwatchExpanded(w: StopwatchState) {
         Spacer(Modifier.weight(1f))
         Text(formatDuration(elapsed) + ",%d".format((elapsed % 1000) / 100), color = Tints.Orange, fontSize = 40.sp,
             style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1)
-    }
-}
-
-/**
- * Фонарик — как в ролике: квадратная карточка, посередине жёлтый фонарик в мягком свечении, под ним
- * «Фонарик · 80%». Провести пальцем вверх или вниз — ярче или тусклее (если телефон это умеет): свечение
- * растёт и вспыхивает на каждом шаге. Нажатие — выключить.
- */
-@Composable
-private fun TorchCard(t: TorchState, s: IslandSettings) {
-    val haptic = rememberHaptic()
-    val max = t.maxLevel.coerceAtLeast(1)
-    var level by remember { mutableFloatStateOf(t.level.toFloat()) }
-    LaunchedEffect(t.level) { level = t.level.toFloat() }
-    val share = if (t.on) (if (max > 1) level / max else 1f) else 0f
-    val intensity by animateFloatAsState(share, spring(dampingRatio = 0.7f, stiffness = 300f), label = "glow")
-    // Свечение «дышит», как в ролике
-    val breath = rememberInfiniteTransition(label = "breath")
-    val wave = if (s.reduceEffects) null else breath.animateFloat(0f, 1f, infiniteRepeatable(tween(1050, easing = LinearEasing)), label = "w")
-    val flare = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    val label = if (max > 1 && t.on) trf("Фонарик · {0}%", "Flashlight · {0}%", (share * 100).toInt()) else tr("Фонарик", "Flashlight")
-
-    Box(
-        Modifier
-            .size(200.dp, 200.dp)
-            .pointerInput(max) {
-                detectVerticalDragGestures(
-                    onDragStart = { IslandBus.lastTouch = SystemClock.elapsedRealtime() },
-                ) { change, dy ->
-                    change.consume()
-                    IslandBus.lastTouch = SystemClock.elapsedRealtime()
-                    if (max <= 1) return@detectVerticalDragGestures
-                    val before = Math.round(level)
-                    level = (level - dy / (size.height * 0.6f) * max).coerceIn(1f, max.toFloat())
-                    val after = Math.round(level)
-                    if (after != before) {
-                        haptic()
-                        Controls.torchLevel(after)
-                        if (!s.reduceEffects) scope.launch {
-                            flare.snapTo(1f)
-                            flare.animateTo(0f, tween(480, easing = FastOutSlowInEasing))
-                        }
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                detectTapGestures {
-                    haptic()
-                    Controls.torchOff()
-                }
-            },
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Жёлтое свечение за фонариком: круг 120 dp, ярче с яркостью фонарика и на каждом шаге
-            val pulse = wave?.let { 0.85f + 0.15f * sin(it.value * 2 * Math.PI).toFloat() } ?: 1f
-            val glow = (0.35f + 0.65f * intensity) * pulse * (1f + 0.4f * flare.value)
-            val r = 60.dp.toPx() * (1f + 0.15f * flare.value)
-            val c = Offset(size.width / 2, 40.dp.toPx() + 60.dp.toPx())
-            drawCircle(
-                Brush.radialGradient(
-                    0f to Tints.Yellow.copy(alpha = (0.55f * glow).coerceAtMost(1f)),
-                    0.55f to Tints.Yellow.copy(alpha = (0.3f * glow).coerceAtMost(1f)),
-                    1f to Tints.Yellow.copy(alpha = 0f),
-                    center = c, radius = r,
-                ),
-                radius = r, center = c,
-            )
-        }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                Ios.flashlight, null, tint = if (t.on) Tints.Yellow else Color.White.copy(alpha = 0.4f),
-                modifier = Modifier.padding(top = 20.dp).size(58.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            Text(label, color = Color.White.copy(alpha = 0.7f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1)
-        }
     }
 }
 

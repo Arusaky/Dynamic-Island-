@@ -8,6 +8,7 @@ import android.graphics.Path as AndroidPath
 import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -94,8 +95,25 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                     var capsule by remember { mutableStateOf(Rect.Zero) }
                     Box(Modifier.onGloballyPositioned { parent = it.boundsInWindow() },
                         contentAlignment = Alignment.TopCenter) {
-                        MilkBanner(notice, settings, if (settings.hideIdle || capsule.isEmpty) Rect.Zero
-                            else capsule.translate(-parent.topLeft), {}, preview = true)
+                        val gallery = LocalGallery.current
+                        val reminder = remember(notice) {
+                            notice.copy(title = tr("Встреча", "Meeting"), message = message.copy(
+                                key = "preview-reminder", appName = tr("Календарь", "Calendar"),
+                                text = tr("Сегодня в 18:30", "Today at 6:30 PM"), appIcon = null),
+                                icon = androidx.compose.material.icons.Icons.Rounded.Event)
+                        }
+                        var sample by remember { mutableStateOf(notice) }
+                        LaunchedEffect(gallery, settings.reduceEffects, settings.expandStyle, notice) {
+                            sample = notice
+                            if (!gallery || settings.reduceEffects || settings.expandStyle == com.akira.island.data.ExpandStyle.INSTANT)
+                                return@LaunchedEffect
+                            kotlinx.coroutines.delay(1900)
+                            sample = reminder
+                            kotlinx.coroutines.delay(1650)
+                            sample = notice
+                        }
+                        MilkBanner(sample, settings, if (settings.hideIdle || capsule.isEmpty) Rect.Zero
+                            else capsule.translate(-parent.topLeft), {}, preview = true, previewReplyKey = message.key)
                         if (!settings.hideIdle) IslandBody(Act.Idle, false, settings, null,
                             BatteryInfo(72), false, { capsule = it })
                     }

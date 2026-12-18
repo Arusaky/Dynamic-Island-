@@ -17,6 +17,12 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun Notice.sameMilkContent(other: Notice?) = other != null && deliveryId == other.deliveryId &&
+    message?.key == other.message?.key && title == other.title && message?.text == other.message?.text
+
+internal fun Notice.renewsMilkTimeout(next: Notice?, queueEmpty: Boolean): Boolean =
+    queueEmpty && next?.id == id && message != null && message.key == next.message?.key && !sameMilkContent(next)
+
 /**
  * Общее состояние острова. Службы пишут сюда, капсула и приложение читают.
  * Всё живёт в одном процессе, поэтому хватает обычного синглтона.
@@ -128,7 +134,19 @@ object IslandBus {
                 val message = n.style == NoticeStyle.MESSAGE
                 val duration = if (message && s.messageSeconds > 0) s.messageSeconds * 1000L else s.noticeDurationMs + n.extraMs
                 // Уведомление уходит по времени или раньше, если его смахнули кликом
-                withTimeoutOrNull(duration) { notice.first { it?.id != n.id } }
+                // Android can reuse the same notification id for another message.
+                // Give that message its own reading time, without restarting on metadata updates.
+                val milk = message && s.messageStyle == com.akira.island.data.MessageStyle.MILK
+                var visible = n
+                while (true) {
+                    val changed = withTimeoutOrNull(duration) {
+                        notice.first { current ->
+                            current?.id != n.id || (milk && visible.renewsMilkTimeout(current, waitingIsEmpty()))
+                        }
+                    }
+                    if (changed?.id != n.id) break
+                    visible = changed
+                }
                 // «Пока не смахнёте»: плашка ждёт, пока её не уберут; пришло следующее событие — уступает ему
                 if (message && s.messageSeconds < 0 && notice.value?.id == n.id && waitingIsEmpty()) {
                     val seen = posted.value
@@ -145,7 +163,7 @@ object IslandBus {
                 }
                 if (notice.value?.id == n.id) notice.value = null
                 // Короткая пауза между плашками, чтобы они не слипались, — но без заметного ожидания
-                if (!message || s.messageStyle != com.akira.island.data.MessageStyle.MILK) delay(110)
+                if (!milk) delay(110)
             }
         }
     }

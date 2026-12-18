@@ -351,6 +351,8 @@ data class Notice(
     /** Новая версия для плашки NoticeStyle.UPDATE; null — уже обновились */
     val update: com.akira.island.update.Release? = null,
     val id: Long = ids.incrementAndGet(),
+    // A conversation keeps its active editor id, even for two consecutive identical messages.
+    val deliveryId: Long = id,
 ) {
     private companion object {
         val ids = AtomicLong()

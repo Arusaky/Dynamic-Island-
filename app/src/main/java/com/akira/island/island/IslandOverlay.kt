@@ -195,6 +195,7 @@ fun IslandOverlay(
     onBodyBounds: (Rect) -> Unit = {},
     onBubbleBounds: (Rect) -> Unit = {},
     onBannerBounds: (Rect) -> Unit = {},
+    onBannerSampler: (((() -> Rect)?) -> Unit)? = null,
     onBackdropShape: ((BackdropGeometry) -> Unit)? = null,
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
@@ -537,7 +538,7 @@ fun IslandOverlay(
         if (s.messageStyle == MessageStyle.MILK && !showingMilkDetail && !privateScreen && s.cardMessages && screenOn &&
             !calibrating && !shadeOpen && !minimal && !incoming && mode == ContextMode.NORMAL) {
             // Only observe animated bounds while a notification is actually being drawn.
-            MilkBanner(banner, s, Rect.Zero, onBannerBounds, anchorProvider = {
+            MilkBanner(banner, s, Rect.Zero, onBannerBounds, onBannerSampler = onBannerSampler, anchorProvider = {
                 val rect = body.value
                 when {
                     hidden || rect.isEmpty -> Rect.Zero
