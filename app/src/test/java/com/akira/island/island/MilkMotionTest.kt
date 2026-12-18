@@ -67,6 +67,47 @@ class MilkMotionTest {
         }
     }
 
+    @Test fun cancellingTheBeadDoesNotFlashPreviouslyInvisibleText() {
+        val opening = MilkInkMotion()
+        for (i in 0..100) {
+            val t = i / 100f
+            val closing = opening.towardExit(true, t)
+            for (j in i downTo 0) {
+                val reverse = j / 100f
+                val reopening = closing.towardExit(false, reverse)
+                for (alpha in listOf(::milkIcon, ::milkHeading, ::milkBody)) {
+                    assertTrue(alpha(closing.at(reverse)) <= alpha(opening.at(t)))
+                    assertEquals(alpha(closing.at(reverse)), alpha(reopening.at(reverse)), .0001f)
+                    assertEquals(1f, alpha(reopening.at(1f)), .0001f)
+                }
+            }
+        }
+    }
+
+    @Test fun waveReachesBothCornersAndStartsOnTheRimForOffsetCutouts() {
+        for (width in listOf(20f, 290f, 336f, 480f)) {
+            for (origin in listOf(-18f, 48f, width / 2, width - 48f, width + 18f)) {
+                val x = milkImpactX(origin, width, 1f)
+                assertEquals(width - x, milkImpactX(width - origin, width, 1f), .001f)
+                if (width > 72f) assertTrue(x in 36f..(width - 36f))
+                if (origin in 36f..(width - 36f)) assertEquals(origin, x, .001f)
+                for (height in listOf(72f, 120f, 215f)) {
+                    assertEquals(0f, milkWaveRadius(MILK_IMPACT, width, height, x), 0f)
+                    var previous = 0f
+                    for (i in 0..100) {
+                        val radius = milkWaveRadius(i / 100f, width, height, x)
+                        assertTrue(radius.isFinite() && radius >= previous)
+                        previous = radius
+                    }
+                    for (edge in listOf(0f, width)) {
+                        val end = kotlin.math.hypot(edge - x, height / MILK_ASPECT)
+                        assertTrue(previous * MILK_CLEAR + .001f >= end)
+                    }
+                }
+            }
+        }
+    }
+
     @Test fun sameConversationRenewsReadingTimeOnlyForNewTextAndAnEmptyQueue() {
         val chat = AppMessage("chat", "app.chat", "Messages", "Hello", null, null, null)
         val old = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Color.Blue,
@@ -76,6 +117,11 @@ class MilkMotionTest {
         val repeated = Notice(old.title, icon = old.icon, tint = old.tint, style = old.style, message = chat)
             .copy(id = old.id)
         assertFalse(old.sameMilkContent(repeated))
+        assertFalse(old.matchesMilkDelivery(repeated))
+        assertFalse(old.matchesMilkDelivery(next))
+        assertFalse(old.matchesMilkDelivery(null))
+        assertTrue(old.matchesMilkDelivery(old.copy(message = chat.copy(accent = Color.Red))))
+        assertFalse(old.matchesMilkDelivery(old.copy(id = old.id + 1)))
         assertTrue(old.renewsMilkTimeout(repeated, queueEmpty = true))
         assertFalse(old.renewsMilkTimeout(next, queueEmpty = false))
         assertFalse(old.renewsMilkTimeout(old.copy(message = chat.copy(accent = Color.Red)), true))

@@ -9,6 +9,7 @@ import android.graphics.Shader
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.rounded.Event
+import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -95,23 +96,7 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
                     var capsule by remember { mutableStateOf(Rect.Zero) }
                     Box(Modifier.onGloballyPositioned { parent = it.boundsInWindow() },
                         contentAlignment = Alignment.TopCenter) {
-                        val gallery = LocalGallery.current
-                        val reminder = remember(notice) {
-                            notice.copy(title = tr("Встреча", "Meeting"), message = message.copy(
-                                key = "preview-reminder", appName = tr("Календарь", "Calendar"),
-                                text = tr("Сегодня в 18:30", "Today at 6:30 PM"), appIcon = null),
-                                icon = androidx.compose.material.icons.Icons.Rounded.Event)
-                        }
-                        var sample by remember { mutableStateOf(notice) }
-                        LaunchedEffect(gallery, settings.reduceEffects, settings.expandStyle, notice) {
-                            sample = notice
-                            if (!gallery || settings.reduceEffects || settings.expandStyle == com.akira.island.data.ExpandStyle.INSTANT)
-                                return@LaunchedEffect
-                            kotlinx.coroutines.delay(1900)
-                            sample = reminder
-                            kotlinx.coroutines.delay(1650)
-                            sample = notice
-                        }
+                        val sample = if (LocalGallery.current) milkExample(notice, message, settings) else notice
                         MilkBanner(sample, settings, if (settings.hideIdle || capsule.isEmpty) Rect.Zero
                             else capsule.translate(-parent.topLeft), {}, preview = true, previewReplyKey = message.key)
                         if (!settings.hideIdle) IslandBody(Act.Idle, false, settings, null,
@@ -132,6 +117,72 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
             }
         }
     }
+}
+
+/** Preview controls never post a real notification or invoke a PendingIntent. */
+internal class MilkDemo(val touch: MilkTouch? = null) {
+    var banner = Rect.Zero
+    var index by mutableIntStateOf(0)
+    var manual by mutableStateOf(false)
+    var visible by mutableStateOf(true)
+
+    fun next() {
+        manual = true
+        index++
+        visible = true
+    }
+
+    fun dismiss() {
+        manual = true
+        visible = false
+    }
+}
+
+internal val LocalMilkDemo = staticCompositionLocalOf<MilkDemo?> { null }
+
+@Composable
+private fun milkExample(notice: Notice, message: AppMessage, s: IslandSettings): Notice? {
+    val demo = LocalMilkDemo.current ?: remember { MilkDemo() }
+    val samples = remember(notice) {
+        listOf(
+            notice.copy(title = tr("Встреча", "Meeting"), message = message.copy(
+                key = "preview-reminder", appName = tr("Календарь", "Calendar"),
+                text = tr("Сегодня в 18:30", "Today at 6:30 PM"), appIcon = null),
+                icon = androidx.compose.material.icons.Icons.Rounded.Event),
+            notice.copy(message = message.copy(appName = tr("Сообщения", "Messages"),
+                avatar = milkAvatar("A", 0xffb79cda.toInt()))),
+            notice.copy(title = tr("Заказ в пути", "Order on the way"), message = message.copy(
+                key = "preview-delivery", appName = tr("Доставка", "Delivery"),
+                text = tr("Курьер приедет через 5 минут", "The courier will arrive in 5 minutes"), appIcon = null),
+                icon = androidx.compose.material.icons.Icons.Rounded.LocalShipping),
+            notice.copy(title = tr("Лев", "Leo"), message = message.copy(appName = tr("Сообщения", "Messages"),
+                text = tr("Я уже на месте 👋", "I'm here 👋"), avatar = milkAvatar(tr("Л", "L"), 0xffeca96a.toInt()))),
+        )
+    }
+    val instant = s.reduceEffects || s.expandStyle == com.akira.island.data.ExpandStyle.INSTANT
+    LaunchedEffect(demo, demo.manual, instant) {
+        if (demo.manual || instant) return@LaunchedEffect
+        for (i in 1..samples.lastIndex) {
+            kotlinx.coroutines.delay(if (i == 1) 1750L else 1000L)
+            if (demo.manual) break
+            demo.index = i
+        }
+    }
+    return if (demo.visible) samples[demo.index % samples.size].copy(deliveryId = demo.index.toLong()) else null
+}
+
+private fun milkAvatar(letter: String, tint: Int): androidx.compose.ui.graphics.ImageBitmap {
+    val bitmap = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    canvas.drawColor(tint)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        textAlign = Paint.Align.CENTER
+        textSize = 66f
+        isFakeBoldText = true
+    }
+    canvas.drawText(letter, 64f, 64f - (paint.ascent() + paint.descent()) / 2f, paint)
+    return bitmap.asImageBitmap()
 }
 
 /** A small local cover so the Waves backdrop and record label can be previewed offline. */

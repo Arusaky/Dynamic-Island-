@@ -2,7 +2,6 @@ package com.akira.island.island
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -54,8 +53,9 @@ private fun LayoutCoordinates.windowRect(r: Rect): Rect {
 @Composable
 internal fun BoxScope.MilkSurface(
     s: IslandSettings, origin: Float, gap: Float, rise: () -> Float, swap: () -> Float,
-    onBannerSampler: (((() -> Rect)?) -> Unit)?,
+    onBannerSampler: (((() -> Rect)?) -> Unit)?, touch: MilkTouch?,
 ) {
+    val light = remember { MilkLight() }
     val local = LocalGlassTilt.current
     val tilt: () -> GlassTilt = when {
         s.reduceEffects || !s.liquidGlass -> { -> GlassTilt.Zero }
@@ -65,7 +65,7 @@ internal fun BoxScope.MilkSurface(
             ({ motion.value })
         }
     }
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(MILK_CORNER_DP.dp)
     val base = milkBase(s)
     val glass = s.usesBackdropBlur
     val fluid = if (glass) base.copy(alpha = base.alpha * glassBodyDensity(s.glassOpacity / 100f)) else Color.Black
@@ -84,37 +84,40 @@ internal fun BoxScope.MilkSurface(
     }
     Spacer(Modifier.matchParentSize().onGloballyPositioned { coordinates.value = it }.drawWithCache {
         val shapePath = Path()
-        val wave = Path()
-        val radius = 30.dp.toPx()
-        val rim = Stroke(.7.dp.toPx())
+        val meniscus = Path()
+        val beadPath = Path()
+        val radius = MILK_CORNER_DP.dp.toPx()
+        val edge = Stroke(.7.dp.toPx())
         val shadow = List(3) { Stroke((it + 1) * 4.dp.toPx()) }
-        val aim = neckTarget(origin, size.width * .5f, size.width, radius)
+        val source = Offset(milkImpactX(origin, size.width, unit), 0f)
         onDrawWithContent {
             val t = rise()
             if (t <= 0f || size.minDimension <= 0f) return@onDrawWithContent
             val pose = milkPose(t, size.width, size.height, origin, gap, unit)
             val r = pose.bounds
             if (r.isEmpty) return@onDrawWithContent
-            val hit = milkImpact(swap())
+            val change = if (t < 1f) 1f else swap()
+            val hit = milkImpact(change)
             val corner = minOf(r.minDimension / 2, radius)
             shapePath.reset()
             shapePath.addRoundRect(RoundRect(r, CornerRadius(corner)))
             if (pose.neck > 0f) {
                 val neck = minOf(10.dp.toPx() * pose.neck, r.width / 2)
-                drawNeck(wave, origin, -gap, r.center.y, neck, fluid)
+                drawNeck(meniscus, origin, -gap, r.center.y, neck, fluid)
             }
-            if (hit.wave != 0f) {
-                val reach = minOf((22f + 48f * hit.drop) * unit, size.width / 2 - corner)
-                val center = neckTarget(aim, size.width / 2, size.width, corner + reach)
+            if (hit.wave != 0f && size.width > 2 * corner) {
+                val reach = (14f + 52f * hit.drop) * unit
+                val center = source.x
+                val left = minOf(reach, center - corner)
+                val right = minOf(reach, size.width - center - corner)
                 val y = -hit.wave * 7.dp.toPx()
-                wave.reset()
-                wave.moveTo(center - reach, 0f)
-                wave.cubicTo(center - reach * .35f, 0f, center - reach * .25f, y, center, y)
-                wave.cubicTo(center + reach * .25f, y, center + reach * .35f, 0f, center + reach, 0f)
-                wave.close()
-                if (y < 0f) drawPath(wave, fluid)
-                else shapePath.op(shapePath, wave, PathOperation.Difference)
-                if (glass) drawPath(wave, Color.White.copy(alpha = .18f * kotlin.math.abs(hit.wave)), style = rim)
+                meniscus.reset()
+                meniscus.moveTo(center - left, 0f)
+                meniscus.cubicTo(center - left * .35f, 0f, center - left * .25f, y, center, y)
+                meniscus.cubicTo(center + right * .25f, y, center + right * .35f, 0f, center + right, 0f)
+                if (y < 0f) drawPath(meniscus, fluid)
+                else shapePath.op(shapePath, meniscus, PathOperation.Difference)
+                drawPath(meniscus, Color.White.copy(alpha = .46f * kotlin.math.abs(hit.wave)), style = edge)
             }
             if (!s.reduceEffects && (glass || s.shadow)) {
                 clipPath(shapePath, clipOp = ClipOp.Difference) {
@@ -130,36 +133,59 @@ internal fun BoxScope.MilkSurface(
                     }
                 }
             }
-            if (glass && t < .72f) drawPath(shapePath, Color.White.copy(alpha = .22f * (1f - t.phase(.4f, .72f))), style = rim)
-        }
-    }.milkMaterial(s, shape, tilt))
-
-    // A replacement falls into the existing card. Never re-open the whole banner.
-    Spacer(Modifier.size(20.dp).align(androidx.compose.ui.AbsoluteAlignment.TopLeft)
-        .drawWithCache {
-            val neck = Path()
-            onDrawWithContent {
-                val hit = milkImpact(swap())
-                if (hit.bead <= 0f) return@onDrawWithContent
-                val y = -gap * (1f - hit.drop)
-                if (hit.neck > 0f) drawNeck(neck, origin, -gap, y, 8.dp.toPx() * hit.neck, fluid)
-                translate(origin - center.x, y - center.y) {
-                    scale(hit.bead, hit.bead * (1f + .3f * hit.neck), pivot = center) {
-                        this@onDrawWithContent.drawContent()
+            // A pinpoint on the bead opens into two travelling glints along the upper edge.
+            with(light) {
+                if (t < 1f) {
+                    val flash = t.phase(0f, .15f) * (1f - t.phase(.52f, 1f))
+                    val run = t.phase(.38f, .94f)
+                    val half = r.width * .5f * run
+                    val span = minOf(87.dp.toPx(), r.width * .65f)
+                    val top = r.top + corner * .13f
+                    rim(shapePath, Offset(r.center.x - half, top), span, 32.dp.toPx(), .72f * flash)
+                    rim(shapePath, Offset(r.center.x + half, top), span, 32.dp.toPx(), .58f * flash)
+                    wave(shapePath, r.center, r.width * .9f, .54f, .50f * flash)
+                }
+                if (change < 1f) {
+                    val spread = milkWaveRadius(change, size.width, size.height, source.x)
+                    val flash = change.phase(.24f, .40f) * (1f - change.phase(.75f, 1f))
+                    val run = spread * MILK_CREST
+                    rim(shapePath, Offset(source.x - run, 0f), 55.dp.toPx(), 29.dp.toPx(), .72f * flash)
+                    rim(shapePath, Offset(source.x + run, 0f), 55.dp.toPx(), 29.dp.toPx(), .72f * flash)
+                    wave(shapePath, source, spread, MILK_ASPECT, .78f * flash)
+                    if (hit.bead > 0f) {
+                        val cx = origin + (source.x - origin) * hit.drop
+                        val cy = -gap * (1f - hit.drop)
+                        val rx = 9.dp.toPx() * hit.bead
+                        val ry = rx * (1f + .38f * hit.neck)
+                        if (hit.neck > 0f) drawNeck(meniscus, origin, -gap, cy, 9.dp.toPx() * hit.neck, fluid, cx)
+                        beadPath.reset()
+                        beadPath.addOval(Rect(cx - rx, cy - ry, cx + rx, cy + ry))
+                        // Sample the same selected material as the card, including the
+                        // moving glass lens, instead of approximating it with a flat tint.
+                        clipPath(beadPath) {
+                            translate(cx - rx, cy - ry) {
+                                scale(2 * rx / size.width, 2 * ry / size.height, Offset.Zero) {
+                                    this@onDrawWithContent.drawContent()
+                                }
+                            }
+                        }
+                        rim(beadPath, Offset(cx - rx * .25f, cy + ry * .5f), rx * 1.8f, ry * 1.55f, hit.bead * .85f)
                     }
                 }
+                if (touch != null) contact(shapePath, touch)
             }
-        }.milkMaterial(s, CircleShape, tilt))
+        }
+    }.milkMaterial(s, shape, tilt))
 }
 
-private fun DrawScope.drawNeck(p: Path, x: Float, top: Float, end: Float, radius: Float, fill: Color) {
+private fun DrawScope.drawNeck(p: Path, x: Float, top: Float, end: Float, radius: Float, fill: Color, endX: Float = x) {
     if (end <= top || radius <= 0f) return
     val mid = (top + end) / 2
     p.reset()
     p.moveTo(x - radius * 1.5f, top - 1f)
-    p.cubicTo(x - radius * .28f, mid, x - radius * .32f, mid, x - radius * .86f, end)
-    p.lineTo(x + radius * .86f, end)
-    p.cubicTo(x + radius * .32f, mid, x + radius * .28f, mid, x + radius * 1.5f, top - 1f)
+    p.cubicTo(x - radius * .28f, mid, endX - radius * .32f, mid, endX - radius * .86f, end)
+    p.lineTo(endX + radius * .86f, end)
+    p.cubicTo(endX + radius * .32f, mid, x + radius * .28f, mid, x + radius * 1.5f, top - 1f)
     p.close()
     drawPath(p, fill)
 }

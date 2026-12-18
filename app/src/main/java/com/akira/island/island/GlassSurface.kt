@@ -284,7 +284,7 @@ internal class GlassLensShader : ShaderBrush() {
 }
 
 /** Compose can cache the brush while the native shader reuses one local transform. */
-private class GlassGradient(private val shader: Shader) : ShaderBrush() {
+internal class GlassGradient(private val shader: Shader) : ShaderBrush() {
     private val transform = Matrix()
     private val values = floatArrayOf(1f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 1f)
     override fun createShader(size: Size): Shader = shader
@@ -296,8 +296,8 @@ private class GlassGradient(private val shader: Shader) : ShaderBrush() {
         shader.setLocalMatrix(transform)
     }
 
-    fun radial(x: Float, y: Float, radius: Float) {
-        transform.setScale(radius, radius)
+    fun radial(x: Float, y: Float, radius: Float, radiusY: Float = radius) {
+        transform.setScale(radius, radiusY)
         transform.postTranslate(x, y)
         shader.setLocalMatrix(transform)
     }

@@ -16,15 +16,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.translate
-
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -40,6 +36,10 @@ import com.akira.island.data.*
 import com.akira.island.service.NotifListener
 import kotlinx.coroutines.delay
 
+// Android can reuse both the conversation key and the visible notice id
+// between finger-down and finger-up. Only act on the delivery that was drawn.
+internal fun Notice.matchesMilkDelivery(current: Notice?) = current?.id == id && sameMilkContent(current)
+
 private fun AppMessage.replyAction() = actions.singleOrNull { it.isReply && it.inputs.all { i -> i.allowFreeFormInput } &&
     runCatching { it.intent.creatorPackage == pkg && it.intent.creatorUserHandle == android.os.Process.myUserHandle() }.getOrDefault(false) &&
     (android.os.Build.VERSION.SDK_INT < 31 || !it.intent.isImmutable) }
@@ -53,6 +53,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     var outgoing by remember { mutableStateOf<Notice?>(null) }
     val latest by rememberUpdatedState(target)
     val rise = remember { Animatable(0f) }
+    var inkMotion by remember { mutableStateOf(MilkInkMotion()) }
     val swap = remember { Animatable(1f) }
     var ready by remember { mutableStateOf(false) }
     val instant = s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT
@@ -67,15 +68,27 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
             return@LaunchedEffect
         }
         ready = false
-        if (targetKey == null) {
+        if (!instant && inkMotion.closing && targetKey != null && outgoing != null && !target.sameMilkContent(shown)) {
+            // A third delivery arrived as a partial replacement was being
+            // withdrawn. Pinch back to the bead before the new text takes over.
+            if (rise.value > .40f) rise.animateTo(.40f, tween(115, easing = LinearEasing))
             outgoing = null
-            swap.snapTo(1f)
-            rise.animateTo(0f, tween(if (instant) 0 else (MILK_EXIT_MS * rise.value).toInt(), easing = LinearEasing))
+            shown = null
+        }
+        inkMotion = inkMotion.towardExit(targetKey == null, rise.value)
+        if (targetKey == null) {
+            // Freeze an in-flight wave while shrinking. Completing it here would
+            // briefly print the rest of a message that was already withdrawn.
+            if (outgoing == null) swap.snapTo(1f)
+            rise.animateTo(0f, tween(if (instant) 0 else (MILK_EXIT_MS * rise.value).toInt(),
+                easing = CubicBezierEasing(.12f, .52f, .60f, .95f)))
+            outgoing = null
             shown = null
             return@LaunchedEffect
         }
-        val replace = !instant && rise.value >= .58f && shown != null && !target.sameMilkContent(shown)
-        if (!replace) {
+        val resume = !instant && outgoing != null && target.sameMilkContent(shown)
+        val replace = !instant && inkMotion.at(rise.value) >= .58f && shown != null && !target.sameMilkContent(shown)
+        if (!replace && !resume) {
             outgoing = null
             swap.snapTo(1f)
             shown = latest
@@ -93,8 +106,9 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
             swap.animateTo(MILK_IMPACT, tween((MILK_SWAP_MS * (MILK_IMPACT - swap.value)).toInt(), easing = LinearEasing))
             outgoing = shown
             shown = latest
-            swap.animateTo(1f, tween((MILK_SWAP_MS * (1f - MILK_IMPACT)).toInt(), easing = LinearEasing))
         }
+        if (replace || resume)
+            swap.animateTo(1f, tween((MILK_SWAP_MS * (1f - swap.value)).toInt(), easing = LinearEasing))
         outgoing = null
         ready = true
     }
@@ -105,9 +119,14 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val inlineDetail = enabled && IslandBus.messageDetail.collectAsState().value
     val bounds by rememberUpdatedState(onBounds)
     var area by remember { mutableStateOf(Rect.Zero) }
-    DisposableEffect(enabled, area) {
+    val demo = if (preview) LocalMilkDemo.current else null
+    DisposableEffect(enabled, area, demo, ready) {
         if (enabled) bounds(area)
-        onDispose { if (enabled) bounds(Rect.Zero) }
+        if (ready && demo != null) demo.banner = area
+        onDispose {
+            if (enabled) bounds(Rect.Zero)
+            demo?.banner = Rect.Zero
+        }
     }
     val density = LocalDensity.current
     val safe = if (preview) 0.dp else maxOf(statusBarHeight(),
@@ -126,33 +145,40 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
         val origin = anchorX - with(density) { ((maxWidth - width) / 2).toPx() }
         val gap = with(density) { (y - top).toPx() }
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val touch = if (instant) null else if (preview) demo?.touch else remember { MilkTouch(scope) }
         val enter = { rise.value }
+        // Keep the text inside the shrinking shape until it pinches into a bead.
+        val opacity = { inkMotion.at(rise.value) }
         val change = { swap.value }
         Box(Modifier.width(width).onGloballyPositioned { area = it.boundsInWindow() }
             .then(content)
-            .pointerInput(n.id, enabled) {
+            .pointerInput(n.deliveryId, enabled) {
                 if (enabled) {
                     var drag = 0f
                     detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {
-                        if (drag < -24.dp.toPx() && IslandBus.notice.value?.id == n.id) IslandBus.notice.value = null
+                        val current = IslandBus.notice.value
+                        if (drag < -24.dp.toPx() && n.matchesMilkDelivery(current))
+                            IslandBus.notice.compareAndSet(current, null)
                     }) { _, dy -> drag += dy }
                 }
-            }.clickable(enabled = enabled && !replying && s.tapAction != TapAction.NOTHING,
+            }.observeMilkTouch(touch, enabled, n.deliveryId).milkPress(touch)
+            .clickable(enabled = enabled && !replying && s.tapAction != TapAction.NOTHING,
                 interactionSource = null, indication = null,
                 onClickLabel = if (inlineDetail && s.tapAction == TapAction.EXPAND) TapAction.OPEN_APP.title else s.tapAction.title) {
-                handleMessageTap(context, n, s.tapAction)
+                if (n.matchesMilkDelivery(IslandBus.notice.value)) handleMessageTap(context, n, s.tapAction)
             }) {
-            MilkSurface(s, origin, gap, enter, change, onBannerSampler)
+            MilkSurface(s, origin, gap, enter, change, onBannerSampler, touch)
             val action = if (!preview && s.msgActions) m.replyAction() else null
-            Column(Modifier.milkReveal(origin, gap, enter, change, false)
+            Column(Modifier.milkReveal(origin, gap, enter, change, old = false, switching = outgoing != null)
                 .animateContentSize(tween(if (instant) 0 else 240))
                 .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                MilkSummary(n, s, ink, inlineDetail, enter)
+                MilkSummary(n, s, ink, inlineDetail, opacity)
                 if (preview && s.msgActions && (previewReplyKey == null || m.key == previewReplyKey)) {
-                    Box(Modifier.arrive { milkBody(enter()) }) { MilkSampleReply(ink) }
+                    Box(Modifier.arrive { milkBody(opacity()) }) { MilkSampleReply(ink) }
                 }
                 if (action != null) key(n.id) {
-                    Column(Modifier.arrive { milkBody(enter()) }) {
+                    Column(Modifier.arrive { milkBody(opacity()) }) {
                         MilkReply(n, m.key, action, enabled, ink, instant)
                     }
                 }
@@ -160,36 +186,20 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
             outgoing?.let { old ->
                 // The outgoing snapshot is purely visual. It never owns an action or an editor.
                 Column(Modifier.matchParentSize().clipToBounds().clearAndSetSemantics {}
-                    .milkReveal(origin, gap, enter, change, true)
+                    .milkReveal(origin, gap, enter, change, old = true, switching = true)
+                    .wrapContentHeight(Alignment.Top, unbounded = true)
                     .padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    MilkSummary(old, s, ink, false, enter)
-                    if (s.msgActions && (if (preview) previewReplyKey == null || old.message?.key == previewReplyKey else old.message?.replyAction() != null))
-                        MilkSampleReply(ink)
+                    MilkSummary(old, s, ink, false, opacity)
+                    if (s.msgActions && (if (preview) previewReplyKey == null || old.message?.key == previewReplyKey else old.message?.replyAction() != null)) {
+                        Box(Modifier.arrive { milkBody(opacity()) * (1f - change().phase(MILK_IMPACT, .52f)) }) {
+                            MilkSampleReply(ink)
+                        }
+                    }
                 }
             }
         }
     }
 }
-
-/** Move both messages with the wave without splitting glyphs or leaving an empty frame. */
-private fun Modifier.milkReveal(origin: Float, gap: Float, enter: () -> Float, change: () -> Float, old: Boolean) =
-    graphicsLayer {
-        val progress = change()
-        val wave = if (progress < MILK_IMPACT) 1f else milkImpact(progress).reveal
-        alpha = if (old) 1f - wave else wave
-        translationY = (if (old) -wave else 1f - wave) * 7.dp.toPx()
-    }.drawWithCache {
-        onDrawWithContent {
-            val t = enter()
-            if (t <= .58f || size.minDimension <= 0f) return@onDrawWithContent
-            if (t < 1f) {
-                val r = milkPose(t, size.width, size.height, origin, gap, density).bounds
-                translate(r.left, r.top) {
-                    scale(r.width / size.width, r.height / size.height, Offset.Zero) { this@onDrawWithContent.drawContent() }
-                }
-            } else drawContent()
-        }
-    }
 
 private fun Modifier.arrive(alphaAt: () -> Float) = graphicsLayer {
     val progress = alphaAt()
@@ -317,7 +327,7 @@ private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: B
                 }
             }
             else -> TextButton(onClick = {
-                if (enabled && IslandBus.notice.value?.id == id && !IslandBus.locked.value && !IslandBus.keyguard.value) {
+                if (enabled && notice.matchesMilkDelivery(IslandBus.notice.value) && !IslandBus.locked.value && !IslandBus.keyguard.value) {
                     IslandBus.noticeHold.value = true
                     IslandBus.reply.value = ReplyState(id, action)
                 }

@@ -13,6 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -218,8 +221,13 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
         Example.UNREAD -> true
         else -> false
     }
-    val action = if (!expandable) tr("Повторить", "Replay") else if (expanded) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand")
-    val toggle = { if (expandable) expanded = !expanded else replay += 1 }
+    val milk = if (id == Example.MILK) {
+        val scope = rememberCoroutineScope()
+        val instant = s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT
+        remember(step, replay, instant) { MilkDemo(if (instant) null else MilkTouch(scope)) }
+    } else null
+    val action = if (milk != null) tr("Следующее", "Next") else if (!expandable) tr("Повторить", "Replay") else if (expanded) tr("Свернуть", "Collapse") else tr("Раскрыть", "Expand")
+    val toggle = { if (milk != null) milk.next() else if (expandable) expanded = !expanded else replay += 1 }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.widthIn(max = 540.dp).fillMaxWidth().padding(8.dp).background(Ui.Bg, RoundedCornerShape(24.dp))
             .verticalScroll(rememberScrollState()).padding(vertical = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -227,13 +235,25 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
                 Text(tile.title, Modifier.weight(1f), color = Ui.Text, style = MaterialTheme.typography.titleLarge)
                 IconButton(onClick = close, modifier = Modifier.testTag("close-example")) { Icon(Icons.Rounded.Close, tr("Закрыть", "Close"), tint = Ui.Sub) }
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 132.dp).background(Ui.Primary.copy(alpha = .09f))
-                .padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+            // Keep the drop source stationary as the reply button appears or disappears.
+            val minHeight = if (milk == null) 132.dp else
+                (100f + 84f * LocalDensity.current.fontScale + (if (step == 0) s.heightDp else 0f)).dp
+            Box(Modifier.fillMaxWidth().heightIn(min = minHeight).background(Ui.Primary.copy(alpha = .09f))
+                .padding(vertical = 18.dp), contentAlignment = if (milk == null) Alignment.Center else Alignment.TopCenter) {
                 key(replay) {
-                    ExampleSurface(id, step, expanded && expandable, s)
+                    CompositionLocalProvider(LocalMilkDemo provides milk) {
+                        ExampleSurface(id, step, expanded && expandable, s)
+                    }
                 }
                 // A separate hit target keeps all sample buttons isolated from real phone actions.
-                Box(Modifier.matchParentSize().testTag("example-surface").clickable(onClickLabel = action, onClick = toggle))
+                val contact = if (milk == null) Modifier else {
+                    val origin = remember { mutableStateOf(Offset.Zero) }
+                    Modifier.onGloballyPositioned { origin.value = it.positionInWindow() }
+                        .observeMilkTouch(milk.touch, milk.visible, milk.index.toLong()) { milk.banner.translate(-origin.value) }
+                }
+                Box(Modifier.matchParentSize().testTag("example-surface").then(contact)
+                    .clickable(interactionSource = null, indication = if (milk == null) LocalIndication.current else null,
+                        onClickLabel = action, onClick = toggle))
             }
             FlowRow(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 choices.forEachIndexed { index, label ->
@@ -253,13 +273,21 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
                 Example.THIRD -> tr("Второй кружок виден, если хватает места.", "The second bubble appears when space permits.")
                 Example.GLOW -> if (s.reduceEffects) tr("При сокращении эффектов свечение отключено.", "Reduce effects disables glow.") else tile.hint
                 Example.VPN -> tr("Макет панели. В острове первым будет значок выбранного VPN-клиента.", "Sample panel. Your chosen VPN app appears first in the island.")
-                Example.MESSAGE, Example.MILK -> tr("Действие на телефоне — ", "Your tap action — ") + s.tapAction.title
+                Example.MILK -> tr("Нажмите на пример несколько раз, чтобы увидеть серию уведомлений.",
+                    "Tap the preview several times to see a burst of notifications.")
+                Example.MESSAGE -> tr("Действие на телефоне — ", "Your tap action — ") + s.tapAction.title
                 else -> tile.hint
             }
             Text(caption, Modifier.fillMaxWidth().padding(horizontal = 18.dp), color = Ui.Sub, style = MaterialTheme.typography.bodyMedium)
             Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { open(tile.screen) }) { Text(tr("Настройки", "Settings")) }
                 Button(onClick = toggle) { Text(action) }
+            }
+            if (milk != null) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { replay++ }) { Text(tr("Повторить", "Replay")) }
+                    TextButton(onClick = milk::dismiss, enabled = milk.visible) { Text(tr("Скрыть", "Dismiss")) }
+                }
             }
             if (expandable) TextButton(onClick = { replay++; expanded = false }) { Text(tr("Повторить", "Replay")) }
             val running by IslandBus.serviceRunning.collectAsState()
