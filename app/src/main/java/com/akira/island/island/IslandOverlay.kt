@@ -663,8 +663,9 @@ internal fun IslandRow(
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
         val offset = s.offsetXDp.dp.roundToPx()
-        val bubbleSpace = if (primary is Act.MediaA && !showExpanded && bubbleVisible &&
-            s.compactTrackInfo != CompactTrackInfo.NONE) (bubbleDiameter + 6.dp).roundToPx() else 0
+        val reserveBubble = paired || (primary is Act.MediaA && !showExpanded && bubbleVisible &&
+            s.compactTrackInfo != CompactTrackInfo.NONE)
+        val bubbleSpace = if (reserveBubble) (bubbleDiameter + 6.dp).roundToPx() else 0
         val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
             else islandBodyWidthLimit(constraints.maxWidth, pad, bubbleSpace)
         val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
@@ -1488,7 +1489,8 @@ private fun PairedCapsule(act: Act, s: IslandSettings) {
     val h = compactCapsuleHeight(act, s)
     val width = maxOf(s.widthDp.dp + s.activeWidth.dp / 2, compactGap(s) + h * 2)
     val edge = if (s.bubbleSide == BubbleSide.LEFT) Alignment.CenterEnd else Alignment.CenterStart
-    Box(Modifier.size(width, h), contentAlignment = edge) {
+    val inset = if (act is Act.TimerA && !act.t.paused && !act.t.ringing) h * 0.15f else 0.dp
+    Box(Modifier.size(width, h).padding(horizontal = inset), contentAlignment = edge) {
         Box(Modifier.size(h), contentAlignment = Alignment.Center) {
             ActivityGlyph(act, s, h)
         }

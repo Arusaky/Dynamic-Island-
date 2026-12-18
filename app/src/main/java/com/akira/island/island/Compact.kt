@@ -39,6 +39,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DirectionsCar
+import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.runtime.DisposableEffect
@@ -1220,6 +1222,13 @@ fun liveShort(l: LiveInfo): String? = l.distance
         l.eta?.takeIf { it.isNotBlank() } ?: l.title.ifBlank { l.text }.take(18).takeIf { it.isNotBlank() }
     }
 
+/** Источник может повторить расстояние или статус в заголовке и в тексте. */
+internal fun LiveInfo.secondaryLine(): String? {
+    val headline = distance ?: title
+    fun distinct(value: String) = value.isNotBlank() && !value.trim().equals(headline.trim(), ignoreCase = true)
+    return text.takeIf(::distinct) ?: title.takeIf(::distinct)
+}
+
 /** Значок «живой активности»: стрелка манёвра, если известно куда ехать, иначе картинка из уведомления или значок приложения. */
 @Composable
 fun LiveGlyph(l: LiveInfo, size: Dp, tint: Color) {
@@ -1227,7 +1236,11 @@ fun LiveGlyph(l: LiveInfo, size: Dp, tint: Color) {
         l.followed != null -> FollowGlyph(l.followed, size, tint)
         l.turn != null -> TurnArrow(l.turn, tint, Modifier.size(size))
         l.art != null -> Image(l.art, null, Modifier.size(size).clip(CircleShape))
-        else -> AppIcon(l.icon, size, Ios.navigate, tint)
+        else -> AppIcon(l.icon, size, when (l.kind) {
+            LiveKind.RIDE -> Icons.Rounded.DirectionsCar
+            LiveKind.DELIVERY -> Icons.Rounded.ShoppingBag
+            else -> Ios.navigate
+        }, tint)
     }
 }
 
@@ -1275,15 +1288,16 @@ private fun LiveBanner(n: Notice, l: LiveInfo, s: IslandSettings, wideWidth: Dp)
         }
         Spacer(Modifier.width(compactGap(s)))
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.Center) {
-            if (l.text.isNotBlank()) {
-                Text(l.text, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1,
+            val detail = l.secondaryLine()
+            if (detail != null) {
+                Text(detail, color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 16.sp, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End)
             }
             // На узкой плашке — коротко: «12:31 · 19 ч»; полностью — в раскрытом виде
             val arrive = trf("Прибытие в {0}", "Arrive {0}", "")
             val shortEta = l.eta?.removePrefix(arrive)?.removePrefix("Прибытие в ")?.removePrefix("Arrive ")?.split(" · ")?.take(2)
                 ?.joinToString(" · ")
-            if (shortEta != null) {
+            if (shortEta != null && shortEta != detail && shortEta != (l.distance ?: l.title)) {
                 Text(shortEta, color = tint, fontSize = 13.sp, style = Digits, maxLines = 1)
             }
         }

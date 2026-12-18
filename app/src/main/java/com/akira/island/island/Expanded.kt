@@ -831,7 +831,10 @@ internal fun TransferTrack(progress: Float?, tint: Color, reduce: Boolean) {
     val fraction by androidx.compose.animation.core.animateFloatAsState(
         progress?.coerceIn(0f, 1f) ?: 0.32f, tween(if (reduce) 0 else 210), label = "transfer",
     )
-    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape).semantics {
+        progressBarRangeInfo = if (progress == null) ProgressBarRangeInfo.Indeterminate
+            else ProgressBarRangeInfo(progress.coerceIn(0f, 1f), 0f..1f)
+    }) {
         val radius = CornerRadius(size.height / 2)
         drawRoundRect(Color.White.copy(alpha = 0.19f), cornerRadius = radius)
         val width = size.width * fraction
@@ -870,10 +873,13 @@ private fun LiveExpanded(l: LiveInfo, reduce: Boolean) {
             } else {
                 Text(l.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold.island, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (l.text.isNotEmpty()) {
-                Text(l.text, color = Color.White.copy(alpha = 0.82f), fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val detail = l.secondaryLine()
+            if (detail != null) {
+                Text(detail, color = Color.White.copy(alpha = 0.82f), fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            val line = l.eta ?: l.sub.takeIf { it.isNotEmpty() }
+            val line = listOfNotNull(l.eta, l.sub).firstOrNull {
+                it.isNotBlank() && it != detail && it != (l.distance ?: l.title)
+            }
             if (line != null) {
                 Text(line, color = tint, fontSize = 15.sp, style = Digits, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
