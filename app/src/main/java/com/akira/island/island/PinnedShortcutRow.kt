@@ -64,7 +64,9 @@ internal fun ShortcutRow(apps: List<String>, contacts: List<ContactShortcut>, on
         }
         packages.forEach { pkg -> key("app:$pkg") {
             val app = rememberAppShortcut(pkg)
-            target("app:$pkg", app.label, { onApp(pkg) }) { ShortcutAvatar(app.icon, null, Modifier.size(36.dp)) }
+            target("app:$pkg", app.label, { onApp(pkg) }) {
+                ShortcutAvatar(app.icon, null, Modifier.size(36.dp), shape = IslandAppIconShape)
+            }
         } }
         people.forEach { contact -> key("contact:${contact.uri}") {
             target("contact:${contact.uri}", contact.name, { onContact(contact) }) {

@@ -120,6 +120,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import com.akira.island.core.formatDuration
 import com.akira.island.core.BatteryInfo
 import com.akira.island.core.ChronoInfo
 import com.akira.island.core.Controls
@@ -166,6 +169,7 @@ private data class Frame(
     val expanded: Boolean,
     val packageName: String?,
     val presentation: String?,
+    val paired: Boolean = false,
 )
 
 private fun Act.motionFrame(expanded: Boolean): Frame {
@@ -643,13 +647,18 @@ internal fun IslandRow(
         shouldDropBelowStatusBar(primary, showExpanded, s, detail && !LocalIslandPreview.current)
     val below = if (moveBelow) (statusBarHeight() + 4.dp - s.topOffsetDp.dp).coerceAtLeast(0.dp) else 0.dp
     val drop = animateDpAsState(below, if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "belowStatusBar")
+    val paired = bubbleVisible && !showExpanded && !calibrating && !s.activityQueue &&
+        primary !is Act.Idle && !primary.transient && !primary.urgent && primary.id !in LocalQuiet.current &&
+        !(s.minimalCamera && landscape) &&
+        !(primary is Act.MediaA && s.compactTrackInfo != CompactTrackInfo.NONE)
     val reportCompactWidth: (Int) -> Unit = remember { { compactWidth.intValue = it } }
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
             BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
-                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow)
+                onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow,
+                paired = paired)
         },
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
@@ -771,6 +780,7 @@ internal fun IslandBody(
     onCompactWidth: ((Int) -> Unit)? = null,
     rotation: Int = 0,
     belowStatusBar: Boolean = false,
+    paired: Boolean = false,
 ) {
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
@@ -783,15 +793,13 @@ internal fun IslandBody(
     val expandedWidth = expandedWidth(conf.screenWidthDp.dp, s)
     val h = s.heightDp.dp
 
-    // Скругления — как в ролике: плеер и фонарик 46, навигатор 42, обновление 36, уведомление 32
     val cornerDefault = when {
         expanded && s.activityQueue -> 32.dp
-        expanded && (primary is Act.MediaA || primary is Act.TorchA) -> 46.dp
-        expanded && primary is Act.LiveA -> 42.dp
-        expanded -> 44.dp
+        expanded && primary is Act.TorchA -> 46.dp
+        expanded -> ExpandedIslandCorner
         primary is Act.NoticeA && primary.n.style == NoticeStyle.MESSAGE && s.messageStyle == MessageStyle.PILL -> 40.dp
-        primary is Act.NoticeA && (primary.n.style == NoticeStyle.MESSAGE || primary.n.style == NoticeStyle.EGG) -> 32.dp
-        primary is Act.NoticeA && primary.n.style == NoticeStyle.UPDATE -> 36.dp
+        primary is Act.NoticeA && (primary.n.style == NoticeStyle.MESSAGE || primary.n.style == NoticeStyle.EGG) -> 38.dp
+        primary is Act.NoticeA && primary.n.style == NoticeStyle.UPDATE -> 38.dp
         primary is Act.NoticeA && primary.n.style == NoticeStyle.WIDE && primary.n.title.isNotBlank() -> noticeHeight(s) / 2
         primary is Act.NoticeA && (primary.n.style == NoticeStyle.PAY_DONE ||
             primary.n.style == NoticeStyle.LIVE || primary.n.style == NoticeStyle.ALARM || primary.n.style == NoticeStyle.SENT) -> noticeHeight(s) / 2
@@ -802,14 +810,15 @@ internal fun IslandBody(
     }
     val realDetail by IslandBus.messageDetail.collectAsState()
     val detail = realDetail && !preview && primary is Act.NoticeA && primary.n.message != null
-    val large = s.usesCardSurface(expanded, (primary as? Act.NoticeA)?.n?.style, detail)
+    val large = primary is Act.PayA || (primary is Act.CallA && primary.c.incoming) ||
+        s.usesCardSurface(expanded, (primary as? Act.NoticeA)?.n?.style, detail)
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
     // Скругление читается при рисовании: кадр раскрытия перерисовывает рамку и стекло, а не пересобирает остров
     val corner = animateDpAsState(cornerTarget, islandSpec(s, settle = !expanded), label = "corner")
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
-    val scene = primary.motionFrame(expanded)
+    val scene = primary.motionFrame(expanded).copy(paired = paired)
     // An in-flight press or drag belongs to the card and phase on which it began.
     // In particular, never turn a press on a countdown into an alarm acknowledgement.
     val gestureNotice = (primary as? Act.NoticeA)?.n?.id
@@ -1164,6 +1173,7 @@ internal fun IslandBody(
                         ExpandedContent(act, s, lyrics, battery, expandedWidth, sideCamera = true)
                     }
                 } else if (frame.expanded) ExpandedContent(act, s, lyrics, battery, expandedWidth, sideCamera = belowStatusBar)
+                else if (frame.paired) IslandTextTheme(s) { PairedCapsule(act, s) }
                 else CompactContent(act, s, expandedWidth, belowStatusBar)
             }
         }
@@ -1415,7 +1425,6 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val haptic = rememberHaptic()
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
-    val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
     val badgeContext = LocalContext.current
     val description = if (IslandBus.locked.collectAsState().value || IslandBus.keyguard.collectAsState().value)
         tr("Активность", "Activity") else act.queueLabel()
@@ -1469,48 +1478,74 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
             QuietMark()
             return@Box
         }
-        val inner: Dp = h * 0.62f
-        when (act) {
-            is Act.MediaA -> {
-                if (act.m.loading) PlayerIndicator(act.m, s, Modifier.size(inner))
-                else Art(act.m.art, h * 0.72f, h / 2)
-            }
-            is Act.TimerA -> {
-                ProgressRing(
-                    progress = if (act.t.totalMs > 0) act.t.left(now).toFloat() / act.t.totalMs else 0f,
-                    color = Tints.Orange,
-                    modifier = Modifier.size(inner),
-                    stroke = 2.5.dp,
-                )
-                Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"),
-                    tint = Tints.Orange, modifier = Modifier.size(inner * 0.55f))
-            }
-            is Act.StopwatchA -> Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"),
-                tint = Tints.Orange, modifier = Modifier.size(inner * 0.8f))
-            is Act.AlarmA -> Icon(Ios.alarm, tr("Будильник", "Alarm"), tint = AlarmTint, modifier = Modifier.size(inner * 0.8f))
-            is Act.TorchA -> Icon(Ios.flashlight, null, tint = Tints.Yellow, modifier = Modifier.size(inner * 0.75f))
-            is Act.ChronoA -> {
-                val kind = act.c.recordingKind
-                val tint = if (kind != null) Tints.Red else Tints.Orange
-                when {
-                    act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(inner))
-                    kind != null -> Icon(kind.icon, kind.title, tint = tint, modifier = Modifier.size(inner))
-                    else -> AppIcon(act.c.icon, inner, Ios.timer, tint)
-                }
-            }
-            is Act.ProgressA -> {
-                ProgressRing(act.p.fraction.takeUnless { act.p.indeterminate }, Tints.Blue,
-                    Modifier.size(inner), stroke = 2.5.dp, animate = !s.reduceEffects)
-                Icon(act.p.transferIcon, null, tint = Tints.Blue, modifier = Modifier.size(inner * 0.5f))
-            }
-            is Act.CallA -> Icon(Ios.call, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
-            is Act.LiveA -> LiveGlyph(act.l, inner, liveTint(act.l.kind))
-            is Act.ChargingA -> Icon(Ios.flash, tr("Зарядка", "Charging"), tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
-            is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
-                tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
-            is Act.InboxA -> AppIcon((act.badges.lastOrNull() ?: act.items.lastOrNull())?.appIcon?.let { forShape(it, s.notificationShape) }, inner, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape))
-            else -> Unit
+        ActivityGlyph(act, s, h)
+    }
+}
+
+/** Камера остаётся на оси капсулы. Основной значок находится с противоположной от кружка стороны. */
+@Composable
+private fun PairedCapsule(act: Act, s: IslandSettings) {
+    val h = compactCapsuleHeight(act, s)
+    val width = maxOf(s.widthDp.dp + s.activeWidth.dp / 2, compactGap(s) + h * 2)
+    val edge = if (s.bubbleSide == BubbleSide.LEFT) Alignment.CenterEnd else Alignment.CenterStart
+    Box(Modifier.size(width, h), contentAlignment = edge) {
+        Box(Modifier.size(h), contentAlignment = Alignment.Center) {
+            ActivityGlyph(act, s, h)
         }
+    }
+}
+
+@Composable
+private fun ActivityGlyph(act: Act, s: IslandSettings, h: Dp) {
+    val now = rememberNow(500, active = act is Act.TimerA && !act.t.paused && !act.t.ringing)
+    val inner: Dp = h * 0.62f
+    when (act) {
+        is Act.MediaA -> {
+            if (act.m.loading) PlayerIndicator(act.m, s, Modifier.size(inner))
+            else Art(act.m.art, inner, inner * 0.22f)
+        }
+        is Act.TimerA -> {
+            val remaining = act.t.left(now)
+            if (!act.t.ringing && !act.t.paused && remaining in 1L..3_599_000L && h >= 32.dp) {
+                val color = if (remaining <= 10_000) Tints.Red else Tints.Orange
+                FitText(formatDuration(remaining + 999), color, 13.sp, 8.sp, FontWeight.SemiBold.island,
+                    Modifier.padding(horizontal = 3.dp), style = Digits)
+                return
+            }
+            ProgressRing(
+                progress = if (act.t.totalMs > 0) remaining.toFloat() / act.t.totalMs else 0f,
+                color = Tints.Orange,
+                modifier = Modifier.size(inner),
+                stroke = 2.5.dp,
+            )
+            Icon(act.t.statusIcon, if (act.t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"),
+                tint = Tints.Orange, modifier = Modifier.size(inner * 0.55f))
+        }
+        is Act.StopwatchA -> Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"),
+            tint = Tints.Orange, modifier = Modifier.size(inner * 0.8f))
+        is Act.AlarmA -> Icon(Ios.alarm, tr("Будильник", "Alarm"), tint = AlarmTint, modifier = Modifier.size(inner * 0.8f))
+        is Act.TorchA -> Icon(Ios.flashlight, null, tint = Tints.Yellow, modifier = Modifier.size(inner * 0.75f))
+        is Act.ChronoA -> {
+            val kind = act.c.recordingKind
+            val tint = if (kind != null) Tints.Red else Tints.Orange
+            when {
+                act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(inner))
+                kind != null -> Icon(kind.icon, kind.title, tint = tint, modifier = Modifier.size(inner))
+                else -> AppIcon(act.c.icon, inner, Ios.timer, tint)
+            }
+        }
+        is Act.ProgressA -> {
+            ProgressRing(act.p.fraction.takeUnless { act.p.indeterminate }, Tints.Blue,
+                Modifier.size(inner), stroke = 2.5.dp, animate = !s.reduceEffects)
+            Icon(act.p.transferIcon, null, tint = Tints.Blue, modifier = Modifier.size(inner * 0.5f))
+        }
+        is Act.CallA -> Icon(Ios.call, null, tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
+        is Act.LiveA -> LiveGlyph(act.l, inner, liveTint(act.l.kind))
+        is Act.ChargingA -> Icon(Ios.flash, tr("Зарядка", "Charging"), tint = Tints.Green, modifier = Modifier.size(inner * 0.7f))
+        is Act.HotspotA -> Icon(androidx.compose.material.icons.Icons.Rounded.WifiTethering,
+            tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(inner))
+        is Act.InboxA -> AppIcon((act.badges.lastOrNull() ?: act.items.lastOrNull())?.appIcon?.let { forShape(it, s.notificationShape) }, inner, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape))
+        else -> Unit
     }
 }
 

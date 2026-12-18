@@ -18,7 +18,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.sp
-import com.akira.island.island.glassSurface
+import com.akira.island.island.ExpandedIslandCorner
+import com.akira.island.island.islandSurface
 import com.akira.island.island.Text
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Box
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.akira.island.core.IslandBus
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.SettingsRepo
 import kotlin.math.roundToInt
 
 /** Own short animation, no continuous frame loop when inactive or effects are reduced. */
@@ -98,9 +100,15 @@ fun FaceGlyph(phase: FacePhase, reduced: Boolean, modifier: Modifier = Modifier)
 
 /** Fixed-size face card: state changes never move its frame or the underlying activity. */
 @Composable
-fun FaceUnlockCard(phase: FacePhase, reduced: Boolean, modifier: Modifier = Modifier) {
+fun FaceUnlockCard(
+    phase: FacePhase,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+    settings: IslandSettings = SettingsRepo.state.collectAsState().value,
+) {
+    val radius = if (settings.expandedCornerRadius >= 0) settings.expandedCornerRadius.dp else ExpandedIslandCorner
     Box(modifier.width(176.dp).height(124.dp)
-        .glassSurface(RoundedCornerShape(28.dp), Color.Black, .82f), contentAlignment = Alignment.Center) {
+        .islandSurface(settings, card = true, shape = RoundedCornerShape(radius)), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             FaceGlyph(phase, reduced, Modifier.size(48.dp))
             Text("Face ID", color = Color.White, fontSize = 15.sp, customizable = false)
@@ -156,7 +164,7 @@ fun FaceUnlockLayer(settings: IslandSettings, allowed: Boolean) {
                     expandFrom=Alignment.Top),
                 exit = fadeOut(tween(if(settings.reduceEffects) 0 else 160)) + shrinkVertically(
                     animationSpec=tween(if(settings.reduceEffects) 0 else 200), shrinkTowards=Alignment.Top)) {
-                FaceUnlockCard(phase,settings.reduceEffects)
+                FaceUnlockCard(phase, settings.reduceEffects, settings = settings)
             }
         }
     }

@@ -7,14 +7,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import com.akira.island.core.BatteryInfo
 import com.akira.island.core.IslandBus
+import com.akira.island.core.TimerState
+import com.akira.island.data.BubbleSide
 import com.akira.island.data.ContactShortcut
+import com.akira.island.data.ExpandStyle
+import com.akira.island.data.IslandSettings
 import com.akira.island.face.FacePhase
 import com.akira.island.face.FaceUnlockCard
 import com.akira.island.ui.MainActivity
@@ -25,6 +31,39 @@ import org.junit.Test
 
 class VisualRefinementDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun secondActivityKeepsTheCameraCenteredOnBothSides() {
+        val settings = mutableStateOf(IslandSettings(reduceEffects = true, expandStyle = ExpandStyle.INSTANT))
+        val battery = BatteryInfo(75, true)
+        val timer = Act.TimerA(TimerState(300_000, 0, pausedLeft = 192_000))
+        var body = Rect.Zero
+        var bubble = Rect.Zero
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                IslandTheme {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        val slot = remember { mutableStateOf(43.dp) }
+                        IslandRow(slot, settings.value, Act.ChargingA(battery), false, null, battery, true, timer, false,
+                            onBodyBounds = { body = it }, onBubbleBounds = { bubble = it })
+                    }
+                }
+            }
+        }
+        val screen = compose.onRoot().fetchSemanticsNode().boundsInWindow
+        val density = compose.activity.resources.displayMetrics.density
+        for (side in BubbleSide.entries) {
+            compose.runOnIdle { settings.value = settings.value.copy(bubbleSide = side) }
+            compose.runOnIdle {
+                val gap = if (side == BubbleSide.LEFT) body.left - bubble.right else bubble.left - body.right
+                assertEquals(6 * density, gap, 2f)
+                assertEquals(screen.center.x, body.center.x, 2f)
+                assertEquals(150 * density, body.width, 2f)
+                assertEquals(37 * density, bubble.height, 1f)
+                assertEquals(body.height, bubble.height, 1f)
+                assertEquals(body.center.y, bubble.center.y, 1f)
+            }
+        }
+    }
 
     @Test fun pinnedRowIsInsideTheSummaryWithoutAnExtraPopup() {
         val settings=com.akira.island.data.SettingsRepo.current

@@ -37,13 +37,13 @@ const PT = SCREEN_W / 393;
 type Shape = { w: number; h: number; r: number };
 const S = {
   idle: { w: 126, h: 37, r: 18.5 },
-  compact: { w: 212, h: 43, r: 21.5 },
-  pill: { w: 224, h: 43, r: 21.5 },
-  wide: { w: 371, h: 65, r: 32.5 },
-  player: { w: 371, h: 222, r: 44 },
-  call: { w: 371, h: 90, r: 42 },
-  message: { w: 371, h: 104, r: 36 },
-  timer: { w: 371, h: 104, r: 44 },
+  compact: { w: 174, h: 37, r: 18.5 },
+  pill: { w: 214, h: 37, r: 18.5 },
+  wide: { w: 371, h: 62, r: 31 },
+  player: { w: 371, h: 192, r: 44 }, // 160 + строка синхронного текста
+  call: { w: 371, h: 84, r: 42 },
+  message: { w: 371, h: 103, r: 38 },
+  timer: { w: 371, h: 87, r: 43.5 },
   torch: { w: 200, h: 224, r: 44 },
 } satisfies Record<string, Shape>;
 
@@ -86,24 +86,26 @@ const Icon: React.FC<{ name: string; size: number; color: string; rotate?: numbe
   />
 );
 
-const Wave: React.FC<{ color: string; t: number; bars?: number; w: number; h: number }> = ({ color, t, bars = 5, w, h }) => {
-  const bw = w / (bars * 2 - 1);
+const Wave: React.FC<{ color: string; t: number; w: number; h: number }> = ({ color, t, w, h }) => {
+  const envelope = [0.48, 0.8, 1, 1, 1, 0.8, 0.48];
+  const bw = w / (envelope.length + (envelope.length - 1) * 0.75);
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: bw, width: w, height: h }}>
-      {Array.from({ length: bars }).map((_, i) => {
+    <div style={{ display: "flex", alignItems: "center", gap: bw * 0.75, width: w, height: h }}>
+      {envelope.map((weight, i) => {
         const k = 0.25 + 0.75 * Math.abs(Math.sin(t / (5 + i * 1.3) + i * 1.7));
-        return <div key={i} style={{ width: bw, height: h * k, borderRadius: bw, background: color }} />;
+        return <div key={i} style={{ width: bw, height: Math.max(bw, h * k * weight), borderRadius: bw, background: color }} />;
       })}
     </div>
   );
 };
 
 const Battery: React.FC<{ level: number; color: string; w: number; h: number }> = ({ level, color, w, h }) => (
-  <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
-    <div style={{ width: w, height: h, borderRadius: h * 0.3, background: `${color}4D`, padding: h * 0.12, boxSizing: "border-box" }}>
+  <div style={{ display: "flex", alignItems: "center", gap: 1.5 * PT, width: w }}>
+    <div style={{ position: "relative", flex: 1, height: h, padding: h * 0.17, boxSizing: "border-box" }}>
+      <div style={{ position: "absolute", inset: 0, borderRadius: h * 0.32, border: `${h * 0.09}px solid ${color}`, opacity: 0.52 }} />
       <div style={{ width: `${level}%`, height: "100%", borderRadius: h * 0.2, background: color }} />
     </div>
-    <div style={{ width: h * 0.18, height: h * 0.4, borderRadius: 4, background: `${color}80` }} />
+    <div style={{ width: h * 0.16, height: h * 0.42, borderRadius: 4, background: color, opacity: 0.5 }} />
   </div>
 );
 
@@ -118,8 +120,8 @@ const Round: React.FC<{ size: number; bg: string; children: React.ReactNode }> =
 );
 
 /** Свёрнутая капсула: значок у левого края, текст у правого, камера посередине */
-const Compact: React.FC<{ left: React.ReactNode; right: React.ReactNode }> = ({ left, right }) => (
-  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "space-between", padding: `0 ${13 * PT}px` }}>
+const Compact: React.FC<{ left: React.ReactNode; right: React.ReactNode; start?: number }> = ({ left, right, start = 10.36 }) => (
+  <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "space-between", paddingLeft: start * PT, paddingRight: 10.36 * PT }}>
     {left}
     {right}
   </div>
@@ -128,7 +130,7 @@ const Compact: React.FC<{ left: React.ReactNode; right: React.ReactNode }> = ({ 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
 // ——— Состояния острова (кадры совпадают со звуками в scripts/make_audio.py) ———
-type IslandState = { from: number; shape: Shape; content: (t: number) => React.ReactNode };
+type IslandState = { from: number; shape: Shape; content: (t: number, fps: number) => React.ReactNode };
 
 export const ISLAND: IslandState[] = [
   { from: 0, shape: S.idle, content: () => null },
@@ -136,11 +138,11 @@ export const ISLAND: IslandState[] = [
     from: 205,
     shape: S.wide,
     content: (t) => (
-      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `0 ${27 * PT}px`, gap: 10 * PT }}>
-        <Icon name="flash" size={26 * PT} color={C.green} />
+      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `0 ${20 * PT}px`, gap: 9 * PT }}>
+        <Icon name="flash" size={22 * PT} color={C.green} />
         <span style={{ ...T, fontSize: 17 * PT, flex: 1 }}>Зарядка</span>
         <span style={{ ...T, fontSize: 17 * PT, color: C.green }}>75%</span>
-        <Battery level={interpolate(t, [6, 34], [0, 75], { ...clamp, easing: ease })} color={C.green} w={32 * PT} h={15 * PT} />
+        <Battery level={interpolate(t, [6, 34], [0, 75], { ...clamp, easing: ease })} color={C.green} w={30 * PT} h={14 * PT} />
       </div>
     ),
   },
@@ -149,17 +151,17 @@ export const ISLAND: IslandState[] = [
     shape: S.compact,
     content: () => (
       <Compact
-        left={<Icon name="flash" size={21 * PT} color={C.green} />}
+        left={<Icon name="flash" size={20 * PT} color={C.green} />}
         right={
           <div style={{ display: "flex", alignItems: "center", gap: 5 * PT }}>
             <span style={{ ...T, fontSize: 15 * PT, color: C.green }}>75%</span>
-            <Battery level={75} color={C.green} w={26 * PT} h={13 * PT} />
+            <Battery level={75} color={C.green} w={22 * PT} h={11 * PT} />
           </div>
         }
       />
     ),
   },
-  { from: 355, shape: S.compact, content: (t) => <Compact left={<Art size={26 * PT} />} right={<Wave color={C.lavender} t={t} w={27 * PT} h={19 * PT} />} /> },
+  { from: 355, shape: S.compact, content: (t) => <Compact start={7} left={<Art size={23 * PT} />} right={<Wave color={C.lavender} t={t} w={23 * PT} h={19 * PT} />} /> },
   {
     from: 420,
     shape: S.player,
@@ -167,31 +169,33 @@ export const ISLAND: IslandState[] = [
       const lines = ["Пока горит свет в окне", "я пою эту строку прямо сейчас", "и остров поёт вместе со мной"];
       const idx = Math.min(2, Math.floor(t / 34));
       return (
-        <div style={{ position: "absolute", inset: 0, padding: `${33 * PT}px ${22 * PT}px 0` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 14 * PT }}>
-            <Art size={56 * PT} />
+        <div style={{ position: "absolute", inset: 0, padding: `${23 * PT}px ${20 * PT}px 0` }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 * PT }}>
+            <Art size={52 * PT} />
             <div style={{ flex: 1 }}>
-              <div style={{ ...T, fontSize: 17 * PT }}>Название трека</div>
-              <div style={{ ...T, fontWeight: 400, fontSize: 14 * PT, color: C.dim }}>Исполнитель</div>
+              <div style={{ ...T, fontSize: 17 * PT, letterSpacing: -0.3 * PT }}>Название трека</div>
+              <div style={{ ...T, fontWeight: 400, fontSize: 15 * PT, letterSpacing: -0.2 * PT, color: "rgba(255,255,255,0.62)" }}>Исполнитель</div>
             </div>
-            <Wave color={C.lavender} t={t} bars={6} w={30 * PT} h={20 * PT} />
+            <Wave color={C.lavender} t={t} w={28 * PT} h={23 * PT} />
           </div>
-          <div style={{ marginTop: 12 * PT, height: 52 * PT }}>
-            <div style={{ ...T, fontWeight: 400, fontSize: 12 * PT, color: "rgba(255,255,255,0.3)" }}>{lines[idx - 1] ?? " "}</div>
-            <div style={{ ...T, fontWeight: 700, fontSize: 17 * PT }}>{lines[idx]}</div>
-            <div style={{ ...T, fontWeight: 400, fontSize: 12 * PT, color: "rgba(198,195,247,0.55)" }}>{lines[idx + 1] ?? " "}</div>
+          <div style={{ ...T, marginTop: 14 * PT, lineHeight: `${18 * PT}px`, fontSize: 14.5 * PT,
+            opacity: interpolate(t - idx * 34, [0, 7], [0.35, 1], clamp) }}>
+            {lines[idx]}
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 * PT, marginTop: 8 * PT }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 * PT, marginTop: 6 * PT, height: 22 * PT }}>
             <span style={{ ...T, fontWeight: 400, fontSize: 12 * PT, color: C.dim }}>2:50</span>
             <div style={{ flex: 1, height: 6 * PT, borderRadius: 3 * PT, background: "rgba(255,255,255,0.2)" }}>
               <div style={{ width: `${interpolate(t, [0, 110], [70, 80])}%`, height: "100%", borderRadius: 3 * PT, background: "white" }} />
             </div>
             <span style={{ ...T, fontWeight: 400, fontSize: 12 * PT, color: C.dim }}>-0:51</span>
           </div>
-          <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 34 * PT, marginTop: 12 * PT }}>
-            <Icon name="play-back" size={28 * PT} color="white" />
-            <Icon name="pause" size={34 * PT} color="white" />
-            <Icon name="play-forward" size={28 * PT} color="white" />
+          <div style={{ position: "relative", display: "flex", justifyContent: "center", alignItems: "center", gap: 27 * PT, height: 48 * PT }}>
+            <Icon name="play-back" size={34 * PT} color="white" />
+            <Icon name="pause" size={39 * PT} color="white" />
+            <Icon name="play-forward" size={34 * PT} color="white" />
+            <div style={{ position: "absolute", right: 7 * PT }}>
+              <Icon name="radio" size={22 * PT} color="white" />
+            </div>
           </div>
         </div>
       );
@@ -201,19 +205,19 @@ export const ISLAND: IslandState[] = [
     from: 545,
     shape: S.call,
     content: () => (
-      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `${23 * PT}px ${14 * PT}px ${14 * PT}px`, gap: 12 * PT }}>
-        <Round size={52 * PT} bg="linear-gradient(135deg,#FDBA74,#F472B6)">
+      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `0 ${17 * PT}px`, gap: 11 * PT }}>
+        <Round size={50 * PT} bg="linear-gradient(#A3ACBA,#687789)">
           <span style={{ ...T, fontSize: 21 * PT }}>А</span>
         </Round>
         <div style={{ flex: 1 }}>
           <div style={{ ...T, fontWeight: 400, fontSize: 13 * PT, color: C.dim }}>Входящий вызов</div>
-          <div style={{ ...T, fontSize: 18 * PT }}>Анна</div>
+          <div style={{ ...T, fontSize: 17 * PT }}>Анна</div>
         </div>
-        <Round size={52 * PT} bg={C.red}>
-          <Icon name="call" size={23 * PT} color="white" rotate={135} />
+        <Round size={48 * PT} bg={C.red}>
+          <Icon name="call" size={26 * PT} color="white" rotate={135} />
         </Round>
-        <Round size={52 * PT} bg={C.green}>
-          <Icon name="call" size={23 * PT} color="white" />
+        <Round size={48 * PT} bg={C.green}>
+          <Icon name="call" size={26 * PT} color="white" />
         </Round>
       </div>
     ),
@@ -222,16 +226,22 @@ export const ISLAND: IslandState[] = [
     from: 665,
     shape: S.message,
     content: () => (
-      <div style={{ position: "absolute", inset: 0, padding: `${6 * PT}px ${16 * PT}px 0 ${12 * PT}px` }}>
-        <div style={{ display: "flex", alignItems: "center", height: 43 * PT, gap: 9 * PT }}>
-          <Round size={36 * PT} bg="linear-gradient(135deg,#60A5FA,#A78BFA)">
-            <span style={{ ...T, fontSize: 15 * PT }}>М</span>
-          </Round>
-          <span style={{ ...T, fontSize: 15 * PT, flex: 1 }}>Мама</span>
-          <span style={{ ...T, fontWeight: 400, fontSize: 12 * PT, color: "rgba(255,255,255,0.45)" }}>сейчас</span>
+      <div style={{ position: "absolute", inset: 0, padding: `0 ${20 * PT}px` }}>
+        <div style={{ ...T, fontSize: 12 * PT, color: C.dim, fontWeight: 400, display: "flex", alignItems: "center",
+          justifyContent: "space-between", height: 37 * PT, padding: `0 ${2 * PT}px` }}>
+          <span>Сообщения</span>
+          <span>сейчас</span>
         </div>
-        <div style={{ ...T, fontWeight: 400, fontSize: 15 * PT, color: "rgba(255,255,255,0.82)", paddingLeft: 4 * PT, marginTop: 4 * PT }}>
-          Ты где? Ужин уже на столе 🍝
+        <div style={{ display: "flex", alignItems: "center", marginTop: 6 * PT, gap: 12 * PT }}>
+          <Round size={40 * PT} bg="linear-gradient(#A3ACBA,#687789)">
+            <span style={{ ...T, fontSize: 17 * PT }}>М</span>
+          </Round>
+          <div>
+            <div style={{ ...T, fontSize: 16 * PT, lineHeight: `${22 * PT}px` }}>Мама</div>
+            <div style={{ ...T, fontWeight: 400, fontSize: 15 * PT, lineHeight: `${20 * PT}px`, color: "rgba(255,255,255,0.86)" }}>
+              Ты где? Ужин уже на столе 🍝
+            </div>
+          </div>
         </div>
       </div>
     ),
@@ -241,7 +251,7 @@ export const ISLAND: IslandState[] = [
     shape: S.pill,
     content: (t) => (
       <Compact
-        left={<Icon name="notifications-off" size={21 * PT} color={C.red} rotate={t < 45 ? 22 * Math.exp(-t / 9) * Math.sin(t * 1.3) : 0} />}
+        left={<Icon name="notifications-off" size={18.5 * PT} color={C.red} rotate={t < 45 ? 22 * Math.exp(-t / 9) * Math.sin(t * 1.3) : 0} />}
         right={<span style={{ ...T, fontSize: 16 * PT, color: C.red }}>Без звука</span>}
       />
     ),
@@ -249,27 +259,37 @@ export const ISLAND: IslandState[] = [
   {
     from: 900,
     shape: S.compact,
-    content: (t) => (
+    content: (t, fps) => (
       <Compact
-        left={<Icon name="timer" size={21 * PT} color={C.orange} />}
-        right={<span style={{ ...T, fontSize: 17 * PT, color: C.orange, fontVariantNumeric: "tabular-nums" }}>{mmss(299 - Math.floor(t / 30))}</span>}
+        left={
+          <div style={{ position: "relative", display: "grid", placeItems: "center", width: 20 * PT, height: 20 * PT }}>
+            <svg viewBox="0 0 20 20" style={{ position: "absolute", inset: 0 }} fill="none" stroke={C.orange} strokeWidth={2}>
+              <circle cx={10} cy={10} r={9} opacity={0.22} />
+              <circle cx={10} cy={10} r={9} pathLength={300} strokeDasharray={`${299 - t / fps} 300`} strokeLinecap="round" transform="rotate(-90 10 10)" />
+            </svg>
+            <Icon name="pause" size={13 * PT} color={C.orange} />
+          </div>
+        }
+        right={<span style={{ ...T, fontSize: 17 * PT, color: C.orange, fontVariantNumeric: "tabular-nums" }}>{mmss(299 - Math.floor(t / fps))}</span>}
       />
     ),
   },
   {
     from: 960,
     shape: S.timer,
-    content: (t) => (
-      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `${33 * PT}px ${22 * PT}px ${20 * PT}px`, gap: 12 * PT }}>
-        <Round size={50 * PT} bg="rgba(255,159,10,0.25)">
-          <Icon name="pause" size={24 * PT} color={C.orange} />
+    content: (t, fps) => (
+      <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", padding: `0 ${20 * PT}px`, gap: 12 * PT }}>
+        <Round size={50 * PT} bg="rgba(255,159,10,0.22)">
+          <Icon name="pause" size={28 * PT} color={C.orange} />
         </Round>
-        <Round size={50 * PT} bg="rgba(255,255,255,0.2)">
-          <span style={{ ...T, fontSize: 24 * PT, fontWeight: 400 }}>×</span>
+        <Round size={50 * PT} bg="rgba(255,255,255,0.18)">
+          <svg width={24 * PT} height={24 * PT} viewBox="0 0 24 24">
+            <path d="M5 5L19 19M5 19L19 5" stroke="white" strokeWidth="3" strokeLinecap="round" />
+          </svg>
         </Round>
         <div style={{ flex: 1 }} />
         <span style={{ ...T, fontWeight: 400, fontSize: 15 * PT, color: C.orange, paddingTop: 14 * PT }}>Таймер</span>
-        <span style={{ ...T, fontWeight: 400, fontSize: 44 * PT, color: C.orange, fontVariantNumeric: "tabular-nums" }}>{mmss(297 - Math.floor(t / 30))}</span>
+        <span style={{ ...T, fontWeight: 400, fontSize: 44 * PT, color: C.orange, letterSpacing: -PT, fontVariantNumeric: "tabular-nums" }}>{mmss(297 - Math.floor(t / fps))}</span>
       </div>
     ),
   },
@@ -327,21 +347,30 @@ const islandAt = (frame: number) => {
 const Island: React.FC<{ frame: number; fps: number }> = ({ frame, fps }) => {
   const i = islandAt(frame);
   const st = ISLAND[i];
-  const prev = ISLAND[Math.max(0, i - 1)].shape;
+  const previous = ISLAND[Math.max(0, i - 1)];
+  const prev = previous.shape;
   const t = frame - st.from;
   // Пружина с отскоком — как стиль «Как Фрукт» в приложении
-  const p = i === 0 ? 1 : spring({ frame: t, fps, config: { damping: 12, stiffness: 150, mass: 0.9 } });
+  const p = i === 0 ? 1 : spring({ frame: t, fps, config: { damping: 24, stiffness: 223, mass: 1 } });
   const mix = (a: number, b: number) => a + (b - a) * p;
   const w = mix(prev.w, st.shape.w) * PT;
   const h = mix(prev.h, st.shape.h) * PT;
   const r = mix(prev.r, st.shape.r) * PT;
-  const shake = st.shape === S.pill && t < 30 ? Math.sin(t * 1.4) * 3.2 * PT * Math.exp(-t / 8) : 0;
-  const o = interpolate(t, [3, 12], [0, 1], clamp);
-  const blur = interpolate(t, [3, 12], [10, 0], clamp);
+  const presence = spring({ frame: t, fps, config: { damping: 73, stiffness: 1338, mass: 1 } });
+  // Фиксируем размеры содержимого до перехода, чтобы строки не перестраивались на каждом кадре.
+  const layer = (state: IslandState, time: number, opacity: number) => (
+    <div style={{
+      position: "absolute", top: 0, left: (w - state.shape.w * PT) / 2,
+      width: state.shape.w * PT, height: state.shape.h * PT,
+      scale: w / (state.shape.w * PT), transformOrigin: "50% 0%", opacity,
+      filter: opacity >= 0.999 ? undefined : `blur(${9 * PT * Math.pow(1 - opacity, 1.5)}px)`,
+    }}>{state.content(time, fps)}</div>
+  );
   return (
-    <div style={{ position: "absolute", top: 11 * PT, left: (SCREEN_W - w) / 2 + shake, width: w, height: h, borderRadius: r, background: "#000", overflow: "hidden" }}>
-      <div style={{ position: "absolute", top: 18.5 * PT - 6 * PT, left: w / 2 - 6 * PT, width: 12 * PT, height: 12 * PT, borderRadius: "50%", background: "#15151C", zIndex: 2 }} />
-      <div style={{ position: "absolute", inset: 0, opacity: o, filter: `blur(${blur}px)` }}>{st.content(t)}</div>
+    <div style={{ position: "absolute", top: 11 * PT, left: (SCREEN_W - w) / 2, width: w, height: h, borderRadius: r, background: "#000", overflow: "hidden" }}>
+      <div style={{ position: "absolute", top: 12.5 * PT, left: w / 2 - 6 * PT, width: 12 * PT, height: 12 * PT, borderRadius: "50%", background: "#08080B", zIndex: 2 }} />
+      {i > 0 && presence < 0.999 && layer(previous, st.from - previous.from - 1, 1 - presence)}
+      {layer(st, t, presence)}
     </div>
   );
 };
@@ -469,7 +498,6 @@ const Lights: React.FC<{ frame: number }> = ({ frame }) => {
         borderRadius: "50%",
         background: `radial-gradient(circle, ${color} 0%, rgba(0,0,0,0) 65%)`,
         opacity: op * vis,
-        transition: "none",
       }}
     />
   );

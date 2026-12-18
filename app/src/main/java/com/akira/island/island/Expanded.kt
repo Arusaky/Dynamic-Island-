@@ -70,9 +70,6 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HeartBroken
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Screenshot
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.State
@@ -114,6 +111,7 @@ import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
 import com.akira.island.core.Lang
 import com.akira.island.core.LiveInfo
+import com.akira.island.core.LiveKind
 import com.akira.island.core.Lyrics
 import com.akira.island.core.LyricsStatus
 import com.akira.island.core.MediaInfo
@@ -157,11 +155,24 @@ private fun ExpandedContentBody(act: Act, s: IslandSettings, lyrics: Lyrics?, ba
         }
         return
     }
-    // Сверху — полоса камеры: содержимое начинается ниже выреза, чтобы он ничего не закрывал.
-    // Само содержимое — крупнее или мельче по «Размеру содержимого»
+    val singleRow = act is Act.CallA || act is Act.StopwatchA ||
+        (act is Act.TimerA && !act.t.ringing && act.t.name.isEmpty())
+    val inset = if (s.activityQueue) 16.dp else 20.dp
+    val top = when {
+        sideCamera -> 16.dp
+        s.activityQueue -> cameraInset(s)
+        singleRow -> (cameraInset(s) - 13.dp).coerceAtLeast(17.dp)
+        act is Act.MediaA -> (cameraInset(s) - 7.dp).coerceAtLeast(21.dp)
+        else -> cameraInset(s)
+    }
+    val bottom = when {
+        s.activityQueue -> 16.dp
+        singleRow -> 17.dp
+        act is Act.MediaA -> 10.dp
+        else -> 20.dp
+    }
     Box(Modifier.width(width).heightIn(max = s.expandedMaxHeight.dp)
-        .padding(start = if (s.activityQueue) 16.dp else 22.dp, end = if (s.activityQueue) 16.dp else 22.dp,
-            top = if (sideCamera) 16.dp else cameraInset(s), bottom = if (s.activityQueue) 16.dp else 20.dp)) {
+        .padding(start = inset, end = inset, top = top, bottom = bottom)) {
         Column {
             val pair = LocalActivities.current.filter { it is Act.MediaA || it is Act.ChronoA && it.c.isRecording }
             val swap = pair.firstOrNull {
@@ -236,7 +247,7 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                 ) {
                     val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
                     if (face != null) {
-                        Image(forShape(face, shape), null, Modifier.size(36.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
+                        Image(if (face === item.avatar) face else forShape(face, shape), null, Modifier.size(38.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
                             contentScale = if (face === item.avatar) ContentScale.Crop else ContentScale.Fit)
                     } else {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
@@ -246,14 +257,14 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 14.sp,
+                            Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             Spacer(Modifier.width(6.dp))
                             Text(ago(now - item.time), color = Dim, fontSize = 12.sp, maxLines = 1)
                         }
                         val text = if (hidden) tr("Содержимое скрыто", "Content hidden") else item.text
                         if (text.isNotEmpty()) {
-                            Text(text, color = Dim, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     if (!locked && NotifListener.canDismiss(item.key)) {
@@ -293,16 +304,16 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    PlayerArt(m, s, Modifier.size(if (narrow) 44.dp else 60.dp)
+                    PlayerArt(m, s, if (narrow) 44.dp else 52.dp, Modifier
                         .clickable(onClickLabel = tr("Открыть плеер", "Open player")) { Controls.openApp(context, m.pkg) })
-                    Spacer(Modifier.width(if (narrow) 8.dp else 14.dp))
+                    Spacer(Modifier.width(if (narrow) 8.dp else 12.dp))
                     Column(Modifier.weight(1f)) {
                         val titleFit = rememberMarqueeOverflow(m.title)
-                        Text(m.title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
+                        Text(m.title, color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
                             onTextLayout = titleFit.onTextLayout, modifier = Modifier.marqueeFade(titleFit).basicMarquee(iterations = Int.MAX_VALUE))
                         if (m.artist.isNotBlank()) {
                             Spacer(Modifier.height(3.dp))
-                            Text(m.artist, color = secondaryText, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(m.artist, color = secondaryText, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                     Spacer(Modifier.width(if (narrow) 6.dp else 10.dp))
@@ -351,10 +362,9 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color, s:
     val waves = s.playerStyle == PlayerStyle.WAVES
     val waveTime = rememberFxClock(waves && m.playing && !s.reduceEffects)
     val pos = m.positionAt(rememberNow(1_000, active = m.playing))
-    // Время по краям полосы, как на iPhone и в ролике
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(if (waves) 10.dp else 6.dp))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(formatDuration(pos), color = secondaryText, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island),
+        Text(formatDuration(pos), color = secondaryText, fontSize = 12.sp, style = Digits.copy(fontWeight = FontWeight.Medium.island),
             maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
         SeekBar(
             fraction = { m.positionAt(clock.value).toFloat() / m.durationMs },
@@ -367,7 +377,7 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color, s:
         )
         Text(
             "−" + formatDuration(m.durationMs - pos),
-            color = secondaryText, fontSize = 11.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island), textAlign = TextAlign.End,
+            color = secondaryText, fontSize = 12.sp, style = Digits.copy(fontWeight = FontWeight.Medium.island), textAlign = TextAlign.End,
             maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 38.dp),
         )
     }
@@ -405,19 +415,19 @@ private fun MediaControls(media: MediaInfo, gradient: Boolean) {
         }
     }
     val output: @Composable () -> Unit = {
-        RoundButton(Icons.Rounded.SpeakerGroup, size = 36.dp, bg = Color.Transparent, fg = controlDim,
+        RoundButton(Ios.airplay, size = 36.dp, bg = Color.Transparent, fg = controlDim,
             iconScale = 0.6f, label = tr("Вывод звука", "Audio output")) { Controls.openOutput(context) }
     }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val narrow = maxWidth < 260.dp
         val transport: @Composable () -> Unit = {
             Row(horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(Icons.Rounded.SkipPrevious, size = if (narrow) 36.dp else 44.dp,
+                RoundButton(Ios.back, size = if (narrow) 36.dp else 44.dp,
                     bg = Color.Transparent, iconScale = 0.74f, label = tr("Предыдущий трек", "Previous track")) { Controls.prev(media.pkg, media.sessionToken) }
                 RoundButton(if (pause) Ios.pause else Ios.play, size = if (narrow) 44.dp else 48.dp,
-                    bg = if (gradient) Color.White.copy(alpha = 0.14f) else Color.Transparent, iconScale = 0.62f,
+                    bg = Color.Transparent, iconScale = if (pause) 0.68f else 0.71f,
                     label = if (pause) tr("Приостановить", "Pause") else tr("Воспроизвести", "Play")) { Controls.playPause(media.pkg, media.sessionToken) }
-                RoundButton(Icons.Rounded.SkipNext, size = if (narrow) 36.dp else 44.dp,
+                RoundButton(Ios.forward, size = if (narrow) 36.dp else 44.dp,
                     bg = Color.Transparent, iconScale = 0.74f, label = tr("Следующий трек", "Next track")) { Controls.next(media.pkg, media.sessionToken) }
             }
         }
@@ -440,20 +450,14 @@ private fun CallExpanded(c: CallInfo) {
     val context = LocalContext.current
     val now = rememberWallNow(500)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(50.dp).clip(CircleShape).background(Color(0xFF3A3A3C)), contentAlignment = Alignment.Center) {
-            if (c.avatar != null) {
-                Image(c.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else {
-                Text(c.name.take(1).uppercase(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold.island)
-            }
-        }
+        CallAvatar(c)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).clickable { Controls.openCall(context, c) }) {
             Text(c.name, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             Text(formatDuration(now - c.base), color = Tints.Green, fontSize = 15.sp, style = Digits)
         }
-        RoundButton(Ios.call, size = 48.dp, bg = Tints.Red, iconScale = 0.46f, iconRotation = 135f) {
+        RoundButton(Ios.call, size = 48.dp, bg = Tints.Red, iconScale = 0.55f, iconRotation = 135f) {
             Controls.endCall(context, c)
         }
     }
@@ -512,7 +516,7 @@ private fun SeekBar(
     var drag by remember { mutableStateOf<Float?>(null) }
     val seek by rememberUpdatedState(onSeek)
     val dragging by remember { derivedStateOf { drag != null } }
-    val thick by animateDpAsState(if (dragging) 9.dp else 5.dp, label = "thick")
+    val thick by animateDpAsState(if (dragging) 10.dp else 6.dp, label = "thick")
     Box(
         modifier
             .fillMaxWidth()
@@ -586,27 +590,52 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
     }
     val left = t.left(now)
     val color = if (left <= 10_000 && !t.paused) Tints.Red else Tints.Orange
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val buttons: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RoundButton(if (t.paused) Ios.play else Ios.pause, size = 50.dp,
-                    bg = color.copy(alpha = 0.25f), fg = color, iconScale = 0.5f) {
-                    if (t.paused) Controls.resumeTimer(t) else Controls.pauseTimer(t)
-                }
-                Spacer(Modifier.width(12.dp))
-                RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.2f), iconScale = 0.44f) { Controls.cancelTimer(t) }
-            }
+    val named = t.name.isNotEmpty()
+    val label = when {
+        !t.paused -> name
+        named -> name + " · " + tr("Пауза", "Paused")
+        else -> tr("Пауза", "Paused")
+    }
+    ClockRow(formatDuration(left + 999), color, label, named) {
+        RoundButton(if (t.paused) Ios.play else Ios.pause, size = 50.dp,
+            bg = color.copy(alpha = 0.22f), fg = color, iconScale = 0.56f) {
+            if (t.paused) Controls.resumeTimer(t) else Controls.pauseTimer(t)
         }
-        if (maxWidth < 260.dp || t.name.isNotEmpty()) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (t.paused) name + " · " + tr("Пауза", "Paused") else name, maxLines = 1, overflow = TextOverflow.Ellipsis, color = color, fontSize = 15.sp)
-            FitText(formatDuration(left + 999), color, 40.sp, 24.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
-            buttons()
-        } else Row(verticalAlignment = Alignment.CenterVertically) {
-            buttons()
-            Spacer(Modifier.weight(1f))
-            Text(if (t.paused) tr("Пауза", "Paused") else tr("Таймер", "Timer"), color = color, fontSize = 15.sp, modifier = Modifier.padding(top = 14.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(formatDuration(left + 999), color = color, fontSize = 44.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1, softWrap = false)
+        RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.18f), iconScale = 0.64f) { Controls.cancelTimer(t) }
+    }
+}
+
+/** На узкой карточке переносим кнопки целиком, чтобы все разряды времени оставались видны. */
+@Composable
+private fun ClockRow(value: String, color: Color, label: String? = null, named: Boolean = false, controls: @Composable () -> Unit) {
+    val buttons: @Composable () -> Unit = {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { controls() }
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = named || maxWidth < 260.dp
+        val time: @Composable () -> Unit = {
+            FitText(value, color, if (label == null) 40.sp else 44.sp, 16.sp, FontWeight.Normal.island,
+                style = Digits.copy(letterSpacing = (-1).sp))
+        }
+        if (narrow) {
+            Column(Modifier.fillMaxWidth().padding(top = if (named) 0.dp else 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (label != null) Text(label, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                time()
+                Spacer(Modifier.height(8.dp))
+                buttons()
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                buttons()
+                Spacer(Modifier.width(10.dp))
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                    if (label != null) {
+                        Text(label, color = color, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 14.dp))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    time()
+                }
+            }
         }
     }
 }
@@ -615,21 +644,17 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
 private fun StopwatchExpanded(w: StopwatchState) {
     val now = rememberNow(100, active = w.running)
     val elapsed = w.elapsed(now)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    ClockRow(formatDuration(elapsed) + ",%d".format((elapsed % 1000) / 100), Tints.Orange) {
         RoundButton(if (w.running) Ios.pause else Ios.play, size = 50.dp,
-            bg = Tints.Orange.copy(alpha = 0.25f), fg = Tints.Orange, iconScale = 0.5f) { Controls.toggleStopwatch() }
-        Spacer(Modifier.width(12.dp))
+            bg = Tints.Orange.copy(alpha = 0.22f), fg = Tints.Orange, iconScale = 0.56f) { Controls.toggleStopwatch() }
         if (w.running) {
-            RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.2f), iconScale = 0.44f) { Controls.stopStopwatch() }
+            RoundButton(Ios.close, size = 50.dp, bg = Color.White.copy(alpha = 0.18f), iconScale = 0.64f) { Controls.stopStopwatch() }
         } else {
             RoundButton(Ios.refresh, size = 50.dp, bg = Color.White.copy(alpha = 0.2f), iconScale = 0.46f) {
                 Controls.startStopwatch()
                 Controls.toggleStopwatch()
             }
         }
-        Spacer(Modifier.weight(1f))
-        Text(formatDuration(elapsed) + ",%d".format((elapsed % 1000) / 100), color = Tints.Orange, fontSize = 40.sp,
-            style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1)
     }
 }
 
@@ -641,28 +666,13 @@ private fun ChronoExpanded(c: ChronoInfo, s: IslandSettings) {
         val now = rememberWallNow(1_000, active = c.pausedMs == null)
         val kind = c.recordingKind!!
         fun openRecording() { if (!Controls.send(context, c.open)) Controls.openApp(context, c.pkg) }
-        Column {
-            Text(if (c.pausedMs != null) "${kind.title} · ${tr("Пауза", "Paused")}" else kind.title,
-                color = Tints.Gray, fontSize = 14.sp, modifier = Modifier.clickable { openRecording() })
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (kind == RecordingKind.VOICE) {
-                    RecordingWave(Modifier.weight(1f).height(22.dp).semantics { contentDescription = kind.title }, !s.reduceEffects && c.pausedMs == null)
-                } else {
-                    Icon(kind.icon, kind.title, tint = Tints.Red, modifier = Modifier.size(28.dp))
-                    Spacer(Modifier.weight(1f))
-                }
-                Spacer(Modifier.width(12.dp))
-                Text(formatDuration(c.elapsed(now)), color = Tints.Red, fontSize = 22.sp, style = Digits,
-                    maxLines = 1, softWrap = false)
-            }
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically) {
+        val controls: @Composable () -> Unit = {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 val action = if (c.pausedMs == null) c.pause else c.resume
                 if (action != null) {
                     val label = if (c.pausedMs == null) tr("Приостановить запись", "Pause recording") else tr("Продолжить запись", "Resume recording")
                     RoundButton(if (c.pausedMs == null) Ios.pause else Ios.play,
+                        size = 44.dp, bg = Color.White.copy(alpha = 0.14f),
                         modifier = Modifier.semantics { contentDescription = label }) {
                         if (!Controls.send(context, action)) android.widget.Toast.makeText(context,
                             if (c.pausedMs == null) tr("Не удалось приостановить запись", "Couldn't pause recording")
@@ -671,19 +681,49 @@ private fun ChronoExpanded(c: ChronoInfo, s: IslandSettings) {
                 }
                 if (c.stop != null) {
                     val label = tr("Остановить запись", "Stop recording")
-                    Box(Modifier.size(44.dp).clip(CircleShape).border(3.dp, Color.White, CircleShape)
+                    Box(Modifier.size(44.dp).clip(CircleShape).border(2.5.dp, Tints.Red, CircleShape)
                         .semantics { contentDescription = label }
                         .clickable {
                             if (!Controls.send(context, c.stop)) android.widget.Toast.makeText(context,
                                 tr("Не удалось остановить запись", "Couldn't stop recording"), android.widget.Toast.LENGTH_SHORT).show()
                         }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(Tints.Red))
+                        Box(Modifier.size(20.dp).clip(RoundedCornerShape(5.dp)).background(Tints.Red))
                     }
                 } else {
                     val label = tr("Открыть приложение", "Open app")
                     RoundButton(Icons.Rounded.OpenInNew, modifier = Modifier.semantics { contentDescription = label }) {
                         openRecording()
                     }
+                }
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 266.dp
+            Column {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (kind != RecordingKind.VOICE && !narrow) {
+                        Icon(kind.icon, kind.title, tint = Tints.Red, modifier = Modifier.size(30.dp))
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f).clickable { openRecording() }) {
+                        Text(if (c.pausedMs != null) "${kind.title} · ${tr("Пауза", "Paused")}" else kind.title,
+                        color = Color.White, fontWeight = FontWeight.SemiBold.island, fontSize = 15.sp,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        FitText(formatDuration(c.elapsed(now)), Tints.Red, 26.sp, 14.sp,
+                            FontWeight.Medium.island, style = Digits)
+                    }
+                    if (!narrow) {
+                        Spacer(Modifier.width(8.dp))
+                        controls()
+                    }
+                }
+                if (kind == RecordingKind.VOICE) {
+                    Spacer(Modifier.height(10.dp))
+                    RecordingWave(Modifier.fillMaxWidth().height(28.dp).semantics { contentDescription = kind.title },
+                        !s.reduceEffects && c.pausedMs == null)
+                }
+                if (narrow) Box(Modifier.fillMaxWidth().padding(top = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                    controls()
                 }
             }
         }
@@ -735,7 +775,7 @@ private fun ClockChrono(c: ChronoInfo) {
                     color = color, fontSize = 14.sp, maxLines = 1)
             }
             val text = if (c.countDown) formatDuration(value + 999) else formatDuration(value) + ",%d".format((value % 1000) / 100)
-            Text(text, color = color, fontSize = 40.sp, style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1, softWrap = false)
+            FitText(text, color, 40.sp, 16.sp, FontWeight.Normal.island, style = Digits)
         }
     }
 }
@@ -745,13 +785,15 @@ private fun ClockChrono(c: ChronoInfo) {
 private fun RecordingWave(modifier: Modifier, animate: Boolean) {
     val clock = rememberFxClock(animate)
     Canvas(modifier) {
+        val phase = if (animate) (clock.value % 2400L) * (2 * Math.PI / 2400) else 0.0
         val step = 4.dp.toPx()
         val n = (size.width / step).toInt()
         val active = (n * 0.55f).toInt()
         for (i in 0 until n) {
             val x = i * step + step / 2
             if (i < active) {
-                val k = 0.25f + 0.75f * abs(sin((i * 0.7f + (if (animate) clock.value % 900 / 900f else 0f) * 6.28f).toDouble())).toFloat()
+                val envelope = 0.5 + 0.5 * sin(i * 0.29 + phase)
+                val k = (0.08 + 0.88 * envelope * abs(sin(i * 1.21 - phase * 3))).toFloat()
                 val h = size.height * k
                 drawLine(Tints.Red, Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2),
                     strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
@@ -768,7 +810,7 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             AppIcon(p.icon, 44.dp, p.transferIcon, Tints.Blue)
             Spacer(Modifier.width(14.dp))
-            Text(p.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 2,
+            Text(p.title, color = Color.White, fontSize = 17.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 2,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (!p.indeterminate) {
                 Spacer(Modifier.width(8.dp))
@@ -776,24 +818,29 @@ private fun ProgressExpanded(p: ProgressInfo, s: IslandSettings) {
             }
         }
         Spacer(Modifier.height(14.dp))
-        val time = if (p.indeterminate && !s.reduceEffects) rememberFxClock(true) else null
-        Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).drawBehind {
-            val radius = CornerRadius(size.height / 2)
-            drawRoundRect(Color.White.copy(alpha = 0.15f), cornerRadius = radius)
-            val width = size.width * if (p.indeterminate) 0.32f else p.fraction
-            val offset = if (time != null) (size.width - width) * pingPong(time.value, 1_000) else 0f
-            if (width > 0f) drawRoundRect(Tints.Blue, topLeft = Offset(offset, 0f),
-                size = Size(width, size.height), cornerRadius = radius)
-        })
+        TransferTrack(p.fraction.takeUnless { p.indeterminate }, Tints.Blue, s.reduceEffects)
         TransferRateDetails(p.transferDetails, s.showNetworkRate)
         SourceButton(p.source, Tints.Blue)
     }
 }
 
-/**
- * Навигатор, такси, доставка — как в ролике: слева круг со стрелкой, справа расстояние крупно, подсказка,
- * время прибытия цветом и маленькая кнопка «Открыть».
- */
+/** Один индикатор для локальных загрузок и передачи файлов. */
+@Composable
+internal fun TransferTrack(progress: Float?, tint: Color, reduce: Boolean) {
+    val clock = rememberFxClock(progress == null && !reduce)
+    val fraction by androidx.compose.animation.core.animateFloatAsState(
+        progress?.coerceIn(0f, 1f) ?: 0.32f, tween(if (reduce) 0 else 210), label = "transfer",
+    )
+    Canvas(Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)) {
+        val radius = CornerRadius(size.height / 2)
+        drawRoundRect(Color.White.copy(alpha = 0.19f), cornerRadius = radius)
+        val width = size.width * fraction
+        val offset = if (progress != null) 0f else (size.width - width) * if (reduce) 0.5f else pingPong(clock.value, 1_000)
+        if (width > 0f) drawRoundRect(tint, topLeft = Offset(offset, 0f),
+            size = Size(width, size.height), cornerRadius = radius)
+    }
+}
+
 @Composable
 internal fun SourceButton(source: com.akira.island.core.SourceAction?, tint: Color) {
     if (source == null || LocalIslandPreview.current || IslandBus.locked.collectAsState().value ||
@@ -811,22 +858,24 @@ private fun LiveExpanded(l: LiveInfo, reduce: Boolean) {
     if (l.followed != null) return FollowExpanded(l, l.followed, reduce)
     val tint = liveTint(l.kind)
     Row(verticalAlignment = Alignment.Top) {
-        Box(Modifier.padding(top = 4.dp).size(62.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-            LiveGlyph(l, 34.dp, tint)
+        val navigation = l.kind == LiveKind.NAV
+        Box(Modifier.padding(top = 4.dp).size(54.dp).clip(CircleShape)
+            .background(if (navigation) tint else tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            LiveGlyph(l, 32.dp, if (navigation) Color.Black else tint)
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f).padding(top = 2.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (l.distance != null) {
-                Text(l.distance, color = Color.White, fontSize = 27.sp, style = Digits.copy(fontWeight = FontWeight.Bold.island), maxLines = 1)
+                FitText(l.distance, Color.White, 29.sp, 17.sp, FontWeight.SemiBold.island, style = Digits)
             } else {
                 Text(l.title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold.island, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             if (l.text.isNotEmpty()) {
-                Text(l.text, color = Tints.Gray, fontSize = 14.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(l.text, color = Color.White.copy(alpha = 0.82f), fontSize = 16.sp, lineHeight = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             val line = l.eta ?: l.sub.takeIf { it.isNotEmpty() }
             if (line != null) {
-                Text(line, color = tint, fontSize = 14.sp, style = Digits, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(line, color = tint, fontSize = 15.sp, style = Digits, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             SourceButton(l.source, tint)
         }
@@ -1019,17 +1068,17 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
 
 /** Disc rotation uses the shared screen-aware effects clock and stops on pause/reduced effects. */
 @Composable
-private fun PlayerArt(m: MediaInfo, s: IslandSettings, modifier: Modifier = Modifier) {
+private fun PlayerArt(m: MediaInfo, s: IslandSettings, size: Dp, modifier: Modifier = Modifier) {
     if (s.vinylArt && s.vinylStyle == VinylStyle.RECORD) {
-        BoxWithConstraints(modifier.size(60.dp), contentAlignment = Alignment.Center) {
+        BoxWithConstraints(modifier.size(size), contentAlignment = Alignment.Center) {
             VinylRecord(m, s, minOf(maxWidth, maxHeight))
         }
         return
     }
     val rotating = s.vinylArt && m.playing && !s.reduceEffects
     val clock = rememberFxClock(rotating)
-    Box(modifier.size(60.dp), contentAlignment = Alignment.Center) {
-        Art(m.art, 60.dp, if (s.vinylArt) 30.dp else 14.4.dp,
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Art(m.art, size, if (s.vinylArt) size / 2 else size * 0.22f,
             Modifier.graphicsLayer { if (s.vinylArt) rotationZ = clock.value % 20_000L / 20_000f * 360f })
         if (s.vinylArt) Box(Modifier.size(8.dp).clip(CircleShape).background(Color.Black))
     }

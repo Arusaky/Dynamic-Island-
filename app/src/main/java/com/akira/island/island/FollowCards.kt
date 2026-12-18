@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,7 +19,6 @@ import androidx.compose.ui.unit.*
 import com.akira.island.core.*
 import com.akira.island.data.IslandSettings
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 
 internal fun followIcon(card: Followed) = when (card) {
     is Followed.Flight -> Icons.Rounded.FlightTakeoff
@@ -50,7 +48,7 @@ internal fun FollowGlyph(card: Followed, size: Dp, tint: Color) {
 @Composable
 internal fun FollowCompact(card: Followed, s: IslandSettings, tint: Color) {
     val h = activeHeight(s)
-    CompactRow(h, compactGap(s), sideMax(s), restrictWidth = true, left = {
+    CompactRow(s, h, compactGap(s), sideMax(s), restrictWidth = true, left = {
         if (card is Followed.Game) ScoreSide("${card.home}  ${card.left}", Color.White)
         else FollowGlyph(card, h * 0.58f, tint)
     }, right = {
@@ -71,8 +69,7 @@ internal fun FollowCompact(card: Followed, s: IslandSettings, tint: Color) {
 
 @Composable
 private fun ScoreSide(text: String, tint: Color) {
-    Text(text, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-        maxLines = 1, overflow = TextOverflow.Ellipsis)
+    FitText(text, tint, 15.sp, 11.sp, FontWeight.SemiBold.island, style = Digits)
 }
 
 @Composable
@@ -93,19 +90,14 @@ internal fun FollowExpanded(l: LiveInfo, card: Followed, reduce: Boolean) {
                 is Followed.Share -> "Quick Share"
                 is Followed.Flight -> card.code
                 is Followed.Game -> card.stage
-            }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = tint)
+            }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold.island, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Text(followLabel(card), fontWeight = FontWeight.Bold, color = Color.White, fontSize = 25.sp)
+        FitText(followLabel(card), Color.White, 28.sp, 15.sp, FontWeight.SemiBold.island, style = Digits)
         if (card is Followed.Share && !card.complete) {
             val p = card.fraction
-            if (p == null) {
-                if (reduce) Text("•••", color = tint) else androidx.compose.material3.LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(), color = tint, trackColor = tint.copy(alpha = .22f))
-            } else {
-                Text("${(p * 100).roundToInt()}%", color = tint, fontSize = 16.sp)
-                androidx.compose.material3.LinearProgressIndicator(progress = { p.toFloat() },
-                    modifier = Modifier.fillMaxWidth(), color = tint, trackColor = tint.copy(alpha = .22f))
-            }
+            if (p != null) Text(java.text.NumberFormat.getPercentInstance().format(p),
+                color = tint, fontSize = 17.sp, style = Digits)
+            TransferTrack(p?.toFloat(), tint, reduce)
         }
         if (card is Followed.Flight && card.gate != null && changed > 0 && now - changed in 0..7999)
             Text(tr("Выход изменён", "Gate changed"), color = tint)
@@ -113,7 +105,8 @@ internal fun FollowExpanded(l: LiveInfo, card: Followed, reduce: Boolean) {
             (card as? Followed.Flight)?.localTime,
             if (staleSample(l.postTime, now) && (card as? Followed.Game)?.finished != true)
                 tr("Данные устарели", "Out of date") else null).joinToString(" · ")
-        if (info.isNotEmpty()) Text(info, fontSize = 14.sp, color = Color(0xffc7c7cc))
+        if (info.isNotEmpty()) Text(info, fontSize = 15.sp, lineHeight = 20.sp, color = Color(0xffc7c7cc),
+            maxLines = 3, overflow = TextOverflow.Ellipsis)
         SourceButton(l.source, tint)
     }
 }

@@ -154,7 +154,7 @@ import com.akira.island.service.NotifListener
 val Digits: TextStyle
     get() = TextStyle(fontFamily = IslandType.family, fontFeatureSettings = "tnum", fontWeight = FontWeight.SemiBold.island)
 
-/** Высота капсулы, когда в ней что-то есть: чуть толще пустой, чтобы не выглядеть тонкой полоской. */
+/** Высота активной капсулы с выбранной пользователем прибавкой. */
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
 internal fun miniDiameter(act: Act, s: IslandSettings): Dp =
@@ -200,7 +200,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
     if (quiet || (s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
             (LocalGallery.current || !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value) &&
             act !is Act.Idle && !act.transient && !act.urgent)) {
-        CompactRow(h, gap, side, minimal = true, left = {}, right = {
+        CompactRow(s, h, gap, side, minimal = true, left = {}, right = {
             if (quiet) QuietMark() else MinimalGlyph(act, icon)
         })
         return
@@ -214,14 +214,14 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
             if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
                 val rate by com.akira.island.service.NetworkRates.state.collectAsState()
-                CompactRow(h, gap, side,
+                CompactRow(s, h, gap, side,
                     left = { IdleNetworkText("↓", rate?.incoming, Tints.Blue) },
                     right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
                 )
             } else if (s.idleClockBattery) {
                 val now = rememberClockMinute()
                 val context = LocalContext.current
-                CompactRow(h, gap, side,
+                CompactRow(s, h, gap, side,
                     left = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (s.evLock && keyguard) {
@@ -248,7 +248,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             }
         }
 
-        is Act.HotspotA -> CompactRow(h, gap, side,
+        is Act.HotspotA -> CompactRow(s, h, gap, side,
             left = { Icon(Icons.Rounded.WifiTethering, tr("Точка доступа", "Hotspot"), tint = Tints.Blue, modifier = Modifier.size(icon)) },
             right = { Text(act.status.clients?.toString() ?: tr("Вкл", "On"), color = Color.White,
                 fontSize = 17.sp, style = Digits) },
@@ -262,7 +262,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                 val wobble = rememberInfiniteTransition(label = "bell")
                 val angle = if (s.reduceEffects || !s.fxShake) null
                 else wobble.animateFloat(-18f, 18f, infiniteRepeatable(tween(120), RepeatMode.Reverse), label = "a")
-                CompactRow(h, gap, side * 1.4f,
+                CompactRow(s, h, gap, side * 1.4f,
                     left = {
                         Icon(act.t.statusIcon, tr("Время вышло", "Time's up"), tint = Tints.Orange, modifier = Modifier.size(icon).graphicsLayer {
                             rotationZ = angle?.value ?: 0f
@@ -274,7 +274,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             } else {
                 val left = act.t.left(now)
                 val color = if (left <= 10_000 && !act.t.paused) Tints.Red else Tints.Orange
-                CompactRow(h, gap, side * 1.4f,
+                CompactRow(s, h, gap, side * 1.4f,
                     left = {
                         Box(Modifier.size(h * .6f), contentAlignment = Alignment.Center) {
                             ProgressRing(left.toFloat() / act.t.totalMs.coerceAtLeast(1L), color,
@@ -283,16 +283,16 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                                 tint = color, modifier = Modifier.size(h * .32f))
                         }
                     },
-                    right = { TimeText(formatDuration(left + 999), color, 18, FontWeight.Bold.island) },
+                    right = { TimeText(formatDuration(left + 999), color, 17, FontWeight.SemiBold.island) },
                 )
             }
         }
 
         is Act.StopwatchA -> {
             val now = rememberNow(250, active = act.w.running)
-            CompactRow(h, gap, side * 1.4f,
+            CompactRow(s, h, gap, side * 1.4f,
                 left = { Icon(act.w.statusIcon, if (act.w.running) tr("Секундомер", "Stopwatch") else tr("Пауза", "Paused"), tint = Tints.Orange, modifier = Modifier.size(icon)) },
-                right = { TimeText(formatDuration(act.w.elapsed(now)), Tints.Orange, 18, FontWeight.Bold.island) },
+                right = { TimeText(formatDuration(act.w.elapsed(now)), Tints.Orange, 17, FontWeight.SemiBold.island) },
             )
         }
 
@@ -301,7 +301,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             // Запись экрана — красная, как на iPhone; таймеры и секундомеры Часов — оранжевые
             val recording = act.c.isRecording
             val tint = if (recording) Tints.Red else Tints.Orange
-            CompactRow(h, gap, side * 1.4f,
+            CompactRow(s, h, gap, side * 1.4f,
                 left = {
                     when {
                         act.c.pausedMs != null -> Icon(Ios.pause, tr("Пауза", "Paused"), tint = tint, modifier = Modifier.size(icon))
@@ -327,7 +327,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             IncomingCall(act.c, s, wideWidth)
         } else {
             val now = rememberWallNow(500)
-            CompactRow(h, gap, side * 2f,
+            CompactRow(s, h, gap, side * 2f,
                 left = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Ios.call, null, tint = Tints.Green, modifier = Modifier.size(h * 0.42f))
@@ -335,16 +335,17 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                         TimeText(formatDuration(now - act.c.base), Tints.Green, 15)
                     }
                 },
-                right = { Equalizer(Tints.Green, true, s.liveEqualizer, Modifier.size(h * 0.7f, h * 0.42f), bars = 6) },
+                right = { Equalizer(Tints.Green, true, s.liveEqualizer, Modifier.size(h * 0.78f, h * 0.52f),
+                    bars = 9, endColor = Tints.Yellow) },
             )
         }
 
-        is Act.TorchA -> CompactRow(h, gap, side,
+        is Act.TorchA -> CompactRow(s, h, gap, side,
             left = { Icon(Ios.flashlight, null, tint = Tints.Yellow, modifier = Modifier.size(icon)) },
             right = { GlowDot(Tints.Yellow, h * 0.26f, !s.reduceEffects) },
         )
 
-        is Act.ProgressA -> CompactRow(h, gap, side,
+        is Act.ProgressA -> CompactRow(s, h, gap, side,
             left = { AppIcon(act.p.icon, h * 0.56f, act.p.transferIcon, Tints.Blue) },
             right = {
                 if (act.p.indeterminate) {
@@ -360,7 +361,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
         is Act.ChargingA -> {
             val wave = act.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
             Box(wave.testTag("compact-charging")) {
-                CompactRow(h, gap, side * 1.6f,
+                CompactRow(s, h, gap, side * 1.6f,
                     left = { Icon(Ios.flash, null, tint = Tints.Green, modifier = Modifier.size(icon)) },
                     right = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -386,7 +387,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
         is Act.PayA -> PayReady(tr("Оплата", "Pay"), tr("К терминалу", "Hold near reader"), act.p.icon, s, wideWidth)
 
         // «История уведомлений»: значки приложений, от которых что-то ждёт, и сколько всего
-        is Act.InboxA -> CompactRow(h, gap, side * 1.4f,
+        is Act.InboxA -> CompactRow(s, h, gap, side * 1.4f,
             left = {
                 val context = LocalContext.current
                 val badges = act.badges
@@ -430,6 +431,7 @@ private fun GlowDot(color: Color, size: Dp, animate: Boolean) {
  */
 @Composable
 fun CompactRow(
+    s: IslandSettings,
     h: Dp,
     gap: Dp,
     side: Dp,
@@ -438,23 +440,26 @@ fun CompactRow(
     shrink: Boolean = true,
     restrictWidth: Boolean = false,
     minimal: Boolean = false,
+    startInset: Dp = h * 0.3f,
 ) {
     // Капсула с активностью шире спокойной на «Ширину с активностью»; длинный текст раздвинет её сам
-    val st = SettingsRepo.state.collectAsState().value
-    val baseWidth = if (minimal) gap + h * 2 else st.widthDp.dp + st.activeWidth.dp
+    val baseWidth = if (minimal) gap + h * 2 else s.widthDp.dp + s.activeWidth.dp
     val density = LocalDensity.current
     SubcomposeLayout { constraints ->
         val hPx = h.roundToPx()
-        val pad = (h * 0.3f).roundToPx()
+        val start = startInset.roundToPx()
+        val end = (h * 0.3f).roundToPx()
         val gapPx = gap.roundToPx()
-        val loose = Constraints(maxWidth = side.roundToPx().coerceAtLeast(1), maxHeight = hPx)
+        // Даже на узком экране обе половины оставляют место под камеру.
+        val limit = ((constraints.maxWidth - gapPx) / 2 - maxOf(start, end)).coerceAtLeast(1)
+        val loose = Constraints(maxWidth = side.roundToPx().coerceIn(1, limit), maxHeight = hPx)
         var l = subcompose("l") { Box(contentAlignment = Alignment.Center, content = left) }.first().measure(loose)
         var r = subcompose("r") { Box(contentAlignment = Alignment.Center, content = right) }.first().measure(loose)
         val base = baseWidth.roundToPx()
         val sideNeed = maxOf(l.width, r.width)
         // В узкой капсуле содержимое сначала уменьшается (до 70%) — как будто нарисовано мельче, —
         // и только если и так не помещается, капсулу раздвигает
-        val sideRoom = (base - gapPx) / 2 - pad
+        val sideRoom = (base - gapPx) / 2 - maxOf(start, end)
         val k = if (shrink && sideNeed > sideRoom && sideRoom > 0) (sideRoom.toFloat() / sideNeed).coerceIn(0.7f, 1f) else 1f
         if (k < 1f) {
             val small = Density(density.density * k, density.fontScale)
@@ -465,11 +470,11 @@ fun CompactRow(
                 CompositionLocalProvider(LocalDensity provides small) { Box(contentAlignment = Alignment.Center, content = right) }
             }.first().measure(loose)
         }
-        val needed = 2 * (pad + maxOf(l.width, r.width)) + gapPx
+        val needed = 2 * maxOf(start + l.width, end + r.width) + gapPx
         val w = maxOf(needed, base).let { if (restrictWidth) it.coerceAtMost(constraints.maxWidth) else it }
         layout(w, hPx) {
-            l.place(pad, (hPx - l.height) / 2)
-            r.place(w - pad - r.width, (hPx - r.height) / 2)
+            l.place(start, (hPx - l.height) / 2)
+            r.place(w - end - r.width, (hPx - r.height) / 2)
         }
     }
 }
@@ -477,13 +482,13 @@ fun CompactRow(
 @Composable
 private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
     val h = activeHeight(s)
-    val art = h * 0.58f
+    val art = h * 0.62f
     val accent by animateColorAsState(m.accent, tween(400), label = "accent")
     val info = s.compactTrackInfo
     if (info == CompactTrackInfo.NONE) {
-        CompactRow(h, compactGap(s), sideMax(s),
-            left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) } },
-            right = { PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent) },
+        CompactRow(s, h, compactGap(s), sideMax(s), startInset = (h - art) / 2,
+            left = { Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.22f) } },
+            right = { PlayerIndicator(m, s, Modifier.size(h * 0.62f, h * 0.52f), accent) },
         )
         return
     }
@@ -496,11 +501,11 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
         val requested = if (s.compactMediaMaxWidth > 0) s.compactMediaMaxWidth.dp else artworkAndGap + (6.dp + h * 2.6f) * 2
         val limit = maxOf(requested, minimum).coerceAtMost(maxWidth)
         val side = ((limit - gap) / 2 - h * 0.3f).coerceAtLeast(1.dp)
-        val textMax = (side - maxOf(art, h * 0.6f) - 6.dp).coerceIn(0.dp, h * 2.6f)
-        CompactRow(h, gap, side, shrink = false, restrictWidth = true,
+        val textMax = (side - maxOf(art, h * 0.62f) - 6.dp).coerceIn(0.dp, h * 2.6f)
+        CompactRow(s, h, gap, side, shrink = false, restrictWidth = true, startInset = (h - art) / 2,
             left = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.24f) }
+                    Crossfade(m.art, animationSpec = tween(300), label = "art") { Art(it, art, art * 0.22f) }
                     if (textMax > 0.dp) {
                         Spacer(Modifier.width(6.dp))
                         CompactTrackText(m.title, Color.White, h, textMax, scroll)
@@ -513,7 +518,7 @@ private fun MediaCompact(m: MediaInfo, s: IslandSettings) {
                         CompactTrackText(m.artist, Color.White.copy(alpha = 0.6f), h, textMax, scroll)
                         Spacer(Modifier.width(6.dp))
                     }
-                    PlayerIndicator(m, s, Modifier.size(h * 0.6f, h * 0.42f), accent)
+                    PlayerIndicator(m, s, Modifier.size(h * 0.62f, h * 0.52f), accent)
                 }
             },
         )
@@ -544,7 +549,7 @@ private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp, belowStat
     when {
         n.message != null && detail -> MessageCard(n, n.message, s, wideWidth, detail = true, preview = preview, belowStatusBar = belowStatusBar)
         n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.ICON -> MessageIcon(n.message, s)
-        n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.PILL -> MessagePill(n, n.message, s)
+        n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.PILL -> MessagePill(n, n.message, s, wideWidth)
         n.style == NoticeStyle.MESSAGE && n.message != null -> MessageCard(n, n.message, s, wideWidth, preview = preview, belowStatusBar = belowStatusBar)
         n.style == NoticeStyle.PAY_DONE -> PayDone(n, s, wideWidth)
         n.style == NoticeStyle.LIVE && n.live != null -> LiveBanner(n, n.live, s, wideWidth)
@@ -582,7 +587,7 @@ private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Icon(n.icon, null, tint = n.tint, modifier = Modifier.size(height * .37f).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
+            Icon(n.icon, null, tint = n.tint, modifier = Modifier.size(height * .40f).graphicsLayer { scaleX = pop.value; scaleY = pop.value })
             Spacer(Modifier.width(9.dp))
             // «Не беспокоить», «Режим полёта» не влезают до камеры — шрифт чуть меньше, а не многоточие
             FitText(n.title, Color.White, 17.sp, 13.sp, FontWeight.SemiBold.island, Modifier.weight(1f, fill = false))
@@ -596,11 +601,11 @@ private fun WideNotice(n: Notice, s: IslandSettings, wideWidth: Dp) {
             }
             if (n.battery != null) {
                 Spacer(Modifier.width(8.dp))
-                BatteryGlyph(if (animate) (fill.value * 100).roundToInt() else n.battery, n.tint, Modifier.size(30.dp, 14.dp))
+                BatteryGlyph(if (animate) (fill.value * 100).roundToInt() else n.battery, n.tint, Modifier.size(29.dp, 14.dp))
             }
             if (n.ring != null) {
                 Spacer(Modifier.width(8.dp))
-                ProgressRing(if (animate) fill.value else n.ring, n.tint, Modifier.size(19.dp), stroke = 2.5.dp)
+                ProgressRing(if (animate) fill.value else n.ring, n.tint, Modifier.size(21.dp), stroke = 2.5.dp)
             }
         }
     }
@@ -625,7 +630,7 @@ private fun PillNotice(n: Notice, s: IslandSettings) {
         }
         swing.animateTo(0f, spring(dampingRatio = 0.5f))
     }
-    CompactRow(h, compactGap(s), h * 2.4f,
+    CompactRow(s, h, compactGap(s), h * 2.4f,
         left = {
             Icon(
                 n.icon, null, tint = n.tint,
@@ -637,7 +642,7 @@ private fun PillNotice(n: Notice, s: IslandSettings) {
         },
         right = {
             if (n.state != null) {
-                FitText(n.state, n.tint, 16.sp, 11.sp, FontWeight.SemiBold.island, Modifier)
+                FitText(n.state, n.tint, 17.sp, 11.sp, FontWeight.SemiBold.island, Modifier)
             }
         },
         // Как в ролике: подпись в полный размер, пилюля для неё чуть шире
@@ -704,10 +709,10 @@ private fun Modifier.swipeDownToDismiss(
  */
 @Composable
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress("UNUSED_PARAMETER") wideWidth: Dp, detail: Boolean = false, preview: Boolean = false, belowStatusBar: Boolean = false) {
+internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth: Dp, detail: Boolean = false, preview: Boolean = false, belowStatusBar: Boolean = false) {
     val context = LocalContext.current
     val haptic = rememberHaptic()
-    val iconSize = 40.dp
+    val iconSize = if (wideWidth < 300.dp) 36.dp else 42.dp
     val reply by IslandBus.reply.collectAsState()
     val locked by IslandBus.locked.collectAsState()
     // На заблокированном телефоне — как в шторке: без кнопок, а скрытые уведомления без имени и текста
@@ -755,14 +760,14 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
             )
             // Grouped messages take their height from the history transition itself.
             .then(if (hasHistory) Modifier else Modifier.animateContentSize(islandSpec(s)))
-            .width(messageWidth(s))
+            .width(wideWidth)
             .heightIn(max = s.expandedMaxHeight.dp)
             .then(if (detail || hasHistory) Modifier.verticalScroll(scrollState, enabled = detail || scrollState.maxValue > 0) else Modifier)
             .padding(bottom = 12.dp),
     ) {
         // Шапка на уровне камеры: слева приложение, справа время — как боковые части острова iPhone
         Row(
-            Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 18.dp),
+            Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -804,7 +809,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                         NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                     }
                 }
-                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.Top) {
                     if (showIcon && iconPosition == MessageIconPosition.LEFT) {
                         NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                         Spacer(Modifier.width(12.dp))
@@ -812,7 +817,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                     Column(Modifier.weight(1f)) {
                         Row(Modifier.fillMaxWidth().heightIn(min = 22.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                if (hidden) m.appName else n.title, color = Color.White, fontSize = 15.sp, lineHeight = 20.sp,
+                                if (hidden) m.appName else n.title, color = Color.White, fontSize = 16.sp, lineHeight = 20.sp,
                                 fontWeight = FontWeight.SemiBold.island, maxLines = if (detail) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
                             )
                             if (hasHistory && !hidden) {
@@ -832,7 +837,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                             if (hasHistory) MessageHistory(earlier, showHistory, detail, historyDuration)
                             val latest = m.text.ifEmpty { if (hasHistory) m.history.last() else "" }
                             if (latest.isNotEmpty()) Text(
-                                latest, color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 19.sp,
+                                latest, color = Color.White.copy(alpha = 0.88f), fontSize = 15.sp, lineHeight = 20.sp,
                                 maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 8), overflow = TextOverflow.Ellipsis,
                             )
                         }
@@ -875,7 +880,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, @Suppress(
                 } else if (m.actions.isNotEmpty() && !locked) {
                     // Полные подписи; при крупном шрифте следующая кнопка переходит на новую строку.
                     FlowRow(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 4.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp),
                     ) {
                         m.actions.forEach { a ->
@@ -917,13 +922,13 @@ private fun MessageHistory(lines: List<String>, visible: Boolean, detail: Boolea
  * под ними одна строка текста. Занимает меньше места, чем карточка; нажатие раскрывает сообщение внутри острова.
  */
 @Composable
-private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
+private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings, wideWidth: Dp) {
     val locked by IslandBus.locked.collectAsState()
     val hidden = locked && m.sensitive
     val iconPosition = s.notificationIconPosition
     val showIcon = s.messageIconMode != MessageIconMode.NONE
     val dim = Color.White.copy(alpha = 0.6f)
-    Column(Modifier.width(messageWidth(s)).padding(bottom = 10.dp)) {
+    Column(Modifier.width(wideWidth).padding(bottom = 10.dp)) {
         Row(
             Modifier.fillMaxWidth().height(s.heightDp.dp).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -931,7 +936,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 val face = if (hidden || s.messageIconMode == MessageIconMode.APP) m.appIcon else m.avatar ?: m.appIcon
                 if (face != null && showIcon && iconPosition == MessageIconPosition.LEFT) {
-                    Image(forShape(face, s.notificationShape), null, Modifier.size(20.dp).clip(if (face === m.avatar) CircleShape else notificationShape(s.notificationShape)), contentScale = if (face === m.avatar) ContentScale.Crop else ContentScale.Fit)
+                    Image(if (face === m.avatar) face else forShape(face, s.notificationShape), null, Modifier.size(20.dp).clip(if (face === m.avatar) CircleShape else notificationShape(s.notificationShape)), contentScale = if (face === m.avatar) ContentScale.Crop else ContentScale.Fit)
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -992,15 +997,8 @@ private fun AppStack(items: List<InboxItem>, size: Dp, ring: Color, shape: Strin
     }
 }
 
-/**
- * Ширина плашки уведомления — как у всплывающего уведомления Android: по 16 dp от краёв экрана;
- * уже — по «Ширине раскрытого острова».
- */
 @Composable
-fun messageWidth(s: IslandSettings): Dp {
-    val full = (LocalConfiguration.current.screenWidthDp.dp - 32.dp).coerceAtMost(460.dp)
-    return (full * (s.expandedWidthPercent.coerceIn(60, 100) / 100f)).coerceAtLeast((s.widthDp.dp + 60.dp).coerceAtMost(full))
-}
+fun messageWidth(s: IslandSettings): Dp = expandedWidth(LocalConfiguration.current.screenWidthDp.dp, s)
 
 /**
  * Откуда в плашке начинается само уведомление: под строкой состояния, на той же высоте, что у системного
@@ -1025,7 +1023,7 @@ internal fun statusBarHeight(): Dp {
 }
 
 internal fun notificationShape(name: String): androidx.compose.ui.graphics.Shape = when (name) {
-    "square" -> RoundedCornerShape(24)
+    "square" -> IslandAppIconShape
     "original" -> androidx.compose.ui.graphics.RectangleShape
     else -> CircleShape
 }
@@ -1036,7 +1034,7 @@ internal fun NotifIcon(m: AppMessage, n: Notice, size: Dp, ring: Color, shape: S
     Box(Modifier.size(size + 4.dp).semantics { contentDescription = tr("Значок уведомления", "Notification icon") }) {
         val big = m.avatar ?: m.appIcon
         if (big != null) {
-            Image(forShape(big, shape), null, Modifier.size(size).clip(if (m.avatar != null) CircleShape else notificationShape(shape)), contentScale = if (m.avatar != null) ContentScale.Crop else ContentScale.Fit)
+            Image(if (m.avatar != null) big else forShape(big, shape), null, Modifier.size(size).clip(if (m.avatar != null) CircleShape else notificationShape(shape)), contentScale = if (m.avatar != null) ContentScale.Crop else ContentScale.Fit)
         } else {
             Box(Modifier.size(size).clip(notificationShape(shape)).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
                 Icon(n.icon, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))
@@ -1171,7 +1169,7 @@ private fun PayReady(title: String, caption: String?, appIcon: ImageBitmap?, s: 
             }
             if (appIcon != null) {
                 Spacer(Modifier.width(9.dp))
-                Image(appIcon, null, Modifier.size(24.dp).clip(RoundedCornerShape(7.dp)))
+                Image(appIcon, null, Modifier.size(26.dp).clip(IslandAppIconShape))
             }
         }
     }
@@ -1195,8 +1193,7 @@ private fun PayDone(n: Notice, s: IslandSettings, wideWidth: Dp) {
         Spacer(Modifier.width(compactGap(s)))
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
             if (n.state != null) {
-                Text(n.state, color = n.tint, fontSize = 18.sp, style = Digits.copy(fontWeight = FontWeight.Bold.island), maxLines = 1,
-                    overflow = TextOverflow.Ellipsis)
+                FitText(n.state, n.tint, 18.sp, 12.sp, FontWeight.SemiBold.island, style = Digits)
             }
         }
     }
@@ -1240,7 +1237,7 @@ private fun LiveCompact(l: LiveInfo, s: IslandSettings) {
     if (l.followed != null) return FollowCompact(l.followed, s, liveTint(l.kind))
     val h = activeHeight(s)
     val tint = liveTint(l.kind)
-    CompactRow(h, compactGap(s), sideMax(s) * 1.5f,
+    CompactRow(s, h, compactGap(s), sideMax(s) * 1.5f,
         left = { LiveGlyph(l, if (l.turn != null) h * 0.51f else h * 0.56f, tint) },
         right = {
             val short = liveShort(l)
@@ -1293,13 +1290,25 @@ private fun LiveBanner(n: Notice, l: LiveInfo, s: IslandSettings, wideWidth: Dp)
     }
 }
 
-/**
- * Входящий звонок, как на iPhone и в ролике: аватар, подпись с именем и две круглые кнопки в одну строку
- * посередине высоты; зелёная кнопка «дышит», пока звонят. Камера приходится между именем и кнопками.
- */
+/** Один и тот же контакт до и после ответа на звонок. */
+@Composable
+internal fun CallAvatar(c: CallInfo) {
+    val background = remember { Brush.verticalGradient(listOf(Color(0xFFA3ACBA), Color(0xFF687789))) }
+    Box(Modifier.size(50.dp).clip(CircleShape).background(background), contentAlignment = Alignment.Center) {
+        if (c.avatar != null) {
+            Image(c.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else {
+            Text(c.name.take(1).uppercase(), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Medium.island)
+        }
+    }
+}
+
 @Composable
 private fun IncomingCall(c: CallInfo, s: IslandSettings, wideWidth: Dp) {
     val context = LocalContext.current
+    // В уменьшенной карточке оставляем место имени и обеим кнопкам вызова.
+    val narrow = wideWidth < 290.dp
+    val buttonSize = if (narrow) 44.dp else 48.dp
     val breath = rememberInfiniteTransition(label = "answer")
     val wave = if (s.reduceEffects) null else breath.animateFloat(0f, 1f, infiniteRepeatable(tween(500, easing = LinearEasing)), label = "w")
     val pulse = Modifier.graphicsLayer {
@@ -1308,34 +1317,25 @@ private fun IncomingCall(c: CallInfo, s: IslandSettings, wideWidth: Dp) {
         scaleY = k
     }
     Row(
-        Modifier.width(wideWidth).height(callHeight(s)).padding(horizontal = 17.dp),
+        Modifier.width(wideWidth).height(callHeight(s)).padding(horizontal = if (narrow) 14.dp else 17.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(50.dp)
-                .clip(CircleShape)
-                .background(Brush.linearGradient(listOf(Color(0xFFFDBA74), Color(0xFFF472B6)))),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (c.avatar != null) {
-                Image(c.avatar, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            } else {
-                Text(c.name.take(1).uppercase(), color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold.island)
-            }
+        if (!narrow) {
+            CallAvatar(c)
+            Spacer(Modifier.width(11.dp))
         }
-        Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
-            Text(tr("Входящий вызов", "Incoming call"), color = Tints.Gray, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 1)
-            Text(c.name, color = Color.White, fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
+            FitText(tr("Входящий вызов", "Incoming call"), Color.White.copy(alpha = 0.6f), 13.sp, 11.sp,
+                FontWeight.Medium.island, style = TextStyle(lineHeight = 16.sp))
+            Text(c.name, color = Color.White, fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        RoundButton(Ios.call, size = 46.dp, bg = Tints.Red, iconScale = 0.52f, iconRotation = 135f) {
+        RoundButton(Ios.call, size = buttonSize, bg = Tints.Red, iconScale = 0.55f, iconRotation = 135f) {
             Controls.endCall(context, c)
         }
-        Spacer(Modifier.width(11.dp))
-        RoundButton(Ios.call, pulse, size = 46.dp, bg = Tints.Green, iconScale = 0.52f) {
+        Spacer(Modifier.width(if (narrow) 8.dp else 11.dp))
+        RoundButton(Ios.call, pulse, size = buttonSize, bg = Tints.Green, iconScale = 0.55f) {
             Controls.answerCall(context, c)
         }
     }
@@ -1349,7 +1349,7 @@ private fun MessageIcon(m: AppMessage, s: IslandSettings) {
     val inbox by IslandBus.inbox.collectAsState()
     val count = if (LocalIslandPreview.current) m.history.size.coerceAtLeast(1)
         else retainedNotificationCount(m.key, inbox.map { it.key })
-    CompactRow(h, compactGap(s), sideMax(s),
+    CompactRow(s, h, compactGap(s), sideMax(s),
         left = { AppIcon(m.appIcon?.let { forShape(it, s.notificationShape) }, h * 0.55f, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape)) },
         right = { Text(count.toString(), color = Color.White, fontSize = 15.sp, style = Digits,
             maxLines = 1, softWrap = false) },

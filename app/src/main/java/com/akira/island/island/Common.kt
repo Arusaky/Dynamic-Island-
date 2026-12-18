@@ -231,22 +231,24 @@ fun rememberHaptic(): () -> Unit {
 
 /** Draws playback-synced pulses without recomposing the island each frame. */
 @Composable
-internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 5,
-    media: MediaInfo? = null, timing: EqualizerTiming? = null) {
+internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 7,
+    media: MediaInfo? = null, timing: EqualizerTiming? = null, endColor: Color? = null) {
     val moving = playing && animate
     val time = rememberFxClock(moving)
     val tint = remember(color) { equalizerTint(color) }
     val stablePlayer = media != null && timing == null
-    val brush = remember(tint, stablePlayer) {
-        if (stablePlayer) SolidColor(tint) else Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.32f), tint))
+    val brush = remember(tint, stablePlayer, endColor) {
+        if (endColor != null) Brush.horizontalGradient(listOf(color, endColor))
+        else if (stablePlayer) SolidColor(tint) else Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.32f), tint))
     }
     Canvas(modifier) {
-        // Промежуток в 1,6 раза шире полоски
-        val w = size.width / (bars + (bars - 1) * 1.6f)
+        val w = size.width / (bars + (bars - 1) * 0.75f)
         val frame = if (moving) time.value else 0L
         val pulse = if (moving && timing != null && media?.hasPlaybackPosition == true)
             timing.pulseAt(media.positionAt(SystemClock.elapsedRealtime())) else null
         for (i in 0 until bars) {
+            val edge = minOf(i, bars - 1 - i)
+            val envelope = when (edge) { 0 -> 0.48f; 1 -> 0.8f; else -> 1f }
             val h = when {
                 moving -> {
                     val motion = stableEqualizerBar(frame, i)
@@ -256,12 +258,12 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
                     }
                 }
                 playing -> 0.3f + 0.45f * ((i * 37) % 10) / 10f
-                else -> 0.15f
+                else -> 0f
             }
-            val bh = (size.height * h).coerceAtLeast(w)
+            val bh = (size.height * h * envelope).coerceAtLeast(w)
             drawRoundRect(
                 brush = brush,
-                topLeft = Offset(i * 2.6f * w, (size.height - bh) / 2),
+                topLeft = Offset(i * 1.75f * w, (size.height - bh) / 2),
                 size = Size(w, bh),
                 cornerRadius = CornerRadius(w / 2),
             )
@@ -292,14 +294,16 @@ fun BatteryGlyph(level: Int, color: Color, modifier: Modifier = Modifier) {
         val nub = size.height * 0.16f
         val bodyW = size.width - nub - 1.5.dp.toPx()
         val r = size.height * 0.32f
-        drawRoundRect(color.copy(alpha = 0.3f), size = Size(bodyW, size.height), cornerRadius = CornerRadius(r))
-        val inset = size.height * 0.14f
+        val stroke = size.height * 0.09f
+        drawRoundRect(color.copy(alpha = 0.52f), topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(bodyW - stroke, size.height - stroke), cornerRadius = CornerRadius(r), style = Stroke(stroke))
+        val inset = size.height * 0.17f
         val fillW = (bodyW - inset * 2) * (level.coerceIn(0, 100) / 100f)
         if (fillW > 0f) {
             drawRoundRect(
                 color,
                 topLeft = Offset(inset, inset),
-                size = Size(fillW.coerceAtLeast(r * 0.5f), size.height - inset * 2),
+                size = Size(fillW.coerceAtLeast(stroke), size.height - inset * 2),
                 cornerRadius = CornerRadius(r * 0.7f),
             )
         }
@@ -351,9 +355,12 @@ fun Art(art: ImageBitmap?, size: Dp, corner: Dp, modifier: Modifier = Modifier) 
     }
 }
 
+/** В острове круглые изображения обозначают контакты, скруглённые квадраты — приложения. */
+internal val IslandAppIconShape = RoundedCornerShape(23)
+
 @Composable
 fun AppIcon(icon: ImageBitmap?, size: Dp, fallback: ImageVector, tint: Color, modifier: Modifier = Modifier,
-    shape: androidx.compose.ui.graphics.Shape = CircleShape) {
+    shape: Shape = IslandAppIconShape) {
     if (icon != null) {
         Image(icon, null, modifier.size(size).clip(shape))
     } else {
@@ -503,14 +510,18 @@ fun FitText(
     val base = LocalTextStyle.current.merge(style)
     BoxWithConstraints(modifier) {
         val room = constraints.maxWidth
-        val size = remember(text, room, max, min, base) {
-            var sz = max.value
-            while (sz > min.value &&
-                measurer.measure(text, base.copy(fontSize = sz.sp, fontWeight = weight), maxLines = 1).size.width > room
-            ) {
-                sz -= 0.5f
+        val size = remember(text, room, max, min, base, weight, measurer) {
+            fun fits(size: TextUnit) =
+                measurer.measure(text, base.copy(fontSize = size, fontWeight = weight), maxLines = 1).size.width <= room
+            if (fits(max)) return@remember max
+            // Длинный секундомер обновляется десять раз в секунду. Подбираем размер с шагом 0,5 sp двоичным поиском.
+            var low = 0
+            var high = ((max.value - min.value) * 2).toInt()
+            while (low + 1 < high) {
+                val mid = (low + high) / 2
+                if (fits((min.value + mid * 0.5f).sp)) low = mid else high = mid
             }
-            sz.sp
+            (min.value + low * 0.5f).sp
         }
         // Тот же стиль, по которому мерили: шрифт темы и его межбуквенный интервал
         Text(text, color = color, fontSize = size, fontWeight = weight, maxLines = 1, softWrap = false,

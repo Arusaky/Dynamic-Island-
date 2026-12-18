@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -111,9 +110,9 @@ fun UpdateCard(n: Notice, s: IslandSettings, wideWidth: Dp) {
         if (loading) IslandBus.noticeHold.value = true
         onDispose { if (loading) IslandBus.noticeHold.value = false }
     }
-    Column(Modifier.width(wideWidth).padding(start = 22.dp, end = 22.dp, top = cameraInset(s) + 8.dp, bottom = 18.dp)) {
+    Column(Modifier.width(wideWidth).padding(start = 20.dp, end = 20.dp, top = cameraInset(s), bottom = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            AppMark(n, 48.dp)
+            AppMark(n, 46.dp)
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(n.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1,
@@ -177,13 +176,13 @@ fun UpdateCard(n: Notice, s: IslandSettings, wideWidth: Dp) {
 @Composable
 private fun AppMark(n: Notice, size: Dp) {
     if (n.appIcon != null) {
-        Image(n.appIcon, null, Modifier.size(size).clip(RoundedCornerShape(size * 0.26f)))
+        Image(n.appIcon, null, Modifier.size(size).clip(IslandAppIconShape))
         return
     }
     Box(
         Modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.26f))
+            .clip(IslandAppIconShape)
             .background(Brush.linearGradient(listOf(Color(0xFF2B2350), Color(0xFF0E0D16)))),
         contentAlignment = Alignment.Center,
     ) {
@@ -214,7 +213,7 @@ private fun RowScope.CardButton(
     Row(
         Modifier
             .weight(1f)
-            .height(42.dp)
+            .height(44.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

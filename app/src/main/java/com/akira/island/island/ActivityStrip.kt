@@ -109,13 +109,13 @@ internal fun RecordingMediaSlot(other: Act, s: com.akira.island.data.IslandSetti
                 val now = rememberWallNow(1000, other.c.pausedMs == null)
                 Icon(if (other.c.pausedMs == null) Icons.Rounded.FiberManualRecord else Icons.Rounded.Pause,
                     other.c.recordingKind?.title, Modifier.size(18.dp), tint = Tints.Red)
-                Text(formatDuration(other.c.elapsed(now)), color = Tints.Red, fontSize = 16.sp)
+                Text(formatDuration(other.c.elapsed(now)), color = Tints.Red, fontSize = 16.sp, style = Digits)
             }
             is Act.MediaA -> {
-                Art(other.m.art, 28.dp, 7.dp)
+                Art(other.m.art, 30.dp, 6.6.dp)
                 Text(other.m.title.ifBlank { other.queueLabel() }, color = Color.White, fontSize = 15.sp,
                     modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                PlayerIndicator(other.m, s, Modifier.size(22.dp))
+                PlayerIndicator(other.m, s, Modifier.size(24.dp, 20.dp))
                 if (s.activityQueue) {
                     val toggle = LocalToggleQuiet.current
                     val muted = other.id in LocalQuiet.current

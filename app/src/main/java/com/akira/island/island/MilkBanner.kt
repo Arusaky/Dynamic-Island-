@@ -218,7 +218,7 @@ private fun MilkSummary(n: Notice, s: IslandSettings, ink: Color, detail: Boolea
         if (s.messageIconMode != MessageIconMode.NONE) {
             Box(Modifier.arrive { milkIcon(enter()) }) {
                 NotifIcon(if (s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
-                    n, 40.dp, milkBase(s), s.notificationShape)
+                    n, 42.dp, milkBase(s), s.notificationShape)
             }
             Spacer(Modifier.width(10.dp))
         }
@@ -228,13 +228,13 @@ private fun MilkSummary(n: Notice, s: IslandSettings, ink: Color, detail: Boolea
                     lineHeight = 15.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(n.title, Modifier.weight(1f, fill = false), color = ink, fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp, lineHeight = 19.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(tr("сейчас", "now"), Modifier.padding(start = 6.dp), color = dim, fontSize = 12.sp,
                         lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (m.text.isNotBlank()) Text(m.text, Modifier.arrive { milkBody(enter()) },
-                color = ink, fontSize = 14.sp, lineHeight = 18.sp,
+                color = ink, fontSize = 15.sp, lineHeight = 20.sp,
                 maxLines = if (detail) 12 else s.msgLines.coerceIn(1, 6), overflow = TextOverflow.Ellipsis)
         }
     }

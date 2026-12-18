@@ -12,6 +12,8 @@ import com.akira.island.core.glassBodyDensity
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.resolveOutline
 
+internal val ExpandedIslandCorner = 44.dp
+
 /** Shared by the overlay and local previews: fill, glass, gradient, border and shadow. */
 fun Modifier.islandSurface(
     s: IslandSettings,

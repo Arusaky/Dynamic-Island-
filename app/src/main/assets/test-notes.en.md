@@ -1,5 +1,7 @@
 ## New in this test build
 
+• The island keeps its height when music or a timer starts. Two activities can now appear as a compact pair.
+• Updated calls, playback, notifications, clocks and trip cards. The flashlight retains its adjustable beam and brightness gauge.
 • In Behavior, enable a third activity when space permits or hide the settings window from Recents.
 • In Effects, choose glow colors for the flashlight, downloads and charging.
 • In Dynamic cards, adjust the alarm lead time and the paused player timeout.

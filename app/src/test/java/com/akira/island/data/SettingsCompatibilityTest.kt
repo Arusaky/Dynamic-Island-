@@ -9,6 +9,25 @@ import org.junit.Test
 class SettingsCompatibilityTest {
     private val json = Json { ignoreUnknownKeys = true }
 
+    @Test fun previousCapsuleDefaultsMoveTogetherAndOnlyOnce() {
+        val previous = json.decodeFromString<IslandSettings>(
+            """{"layoutVersion":5,"width":104,"height":31,"activeExtra":6,"activeWidth":40,"offsetX":7,"outline":true}"""
+        )
+        val updated = previous.migrateCapsuleSize()
+        assertEquals(previous.copy(width = 126, height = 37, activeWidth = 48, activeExtra = 0, layoutVersion = 6), updated)
+        val restored = previous.copy(layoutVersion = 6)
+        assertEquals(restored, restored.migrateCapsuleSize())
+    }
+
+    @Test fun customCameraAndActivitySizesArePreserved() {
+        val old = IslandSettings(layoutVersion = 5, width = 104, height = 31, activeWidth = 40, activeExtra = 6)
+        listOf(old.copy(width = 106), old.copy(height = 29), old.copy(activeWidth = 65),
+            old.copy(activeExtra = 2), old.copy(notch = true),
+            old.copy(fineHeight = 311), old.copy(fineWidth = 1042)).forEach { settings ->
+            assertEquals(settings.copy(layoutVersion = 6), settings.migrateCapsuleSize())
+        }
+    }
+
     @Test fun previousSettingsKeepUserChoicesAndInheritNewAppearance() {
         val previous = """{"width":120,"height":34,"outline":true,"outlineColor":4281554280,"outlineWidth":2.5,"language":"KK","landscape":"CAMERA","messageStyle":"PILL","quickActions":["TIMER","DND"]}"""
         val settings = json.decodeFromString<IslandSettings>(previous)

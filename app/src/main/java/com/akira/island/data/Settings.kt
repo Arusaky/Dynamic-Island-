@@ -253,7 +253,7 @@ data class IslandSettings(
     val lyricsHideNotFound: Boolean = false,
     val hideFromRecents: Boolean = false,
     val unreadBadge: Boolean = false,
-    val notificationShape: String = "circle",
+    val notificationShape: String = "square",
     val cardMedia: Boolean = true,
     val cardTorch: Boolean = true,
     val structuredCards: Boolean = false,
@@ -309,10 +309,9 @@ data class IslandSettings(
     /** Поставили будильник — плашка со временем подъёма */
     val evAlarmSet: Boolean = true,
 
-    // Размер и положение, dp. Камера Android меньше, чем у iPhone (там капсула 126×37), поэтому и остров
-    // по умолчанию меньше; ширина и высота настраиваются в «Положении и размере»
-    val width: Int = 104,
-    val height: Int = 31,
+    // В покое и с одной активностью капсула держит одну высоту у камеры.
+    val width: Int = 126,
+    val height: Int = 37,
     val offsetX: Int = 0,
     val offsetY: Int = 11,
     /** Independent edge trim for waterdrop cutouts; old notch placements retain their zero offset. */
@@ -325,9 +324,9 @@ data class IslandSettings(
     /** Свободное место над камерой посередине капсулы, куда не заходит содержимое */
     val cameraGap: Int = 34,
     /** Насколько капсула с активностью (музыка, таймер, зарядка) толще пустой */
-    val activeExtra: Int = 6,
+    val activeExtra: Int = 0,
     /** На сколько свёрнутая капсула с активностью (навигатор, фонарик, музыка) шире спокойной; 0 — такая же */
-    val activeWidth: Int = 40,
+    val activeWidth: Int = 48,
     // Нет в старых настройках → 1, тогда размеры переносятся на новые
     val layoutVersion: Int = 1,
 
@@ -640,6 +639,16 @@ internal fun Json.decodeIslandSettings(raw: String): IslandSettings {
     return decodeFromJsonElement(settings)
 }
 
+internal fun IslandSettings.migrateCapsuleSize(): IslandSettings {
+    if (layoutVersion >= 6) return this
+    val stock = !notch && fineWidth == null && fineHeight == null &&
+        width == 104 && height == 31 && activeWidth == 40 && activeExtra == 6
+    if (!stock) return copy(layoutVersion = 6)
+    val defaults = IslandSettings()
+    return copy(width = defaults.width, height = defaults.height, activeWidth = defaults.activeWidth,
+        activeExtra = defaults.activeExtra, layoutVersion = 6)
+}
+
 object SettingsRepo {
     private const val KEY = "settings_v1"
     private const val SETUP_PENDING = "setup_pending"
@@ -684,15 +693,14 @@ object SettingsRepo {
                 )
             }
         }
-        // 1.6.2: прежний размер iPhone 126×37 на Android велик — если его не меняли, ставим новый, поменьше
+        // До версии 4 у стандартной капсулы 126×37 была прибавка по высоте.
         if (current.layoutVersion < 4) {
             val d = IslandSettings()
             update {
-                val old = width == 126 && height == 37
+                val old = !notch && fineWidth == null && fineHeight == null &&
+                    width == 126 && height == 37 && activeWidth == 48 && activeExtra == 6
                 copy(
-                    width = if (old) d.width else width,
-                    height = if (old) d.height else height,
-                    activeWidth = if (old && activeWidth == 48) d.activeWidth else activeWidth,
+                    activeExtra = if (old) d.activeExtra else activeExtra,
                     // Сильная упругость была по умолчанию — переходим на новую, мягче
                     elasticity = if (elasticity == Elasticity.HIGH) d.elasticity else elasticity,
                     layoutVersion = 4,
@@ -700,6 +708,7 @@ object SettingsRepo {
             }
         }
         migrateTo5()
+        if (current.layoutVersion < 6) update { migrateCapsuleSize() }
     }
 
     fun finishSetup(version: String) {

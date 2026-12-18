@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -244,7 +245,7 @@ fun AlarmCompact(a: AlarmInfo, s: IslandSettings) {
     val context = LocalContext.current
     val h = activeHeight(s)
     val wake = isWakeUp(a.triggerAt)
-    CompactRow(h, compactGap(s), sideMax(s) * 1.4f,
+    CompactRow(s, h, compactGap(s), sideMax(s) * 1.4f,
         left = {
             Icon(if (wake) Ios.moon else Ios.alarm, null, tint = if (wake) NightTint else AlarmTint,
                 modifier = Modifier.size(h * if (wake) 0.44f else 0.5f))
@@ -267,13 +268,19 @@ fun AlarmExpanded(a: AlarmInfo, s: IslandSettings) {
     val left = (a.triggerAt - now).coerceAtLeast(0)
     val wake = isWakeUp(a.triggerAt)
     Row(Modifier.fillMaxWidth().clickable { openAlarm(context, a) }, verticalAlignment = Alignment.CenterVertically) {
-        SleepDial(now, a.triggerAt, Modifier.size(96.dp), animate = !s.reduceEffects)
-        Spacer(Modifier.width(18.dp))
+        SleepDial(now, a.triggerAt, Modifier.size(88.dp), animate = !s.reduceEffects)
+        Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text("${if (wake) tr("Подъём", "Wake up") else tr("Будильник", "Alarm")} · ${alarmDay(a.triggerAt, now)}",
                 color = Dim, fontSize = 14.sp, maxLines = 1)
-            Text(clockText(wakeTime(context, a.triggerAt), 44.sp), color = Color.White, fontSize = 44.sp,
-                style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1)
+            BoxWithConstraints {
+                val time = wakeTime(context, a.triggerAt)
+                val widthInEm = 2.6f + (time.length - 5).coerceAtLeast(0) * 0.35f
+                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                val size = (maxWidth.value / widthInEm / scale).coerceIn(16f, 44f).sp
+                Text(clockText(time, size), color = Color.White, fontSize = size,
+                    style = Digits.copy(fontWeight = FontWeight.Normal.island), maxLines = 1)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (wake) Ios.moon else Ios.alarm, null, tint = if (wake) NightTint else AlarmTint, modifier = Modifier.size(15.dp))
                 Spacer(Modifier.width(6.dp))

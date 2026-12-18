@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.sp
@@ -42,8 +43,8 @@ internal fun rememberAppShortcut(pkg: String): ShortcutVisual {
 }
 
 @Composable
-internal fun ShortcutAvatar(icon: ImageBitmap?, contactName: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(CircleShape).background(if (contactName != null) Color(0xFF315D58) else Color(0xFF303039)),
+internal fun ShortcutAvatar(icon: ImageBitmap?, contactName: String?, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+    Box(modifier.clip(shape).background(if (contactName != null) Color(0xFF315D58) else Color(0xFF303039)),
         contentAlignment = Alignment.Center) {
         when {
             icon != null -> Image(icon, null, Modifier.fillMaxSize())

@@ -5,7 +5,9 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WifiTethering
@@ -35,13 +37,18 @@ internal fun HotspotDetails(status: HotspotStatus) {
     val locked by IslandBus.locked.collectAsState()
     Column(Modifier.semantics { contentDescription = "hotspot-card" }, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Rounded.WifiTethering, null, tint = Tints.Blue, modifier = Modifier.size(28.dp))
-            Spacer(Modifier.width(10.dp))
-            Text(tr("Точка доступа", "Hotspot"), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold.island)
+            Box(Modifier.size(48.dp).background(Tints.Blue.copy(alpha = 0.18f), CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.WifiTethering, null, tint = Tints.Blue, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                FitText(tr("Точка доступа", "Hotspot"), Color.White, 17.sp, 13.sp, FontWeight.SemiBold.island)
+                Text(status.clients?.let { trf("Подключено устройств: {0}", "Connected devices: {0}", it) }
+                    ?: tr("Число подключённых устройств недоступно", "Connected device count is unavailable"),
+                    color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp, lineHeight = 18.sp)
+            }
         }
-        Text(status.clients?.let { trf("Подключено устройств: {0}", "Connected devices: {0}", it) }
-            ?: tr("Число подключённых устройств недоступно", "Connected device count is unavailable"),
-            color = Color.White.copy(alpha = 0.7f), fontSize = 14.sp)
         if (!locked) PillButton(Icons.Rounded.Settings, tr("Настройки точки доступа", "Hotspot settings")) {
             if (openHotspotSettings(context)) Controls.collapse()
             else Toast.makeText(context, tr("Не удалось открыть настройки сети", "Couldn't open network settings"), Toast.LENGTH_SHORT).show()
