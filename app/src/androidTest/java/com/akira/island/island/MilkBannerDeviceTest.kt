@@ -48,7 +48,7 @@ class MilkBannerDeviceTest {
             pi.cancel()
             compose.onNode(hasSetTextAction()).performImeAction()
             val field = compose.onNode(hasSetTextAction()).assertTextContains("draft").fetchSemanticsNode()
-            val error = compose.onNodeWithText(tr("Не удалось отправить. Попробуйте ещё раз.", "Couldn’t send. Try again."))
+            val error = compose.onNodeWithText(tr("Не удалось отправить. Попробуйте ещё раз.", "Couldn’t send. Try again."), useUnmergedTree = true)
                 .assertIsDisplayed().fetchSemanticsNode()
             assertTrue(field.boundsInRoot.bottom <= error.boundsInRoot.top)
         } finally {
