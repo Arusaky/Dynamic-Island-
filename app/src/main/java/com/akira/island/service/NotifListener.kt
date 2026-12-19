@@ -27,6 +27,11 @@ import com.akira.island.core.nextInstance
 import com.akira.island.core.IslandBus
 import com.akira.island.core.LiveKind
 import com.akira.island.core.ProgressInfo
+import com.akira.island.core.Controls
+import com.akira.island.core.MsgAction
+import com.akira.island.core.Notice
+import com.akira.island.core.sameMilkContent
+import com.akira.island.data.MessageStyle
 import com.akira.island.data.SettingsRepo
 
 /**
@@ -121,23 +126,38 @@ class NotifListener : NotificationListenerService() {
 
         val isConnected: Boolean get() = connected != null
 
-        // Re-read the exact current notification. Never dispatch a cached or replaced action.
-        internal fun submitMilk(id: Long, key: String, expected: com.akira.island.core.MsgAction, text: String): Boolean = runCatching {
-            val service = connected ?: return false
-            val n = IslandBus.notice.value ?: return false
+        // A delivery can be replaced while a finger is down. Resolve the action again
+        // against the live notification and the current lock state before dispatching it.
+        private fun NotifListener.milkAction(id: Long, key: String, expected: MsgAction): MsgAction? {
+            val n = IslandBus.notice.value ?: return null
             val s = SettingsRepo.current
-            if (n.id != id || n.message?.key != key || IslandBus.reply.value?.noticeId != id ||
-                !s.enabled || !s.cardMessages || !s.msgActions || s.messageStyle != com.akira.island.data.MessageStyle.MILK ||
-                IslandBus.locked.value || IslandBus.keyguard.value ||
-                service.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != false) return false
-            val real = service.getActiveNotifications(arrayOf(key))?.singleOrNull() ?: return false
-            if (!SourceActions.eligible(real) || real.packageName != n.message.pkg) return false
-            val fresh = Messages.buttons(real.notification).singleOrNull { it.isReply } ?: return false
-            if (Build.VERSION.SDK_INT >= 31 && fresh.intent.isImmutable) return false
+            if (n.id != id || n.message?.key != key || !s.enabled || !s.cardMessages || !s.msgActions ||
+                s.messageStyle != MessageStyle.MILK || IslandBus.locked.value || IslandBus.keyguard.value ||
+                getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked != false) return null
+            val real = getActiveNotifications(arrayOf(key))?.singleOrNull() ?: return null
+            if (!SourceActions.eligible(real) || real.packageName != n.message.pkg) return null
+            val fresh = Messages.buttons(real.notification).singleOrNull { it.isReply == expected.isReply } ?: return null
             if (fresh.intent != expected.intent || fresh.intent.creatorPackage != real.packageName ||
                 fresh.intent.creatorUserHandle != real.user ||
-                fresh.inputs.map { it.resultKey } != expected.inputs.map { it.resultKey }) return false
-            com.akira.island.core.Controls.sendReply(service, fresh, text)
+                fresh.inputs.map { it.resultKey } != expected.inputs.map { it.resultKey }) return null
+            return fresh
+        }
+
+        internal fun submitMilk(id: Long, key: String, expected: MsgAction, text: String): Boolean = runCatching {
+            val service = connected ?: return false
+            if (!expected.isReply || IslandBus.reply.value?.noticeId != id) return false
+            val fresh = service.milkAction(id, key, expected) ?: return false
+            if (Build.VERSION.SDK_INT >= 31 && fresh.intent.isImmutable) return false
+            Controls.sendReply(service, fresh, text)
+        }.getOrDefault(false)
+
+        internal fun performMilkAction(notice: Notice, expected: MsgAction): Boolean = runCatching {
+            val service = connected ?: return false
+            val key = notice.message?.key ?: return false
+            if (expected.isReply || !IslandBus.messageDetail.value || IslandBus.reply.value != null ||
+                !notice.sameMilkContent(IslandBus.notice.value)) return false
+            val fresh = service.milkAction(notice.id, key, expected) ?: return false
+            fresh.title == expected.title && Controls.send(service, fresh.intent)
         }.getOrDefault(false)
 
         internal fun openSource(ticket: com.akira.island.core.SourceAction): Boolean {

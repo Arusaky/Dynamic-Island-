@@ -1,5 +1,6 @@
 ## New in this test build
 
+• Expanding a Fluid Milk notification now keeps the conversation and actions in the drop below the island.
 • The island keeps its height when music or a timer starts. Two activities can now appear as a compact pair.
 • Updated calls, playback, notifications, clocks and trip cards. The flashlight retains its adjustable beam and brightness gauge.
 • In Behavior, enable a third activity when space permits or hide the settings window from Recents.

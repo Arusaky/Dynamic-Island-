@@ -169,6 +169,59 @@ class FeedbackRegressionTest {
         }
     }
 
+    @Test fun fluidDetailsKeepTheBannerAndItsHistoryBelowTheCapsule() {
+        val ctx = compose.activity
+        val flags = if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        val reply = PendingIntent.getBroadcast(ctx, 42168, Intent(ctx, MainActivity::class.java), flags)
+        val read = PendingIntent.getBroadcast(ctx, 42169, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val message = AppMessage("conversation", ctx.packageName, "Messages", "See you soon", null, null, null,
+            actions = listOf(MsgAction("Reply", reply, listOf(RemoteInput.Builder("text").build())),
+                MsgAction("Mark as read", read)), history = listOf("On my way", "Alex: See you soon"))
+        val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        val before = SettingsRepo.current
+        try {
+            compose.runOnUiThread {
+                SettingsRepo.update { copy(cardMessages = true, msgActions = true, hideWhenSourceOpen = false,
+                    hideIdle = false, messageStyle = MessageStyle.MILK, tapAction = TapAction.EXPAND) }
+                IslandBus.notice.value = notice
+                IslandBus.messageDetail.value = false
+            }
+            content { IslandOverlay() }
+            val banner = compose.onNodeWithTag("milk-banner", useUnmergedTree = true)
+            val compact = banner.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            compose.onNodeWithText("On my way", useUnmergedTree = true).assertDoesNotExist()
+            compose.onNodeWithText("See you soon", useUnmergedTree = true).performTouchInput { click() }
+            val detail = banner.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            assertEquals(compact.top, detail.top, 2f)
+            assertTrue(detail.height > compact.height)
+            compose.onNodeWithText("On my way", useUnmergedTree = true).assertIsDisplayed()
+            compose.onAllNodesWithText("See you soon", substring = true, useUnmergedTree = true).assertCountEquals(1)
+            compose.onNodeWithText("Mark as read", useUnmergedTree = true).assertIsDisplayed()
+            compose.onNodeWithText(tr("Ответить", "Reply"), useUnmergedTree = true).assertIsDisplayed()
+            compose.runOnIdle {
+                assertTrue(IslandBus.messageDetail.value)
+                assertTrue(IslandBus.noticeHold.value)
+                assertEquals(notice, IslandBus.notice.value)
+            }
+            compose.onNodeWithContentDescription(tr("Свернуть", "Collapse"), useUnmergedTree = true).performTouchInput { click() }
+            compose.onNodeWithText("On my way", useUnmergedTree = true).assertDoesNotExist()
+            banner.assertIsDisplayed()
+            compose.runOnIdle {
+                assertFalse(IslandBus.messageDetail.value)
+                assertFalse(IslandBus.noticeHold.value)
+            }
+        } finally {
+            compose.runOnUiThread {
+                IslandBus.messageDetail.value = false
+                IslandBus.notice.value = null
+                SettingsRepo.update { before }
+                reply.cancel()
+                read.cancel()
+            }
+        }
+    }
+
     @Test fun milkDetailsRemainAccessibleDuringAnOngoingCall() {
         val message = AppMessage("inline", "example.chat", "Messages", "New message", null, null, null)
         val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,

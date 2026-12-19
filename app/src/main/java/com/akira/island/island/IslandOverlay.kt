@@ -340,7 +340,6 @@ fun IslandOverlay(
     val allowedLive = liveActive.filter { it.followed == null && (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val allowedProgress = progress.values.filter { (!it.experimentalOnly || s.structuredCards) && it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val milk = s.messageStyle == MessageStyle.MILK && notice?.style == NoticeStyle.MESSAGE && notice?.message != null
-    val milkDetail = milk && IslandBus.messageDetail.collectAsState().value
     val banner = notice?.takeIf {
         milk && s.cardMessages && !privateScreen && screenOn && !minimal && mode == ContextMode.NORMAL &&
             !calibrating && !shadeOpen && call?.incoming != true && timers.none { t -> t.ringing } &&
@@ -350,7 +349,7 @@ fun IslandOverlay(
     val candidates = buildList<Act> {
         // Входящий звонок важнее всего, как на iPhone
         if (call != null && call.incoming && !callHidden) add(Act.CallA(call))
-        notice?.takeUnless { milk && (!milkDetail || banner == null) }?.takeIf {
+        notice?.takeUnless { milk }?.takeIf {
             (!minimal && mode == ContextMode.NORMAL && (it.live == null || !privateScreen &&
                 s.cardLive && (!it.live.experimentalOnly || s.structuredCards) &&
                 (it.live.instance == 0L || live[it.live.key]?.instance == it.live.instance) &&
@@ -537,9 +536,9 @@ fun IslandOverlay(
     // Остров меряется по своему размеру, а не по окну, и стоит сверху по центру окна
     var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     Box(Modifier.fillMaxSize().onSizeChanged { viewport = it }, contentAlignment = Alignment.TopCenter) {
-        // An ongoing call or payment can own the main slot even after a request for details.
-        val showingMilkDetail = milkDetail && primary is Act.NoticeA && primary.n.id == banner?.id
-        if (s.messageStyle == MessageStyle.MILK && !showingMilkDetail && !privateScreen && s.cardMessages && screenOn &&
+        // Fluid Milk keeps its surface and touch window while showing the conversation.
+        // The capsule (including any ongoing activity) stays independent of the banner.
+        if (s.messageStyle == MessageStyle.MILK && !privateScreen && s.cardMessages && screenOn &&
             !calibrating && !shadeOpen && !minimal && !incoming && mode == ContextMode.NORMAL) {
             // Only observe animated bounds while a notification is actually being drawn.
             MilkBanner(banner, s, Rect.Zero, onBannerBounds, onBannerSampler = onBannerSampler, anchorProvider = {

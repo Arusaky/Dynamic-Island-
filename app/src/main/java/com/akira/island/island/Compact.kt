@@ -727,9 +727,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     var historyOpen by remember(n.id, detail) { mutableStateOf(detail) }
     val hasHistory = m.history.size > 1
     val showHistory = hasHistory && historyOpen && !hidden
-    val earlier = remember(m.history, m.text) {
-        if (m.text.isEmpty() || m.history.lastOrNull() == m.text || m.history.lastOrNull()?.endsWith(": " + m.text) == true) m.history.dropLast(1) else m.history
-    }
+    val earlier = remember(m.history, m.text) { m.earlierMessages() }
     val historyDuration = if (s.expandStyle == ExpandStyle.INSTANT) 0 else (animDurationMs(s) * 2 / 3).coerceIn(140, 340)
     val dim = Color.White.copy(alpha = 0.55f)
     val scrollState = remember(n.id) { ScrollState(0) }
@@ -1022,6 +1020,12 @@ internal fun statusBarHeight(): Dp {
         val id = res.getIdentifier("status_bar_height", "dimen", "android")
         if (id > 0) with(density) { res.getDimensionPixelSize(id).toDp() } else 24.dp
     }
+}
+
+/** Notification history may already include the latest line, with or without a sender prefix. */
+internal fun AppMessage.earlierMessages(): List<String> {
+    val last = history.lastOrNull() ?: return emptyList()
+    return if (text.isEmpty() || last == text || last.endsWith(": " + text)) history.dropLast(1) else history
 }
 
 internal fun notificationShape(name: String): androidx.compose.ui.graphics.Shape = when (name) {
