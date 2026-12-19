@@ -10,6 +10,28 @@ class FollowParserTest {
         active: Boolean = true, old: Followed.Share? = null, max: Int = 100) =
         FollowParser.share(pkg, id, title, "", active, 35, max, false, old)
 
+    @Test fun automaticFlightsUseOneCodeAndKeepGateChangesOnTheSameFlight() {
+        val first = FollowParser.detectFlight("SU100 · Выход B12", null, 10)!!
+        assertEquals("SU 100", first.code)
+        val change = FollowParser.detectFlight("SU 100 Boarding Gate D8 09:00 local", first, 20)!!
+        assertEquals("D8", change.gate)
+        assertEquals(20L, change.gateChangedAt)
+        assertEquals(0L, FollowParser.detectFlight("BA 215 · Gate D2", change, 30)!!.gateChangedAt)
+        assertNull(FollowParser.detectFlight("SU100 delayed · SU200 Gate B12", null, 40))
+        assertNull(FollowParser.detectFlight("SU 100 · Boarding pass available", null, 40))
+        assertNull(FollowParser.detectFlight("Gate B12", null, 40))
+    }
+
+    @Test fun automaticScoresNeedOneFixtureAndExplicitStage() {
+        assertEquals(Followed.Game("ARS", "CHE", 2, 1, "LIVE", false, "Goal"),
+            FollowParser.detectGame("ARS 2–1 CHE · LIVE · Goal"))
+        assertTrue(FollowParser.detectGame("FT · ARS 2:1 CHE")!!.finished)
+        assertNull(FollowParser.detectGame("ARS 2:1 CHE"))
+        assertNull(FollowParser.detectGame("ARS 2:1 CHE · LIVE · FT"))
+        assertNull(FollowParser.detectGame("ARS 2:1 CHE · LIVE · MU 2:1 FCB"))
+        assertNull(FollowParser.detectGame("ARS 1:1 ARS · FT"))
+    }
+
     @Test fun ordinaryDownloadsAndInvitationsAreNotQuickShare() {
         assertNull(share("com.android.providers.downloads"))
         assertNull(share("org.browser"))

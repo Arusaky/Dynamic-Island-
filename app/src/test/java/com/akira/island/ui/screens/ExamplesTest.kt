@@ -19,9 +19,9 @@ class ExamplesTest {
         }
     }
 
-    @Test fun preserveExplicitLiveTestsAndKeepTheNewSamplesLocal() {
-        assertEquals(setOf(Example.CHARGE, Example.SOUND, Example.MESSAGE, Example.CALL, Example.TIMER,
-            Example.ALARM, Example.PAY, Example.ROUTE, Example.UPDATE), liveExamples)
+    @Test fun previewTimerAndIntegrationStatesLocally() {
+        assertEquals(3, Example.TIMER.states().size)
+        assertEquals(2, Example.TIMERS.states().size)
         assertEquals(3, Example.SHARE.states().size)
         assertEquals(3, Example.FLIGHT.states().size)
         assertEquals(4, Example.SCORE.states().size)

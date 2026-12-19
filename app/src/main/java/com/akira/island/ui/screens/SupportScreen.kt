@@ -23,7 +23,7 @@ import com.akira.island.ui.Tile
 @Composable
 fun SupportAuthorItem(onClick: () -> Unit) {
     GroupItem(
-        Pos.Single, Icons.Rounded.Favorite,
+        Pos.Last, Icons.Rounded.Favorite,
         tr("Поддержка автора", "Support the developer"),
         tr("Telegram и Boosty", "Telegram and Boosty"),
         color = Tile.Purple, onClick = onClick,

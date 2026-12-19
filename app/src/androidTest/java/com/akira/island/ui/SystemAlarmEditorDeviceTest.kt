@@ -1,6 +1,7 @@
 package com.akira.island.ui
 
 import androidx.activity.compose.setContent
+import com.akira.island.island.SystemAlarmEditor
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,13 +12,13 @@ import org.junit.Assert.*
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
-class SystemAlarmDialogDeviceTest {
+class SystemAlarmEditorDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test fun selectedDaysAndLabelAreOnlyForwardedWhenConfirmed() {
         var request: AlarmCreationRequest? = null
         compose.runOnUiThread { compose.activity.setContent { IslandTheme {
-            SystemAlarmDialog({}, { request = it }, initialHour = 6, initialMinute = 25)
+            SystemAlarmEditor({}, { request = it }, initialHour = 6, initialMinute = 25)
         } } }
         compose.onNodeWithTag("alarm-day-0").performClick()
         compose.onNodeWithTag("alarm-day-4").performClick()

@@ -15,8 +15,6 @@ import android.media.AudioManager
 import android.os.Build
 import android.provider.Settings
 import android.telecom.TelecomManager
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -257,10 +255,6 @@ object Controls {
 
     @Suppress("DEPRECATION", "MissingPermission")
     fun answerCall(context: Context, call: CallInfo) {
-        if (call.key == TEST_CALL) {
-            IslandBus.calls.value = IslandBus.calls.value + (TEST_CALL to call.copy(incoming = false, base = System.currentTimeMillis()))
-            return
-        }
         if (send(context, call.answer)) return
         // A VoIP notification must never answer an unrelated cellular call.
         if (call.key != CallMonitor.KEY && call.pkg != runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()) {
@@ -273,11 +267,6 @@ object Controls {
 
     @Suppress("DEPRECATION", "MissingPermission")
     fun endCall(context: Context, call: CallInfo) {
-        if (call.key == TEST_CALL) {
-            IslandBus.calls.value = IslandBus.calls.value - TEST_CALL
-            collapse()
-            return
-        }
         if (send(context, if (call.incoming) call.decline else call.hangUp)) return
         if (call.key != CallMonitor.KEY && call.pkg != runCatching { context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage }.getOrNull()) {
             if (!send(context, call.open)) openApp(context, call.pkg)
@@ -373,7 +362,6 @@ object Controls {
 
     @Suppress("MissingPermission")
     fun openCall(context: Context, call: CallInfo) {
-        if (call.key == TEST_CALL) return
         if (send(context, call.open)) return
         val telecom = context.getSystemService(TelecomManager::class.java)
         if (call.key != CallMonitor.KEY && call.pkg != runCatching { telecom?.defaultDialerPackage }.getOrNull()) {
@@ -383,40 +371,6 @@ object Controls {
         if (runCatching { telecom?.showInCallScreen(false) }.isSuccess && telecom != null) return
         if (call.pkg.isNotEmpty()) openApp(context, call.pkg)
     }
-
-    /** Пробный входящий звонок из приложения: кнопки работают, через 20 секунд он пропадает сам. */
-    fun showTestCall() {
-        val now = System.currentTimeMillis()
-        IslandBus.calls.value = IslandBus.calls.value +
-            (TEST_CALL to CallInfo(TEST_CALL, "", tr("Анна", "Anna"), null, true, now, now, null, null, null, null))
-        IslandBus.scope.launch {
-            delay(20_000)
-            IslandBus.calls.value = IslandBus.calls.value - TEST_CALL
-        }
-    }
-
-    const val TEST_CALL = "test-call"
-
-    /** Пробная навигация: широкая плашка, потом капсула; через 10 секунд пропадает сама, даже если выйти из приложения. */
-    fun showTestLive(context: Context) {
-        val live = LiveInfo(
-            key = TEST_LIVE, pkg = context.packageName, kind = LiveKind.NAV,
-            title = tr("300 м", "300 m"), text = tr("Поверните направо на Тверскую улицу", "Turn right onto Main Street"), sub = "",
-            icon = com.akira.island.service.NotificationParser.icon(context, context.packageName), art = null,
-            postTime = System.currentTimeMillis(), open = null,
-            distance = tr("300 м", "300 m"), eta = tr("Прибытие в 18:42 · 12 мин · 4,2 км", "Arrive 18:42 · 12 min · 4.2 km"), turn = Turn.RIGHT,
-            expiresAt = System.currentTimeMillis() + TEST_LIVE_MS,
-        )
-        IslandBus.live.value = IslandBus.live.value + (TEST_LIVE to live)
-        IslandBus.post(com.akira.island.service.LiveParser.banner(context, live))
-        IslandBus.scope.launch {
-            delay(TEST_LIVE_MS)
-            IslandBus.live.value = IslandBus.live.value - TEST_LIVE
-        }
-    }
-
-    private const val TEST_LIVE_MS = 10_000L
-    const val TEST_LIVE = "test-live"
 
     /** Куда выводится звук: системная панель громкости с выбором устройства. */
     fun openOutput(context: Context) {

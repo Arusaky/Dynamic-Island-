@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -106,7 +107,6 @@ internal fun exampleSections() = with(Icons.Rounded) {
 @Composable
 fun TestsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
     val s by SettingsRepo.state.collectAsState()
-    var languageDialog by rememberSaveable { mutableStateOf(false) }
     val groups = remember(s.language, Lang.code) { exampleSections() }
     var selected by rememberSaveable { mutableStateOf<Example?>(null) }
     val haptic = rememberHaptic()
@@ -138,24 +138,7 @@ fun TestsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 }
             }
         }
-        SectionHeader(tr("Другие возможности", "More options"))
-        Group {
-            GroupItem(Pos.First, Icons.Rounded.VisibilityOff, tr("Скрыть из недавних", "Hide from recents"),
-                tr("Убрать окно настроек из списка приложений", "Hide the settings window from recent apps"), onClick = { open(Screen.BEHAVIOR) })
-            GroupItem(Pos.Middle, Icons.Rounded.SelectAll, tr("Выбор приложений", "Select apps"),
-                tr("Выбрать сразу все результаты поиска", "Select all search results together"), onClick = { open(Screen.NOTIF_APPS) })
-            GroupItem(Pos.Middle, Icons.Rounded.TouchApp, tr("Нажатие на уведомление", "Notification tap"),
-                s.tapAction.title, onClick = { open(Screen.GESTURES) })
-            GroupItem(Pos.Middle, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
-                tr("Скрывать, если текст не найден", "Hide when lyrics are unavailable"), onClick = { open(Screen.LYRICS) })
-            GroupItem(Pos.Middle, Icons.Rounded.PlayCircle, tr("Управление плеером", "Player controls"),
-                tr("Скрытие на паузе и последняя команда", "Pause timeout and last command"), onClick = { open(Screen.CARDS) })
-            GroupItem(Pos.Last, Icons.Rounded.Translate, tr("Язык приложения", "App language"),
-                tr("В том числе венгерский", "Including Hungarian"), onClick = { languageDialog = true })
-        }
     }
-    if (languageDialog) ChoiceDialog(tr("Язык приложения", "App language"), AppLanguage.entries,
-        s.language, { it.title }, { v -> SettingsRepo.update { copy(language = v) } }) { languageDialog = false }
     selected?.let { id ->
         val tile = groups.flatMap { it.tiles }.first { it.id == id }
         ExampleDialog(tile, s, { selected = null }) { selected = null; open(it) }
@@ -240,9 +223,12 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
                 (100f + 84f * LocalDensity.current.fontScale + (if (step == 0) s.heightDp else 0f)).dp
             Box(Modifier.fillMaxWidth().heightIn(min = minHeight).background(Ui.Primary.copy(alpha = .09f))
                 .padding(vertical = 18.dp), contentAlignment = if (milk == null) Alignment.Center else Alignment.TopCenter) {
-                key(replay) {
-                    CompositionLocalProvider(LocalMilkDemo provides milk) {
-                        ExampleSurface(id, step, expanded && expandable, s)
+                // Expose only the preview controls to accessibility, never the sample's action buttons.
+                Box(Modifier.clearAndSetSemantics { }) {
+                    key(replay) {
+                        CompositionLocalProvider(LocalMilkDemo provides milk) {
+                            ExampleSurface(id, step, expanded && expandable, s)
+                        }
                     }
                 }
                 // A separate hit target keeps all sample buttons isolated from real phone actions.
@@ -290,14 +276,6 @@ private fun ExampleDialog(tile: ExampleTile, s: IslandSettings, close: () -> Uni
                 }
             }
             if (expandable) TextButton(onClick = { replay++; expanded = false }) { Text(tr("Повторить", "Replay")) }
-            val running by IslandBus.serviceRunning.collectAsState()
-            if (running && id in liveExamples && step == (if (id == Example.PAY) 1 else 0)) {
-                val context = LocalContext.current
-                TextButton(onClick = { showLiveExample(context, id); close() }) {
-                    Text(if (id == Example.TIMER) tr("Запустить таймер на 1 минуту", "Start a real one-minute timer")
-                        else tr("Показать в острове", "Show in island"))
-                }
-            }
         }
     }
 }

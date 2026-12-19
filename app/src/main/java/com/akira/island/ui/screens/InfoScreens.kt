@@ -22,6 +22,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CreditCard
+import androidx.compose.material.icons.rounded.ManageSearch
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Troubleshoot
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -216,13 +219,6 @@ fun AppInfoScreen(open: (Screen) -> Unit) {
                 tr("Как включить остров на Android 13+", "How to turn the island on with Android 13+"),
                 onClick = { open(Screen.INSTRUCTION) }, color = Tile.Yellow) { Arrow() }
             KeepAliveItem(Pos.Middle, open)
-            GroupItem(Pos.Middle, Icons.Rounded.Navigation, tr("Диагностика навигации", "Navigation diagnostics"),
-                tr("Что присылает навигатор, такси или доставка — если не видно расстояния",
-                    "What a navigation, taxi or delivery app sends — if the distance doesn't show"),
-                onClick = { open(Screen.DIAG) }, color = Tile.Teal) { Arrow() }
-            GroupItem(Pos.Middle, Icons.Rounded.CreditCard, tr("Диагностика оплаты", "Payment diagnostics"),
-                tr("Что остров увидел при оплате — если «Оплачено» не появилось", "What the island saw when you paid — if “Paid” didn't show"),
-                onClick = { open(Screen.PAYDIAG) }, color = Tile.Green) { Arrow() }
             AppDetailsItem(Pos.Last)
         }
 
@@ -231,20 +227,45 @@ fun AppInfoScreen(open: (Screen) -> Unit) {
             tr("Скрыть только после проверки входа через плитку", "Hide only after testing access through the tile"),
             onClick = { open(Screen.LAUNCHER) }, color = Tile.Purple) { Arrow() }
 
-        SupportAuthorItem { open(Screen.SUPPORT) }
+        SectionHeader(tr("Дополнительно", "Advanced"))
+        GroupItem(Pos.Single, Icons.Rounded.Troubleshoot, tr("Диагностика", "Diagnostics"),
+            tr("Уведомления, навигация, оплата и плеер", "Notifications, navigation, payments and player"),
+            onClick = { open(Screen.DIAGNOSTICS) }, color = Tile.Gray) { Arrow() }
 
-        SectionHeader(tr("Проект", "Project"))
+        SectionHeader(tr("О приложении", "About"))
         Group {
             GroupItem(Pos.First, ImageVector.vectorResource(R.drawable.ic_github), tr("Страница GitHub", "GitHub page"),
                 tr("Описание, новые версии и исходный код", "Description, new versions and source code"),
                 onClick = { openGithub(context) }, color = GithubPurple) { Arrow() }
-            GroupItem(Pos.Last, Icons.Rounded.Info, tr("Об острове", "About the island"),
+            GroupItem(Pos.Middle, Icons.Rounded.Info, tr("Об острове", "About the island"),
                 tr("Что умеет и откуда идея", "What it does and where the idea comes from"),
                 onClick = { open(Screen.ABOUT) }, color = Tile.Indigo) { Arrow() }
+            SupportAuthorItem { open(Screen.SUPPORT) }
         }
     }
 
     if (notes) NotesDialog { notes = false }
+}
+
+@Composable
+fun DiagnosticsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
+    val command by com.akira.island.core.Controls.lastMediaCommand.collectAsState()
+    Page(tr("Диагностика", "Diagnostics"), onBack) {
+        Group {
+            GroupItem(Pos.First, Icons.Rounded.ManageSearch, tr("Почему не показано", "Why it didn't show"),
+                tr("Что остров решил о последних уведомлениях", "What the island decided about recent notifications"),
+                color = Tile.Gray, onClick = { open(Screen.NOTIF_DIAG) }) { Arrow() }
+            GroupItem(Pos.Middle, Icons.Rounded.Navigation, tr("Диагностика навигации", "Navigation diagnostics"),
+                tr("Что присылает навигатор, такси или доставка — если не видно расстояния",
+                    "What a navigation, taxi or delivery app sends — if the distance doesn't show"),
+                onClick = { open(Screen.DIAG) }, color = Tile.Teal) { Arrow() }
+            GroupItem(Pos.Middle, Icons.Rounded.CreditCard, tr("Диагностика оплаты", "Payment diagnostics"),
+                tr("Что остров увидел при оплате — если «Оплачено» не появилось", "What the island saw when you paid — if “Paid” didn't show"),
+                onClick = { open(Screen.PAYDIAG) }, color = Tile.Green) { Arrow() }
+            GroupItem(Pos.Last, Icons.Rounded.MusicNote, tr("Последняя команда плеера", "Last media command"),
+                command.ifBlank { tr("Команд пока не было", "No commands yet") }, color = Tile.Music)
+        }
+    }
 }
 
 /** Шапка «О приложении»: значок, название, версия и есть ли обновление. */

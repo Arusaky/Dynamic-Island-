@@ -567,7 +567,14 @@ private fun SeekBar(
 /** Таймер как на iPhone: слева оранжевая «пауза» и серый крестик, справа «Таймер» и крупное время. */
 @Composable
 private fun TimerExpanded(t: TimerState, s: IslandSettings) {
-    val name = t.name.takeUnless { IslandBus.keyguard.collectAsState().value || IslandBus.locked.collectAsState().value }
+    val hidden = IslandBus.keyguard.collectAsState().value || IslandBus.locked.collectAsState().value
+    val canManage = !hidden && !LocalIslandPreview.current && !t.ringing
+    var managing by remember(t.id, canManage) { mutableStateOf(false) }
+    if (managing && canManage) {
+        TimerEditor(s) { managing = false }
+        return
+    }
+    val name = t.name.takeUnless { hidden }
         .orEmpty().ifBlank { tr("Таймер", "Timer") }
     val now = rememberNow(1_000, active = t.pausedLeft == null && !t.ringing)
     if (t.ringing) {
@@ -596,7 +603,10 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
         named -> name + " · " + tr("Пауза", "Paused")
         else -> tr("Пауза", "Paused")
     }
-    ClockRow(formatDuration(left + 999), color, label, named) {
+    val manage = if (canManage) Modifier.clip(CircleShape).clickable(
+        onClickLabel = tr("Мои таймеры", "My timers")) { managing = true }
+        .testTag("timer-manage").padding(vertical = 6.dp) else Modifier
+    ClockRow(formatDuration(left + 999), color, if (canManage) "$label ›" else label, named, manage) {
         RoundButton(if (t.paused) Ios.play else Ios.pause, size = 50.dp,
             bg = color.copy(alpha = 0.22f), fg = color, iconScale = 0.56f) {
             if (t.paused) Controls.resumeTimer(t) else Controls.pauseTimer(t)
@@ -607,7 +617,7 @@ private fun TimerExpanded(t: TimerState, s: IslandSettings) {
 
 /** На узкой карточке переносим кнопки целиком, чтобы все разряды времени оставались видны. */
 @Composable
-private fun ClockRow(value: String, color: Color, label: String? = null, named: Boolean = false, controls: @Composable () -> Unit) {
+private fun ClockRow(value: String, color: Color, label: String? = null, named: Boolean = false, labelModifier: Modifier = Modifier, controls: @Composable () -> Unit) {
     val buttons: @Composable () -> Unit = {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { controls() }
     }
@@ -619,7 +629,7 @@ private fun ClockRow(value: String, color: Color, label: String? = null, named: 
         }
         if (narrow) {
             Column(Modifier.fillMaxWidth().padding(top = if (named) 0.dp else 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (label != null) Text(label, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (label != null) Text(label, labelModifier, color = color, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 time()
                 Spacer(Modifier.height(8.dp))
                 buttons()
@@ -630,7 +640,7 @@ private fun ClockRow(value: String, color: Color, label: String? = null, named: 
                 Spacer(Modifier.width(10.dp))
                 Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (label != null) {
-                        Text(label, color = color, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 14.dp))
+                        Text(label, color = color, fontSize = 15.sp, maxLines = 1, modifier = Modifier.padding(top = 14.dp).then(labelModifier))
                         Spacer(Modifier.width(8.dp))
                     }
                     time()
@@ -897,6 +907,19 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val context = LocalContext.current
     val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
     val locked by IslandBus.locked.collectAsState()
+    val editable = !locked && !IslandBus.keyguard.collectAsState().value && !LocalIslandPreview.current
+    var editor by remember(editable) { mutableStateOf<ClockEditor?>(null) }
+    if (editable) when (editor) {
+        ClockEditor.ALARM -> if (s.showAlarmCreator) {
+            AlarmEditor { editor = null }
+            return
+        }
+        ClockEditor.TIMERS -> if (QuickAction.TIMER in s.quickActions) {
+            TimerEditor(s) { editor = null }
+            return
+        }
+        null -> Unit
+    }
     val alarm by IslandBus.nextAlarm.collectAsState()
     // The analog dial and alarm countdown can change between wall-clock minute boundaries.
     val now = if (extras.briefEnabled || alarm != null) rememberWallNow(1000) else rememberClockMinute()
@@ -966,13 +989,16 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             if (alarmCreator) PillButton(Ios.alarm, tr("Новый будильник", "New alarm"),
                 bg = Tints.Orange.copy(alpha = 0.2f), fg = Tints.Orange, modifier = Modifier.fillMaxWidth(), compact = weatherInMenu) {
-                val intent = android.content.Intent(context, com.akira.island.ui.SystemAlarmActivity::class.java)
-                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (runCatching { context.startActivity(intent) }.isSuccess) Controls.collapse()
-                else android.widget.Toast.makeText(context, tr("Не удалось открыть редактор будильника", "Could not open the alarm editor"), android.widget.Toast.LENGTH_SHORT).show()
+                if (editable) editor = ClockEditor.ALARM
             }
             // Таймер от 1 до 99 минут
-            if (QuickAction.TIMER in actions) IdleTimerPicker(s, compact = weatherInMenu)
+            if (QuickAction.TIMER in actions) {
+                IdleTimerPicker(s, compact = weatherInMenu)
+                if (editable) PillButton(Ios.timer, tr("Мои таймеры", "My timers"),
+                    modifier = Modifier.fillMaxWidth().testTag("open-timers"), compact = true, fg = Tints.Orange) {
+                    editor = ClockEditor.TIMERS
+                }
+            }
             // Остальные кнопки — по две в ряд, в порядке из настроек
             actions.filter { it != QuickAction.TIMER }.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
@@ -986,6 +1012,7 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
 /** Narrow cards put the start button below the stepper instead of squeezing its text away. */
 @Composable
 internal fun IdleTimerPicker(s: IslandSettings, compact: Boolean = false) {
+    val preview = LocalIslandPreview.current
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val stacked = maxWidth < (if (compact) 246.dp else 280.dp) * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val buttonSize = if (compact) 34.dp else 38.dp
@@ -993,18 +1020,18 @@ internal fun IdleTimerPicker(s: IslandSettings, compact: Boolean = false) {
             Row(modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.08f)).padding(if (compact) 4.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(Ios.remove, size = buttonSize, iconScale = 0.44f) {
-                    SettingsRepo.update { copy(timerMinutes = (timerMinutes - 1).coerceAtLeast(1)) }
+                    if (!preview) SettingsRepo.update { copy(timerMinutes = (timerMinutes - 1).coerceAtLeast(1)) }
                 }
                 Text(trf("{0} мин", "{0} min", s.timerMinutes), color = Color.White, fontSize = 16.sp, style = Digits,
                     maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
                 RoundButton(Ios.add, size = buttonSize, iconScale = 0.44f) {
-                    SettingsRepo.update { copy(timerMinutes = (timerMinutes + 1).coerceAtMost(99)) }
+                    if (!preview) SettingsRepo.update { copy(timerMinutes = (timerMinutes + 1).coerceAtMost(99)) }
                 }
             }
         }
         val start: @Composable (Modifier) -> Unit = { modifier ->
             PillButton(Ios.play, tr("Таймер", "Timer"), modifier = modifier, bg = Tints.Orange, fg = Color.Black, compact = compact) {
-                Controls.expand(Controls.startTimer(s.timerMinutes).activityId)
+                if (!preview) Controls.expand(Controls.startTimer(s.timerMinutes).activityId)
             }
         }
         if (stacked) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1045,7 +1072,9 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
         else -> a.short
     }
     val on = a == QuickAction.DND && dnd
+    val preview = LocalIslandPreview.current
     PillButton(icon, label, modifier, bg = if (on) Tints.Purple else Color.White.copy(alpha = 0.14f), compact = compact) {
+        if (preview) return@PillButton
         when (a) {
             QuickAction.STOPWATCH -> {
                 Controls.startStopwatch()

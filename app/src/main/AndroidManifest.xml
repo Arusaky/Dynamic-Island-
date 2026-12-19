@@ -103,12 +103,6 @@
             </intent-filter>
         </activity>
 
-        <activity
-            android:name=".ui.SystemAlarmActivity"
-            android:exported="false"
-            android:excludeFromRecents="true"
-            android:theme="@style/Theme.Island" />
-
         <!-- Hide only this alias. MainActivity remains enabled for the tile and Android settings. -->
         <activity-alias
             android:name=".Launcher"

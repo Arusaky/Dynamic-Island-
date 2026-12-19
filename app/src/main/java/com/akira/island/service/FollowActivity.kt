@@ -5,18 +5,20 @@ import android.service.notification.StatusBarNotification
 import com.akira.island.core.*
 import com.akira.island.data.*
 
-internal data class FollowFilters(val quick: Boolean, val flightApp: String, val number: String,
-    val matchApp: String, val teams: String, val startedAt: Long) {
-    fun accepts(pkg: String) = pkg == flightApp || pkg == matchApp ||
+internal data class FollowFilters(val quick: Boolean, val flights: Boolean, val flightApp: String,
+    val scores: Boolean, val matchApp: String) {
+    fun flight(pkg: String) = flights && (flightApp.isBlank() || flightApp == pkg)
+    fun game(pkg: String) = scores && (matchApp.isBlank() || matchApp == pkg)
+    fun accepts(pkg: String) = flight(pkg) || game(pkg) ||
         quick && (pkg == "com.google.android.gms" || pkg == "com.samsung.android.app.sharelive")
 }
 
-internal fun IslandSettings.followFilters() = FollowFilters(quickShare, flightApp, flightNumber, matchApp, matchTeams, matchStartedAt)
+internal fun IslandSettings.followFilters() = FollowFilters(quickShare, autoFlights, flightApp, autoScores, matchApp)
 internal fun LiveInfo.isFollowedBy(s: IslandSettings): Boolean = s.msgAppRules[pkg] != AppRule.NEVER &&
-    when (val card = followed) {
+    when (followed) {
         is Followed.Share -> s.quickShare
-        is Followed.Flight -> s.flightApp == pkg && s.flightNumber == card.code
-        is Followed.Game -> s.matchApp == pkg && s.matchTeams == "${card.home} ${card.away}"
+        is Followed.Flight -> s.followFilters().flight(pkg)
+        is Followed.Game -> s.followFilters().game(pkg)
         null -> false
     }
 
@@ -39,9 +41,9 @@ internal fun followActivity(sbn: StatusBarNotification, ongoing: Boolean, value:
         title, text, ongoing || (max > 0 && value != null && value in 0 until max) || indefinite,
         value, max, indefinite, previous?.followed as? Followed.Share) else null
     val oldFlight = all.values.firstOrNull { it.kind == LiveKind.FLIGHT && it.pkg == pkg }
-    val card = share ?: (if (f.flightApp == pkg) FollowParser.flight(f.number, text,
+    val card = share ?: (if (f.flight(pkg)) FollowParser.detectFlight(text,
         oldFlight?.followed as? Followed.Flight, posted) else null)
-        ?: (if (f.matchApp == pkg) FollowParser.game(f.teams, text) else null) ?: return null
+        ?: (if (f.game(pkg)) FollowParser.detectGame(text) else null) ?: return null
     val kind = when (card) {
         is Followed.Share -> LiveKind.SHARE
         is Followed.Flight -> LiveKind.FLIGHT
@@ -51,9 +53,15 @@ internal fun followActivity(sbn: StatusBarNotification, ongoing: Boolean, value:
     if (old != null && old.postTime > posted) return old.takeIf { it.key == sbn.key }
     val expires = when (card) {
         is Followed.Share -> if (card.complete) posted + 3000 else 0L
-        is Followed.Game -> FollowParser.matchExpiry(f.startedAt, posted, card.finished,
-            old?.takeIf { (it.followed as? Followed.Game)?.finished == true }?.expiresAt)
-            ?: return old?.takeIf { it.key == sbn.key }
+        is Followed.Game -> {
+            val sameGame = previous?.takeIf {
+                val game = it.followed as? Followed.Game
+                game?.home == card.home && game.away == card.away && posted - it.postTime in 0..6 * 3_600_000L
+            }
+            // A correction must not restart the eight-second display of the final score.
+            val finalUntil = sameGame?.takeIf { (it.followed as? Followed.Game)?.finished == true }?.expiresAt
+            FollowParser.matchExpiry(sameGame?.postTime ?: posted, posted, card.finished, finalUntil) ?: return previous
+        }
         is Followed.Flight -> posted + 24 * 3600000L
     }
     return LiveInfo(sbn.key, pkg, kind, "", "", "", null, null, posted, null, expiresAt = expires, followed = card)

@@ -419,16 +419,6 @@ object NotificationParser {
                 put(sbn.key, live.copy(instance = instance, source = SourceActions.ticket(sbn, instance)))
             } else remove(sbn.key)
         }
-        if ((live?.followed as? Followed.Game)?.finished == true) {
-            val selection = SettingsRepo.current.matchStartedAt
-            IslandBus.scope.launch {
-                delay((live.expiresAt - System.currentTimeMillis()).coerceAtLeast(1L))
-                SettingsRepo.update {
-                    if (matchStartedAt == selection && matchApp == live.pkg)
-                        copy(matchApp = "", matchTeams = "", matchStartedAt = 0L) else this
-                }
-            }
-        }
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
         if (live != null && live.followed == null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
             LiveParser.postBannerLater(context, sbn.key)

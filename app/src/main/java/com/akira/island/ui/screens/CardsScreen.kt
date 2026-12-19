@@ -64,11 +64,6 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
                 GroupSlider(Pos.Middle, null, tr("Скрывать на паузе через", "Hide when paused after"),
                     s.pausedPlayerSeconds.toFloat(), 5f..300f, s.pausedPlayerSeconds.toString() + tr(" с", " s"),
                     steps = 58, color = Tile.Music) { value -> set { copy(pausedPlayerSeconds = Math.round(value)) } }
-                val command by com.akira.island.core.Controls.lastMediaCommand.collectAsState()
-                if (command.isNotBlank()) {
-                    GroupItem(Pos.Middle, Icons.Outlined.Info, tr("Последнее нажатие", "Last media command"),
-                        command, color = Tile.Music)
-                }
                 GroupToggle(Pos.Middle, Icons.Outlined.Widgets, strings.getString(R.string.cards_filter),
                     null, s.mediaOnlySelectedApps, color = Tile.Music, newFeature = NewFeature.MEDIA_FILTER) {
                     set { copy(mediaOnlySelectedApps = it) }

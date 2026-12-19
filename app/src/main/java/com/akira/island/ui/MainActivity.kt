@@ -101,7 +101,7 @@ import com.akira.island.ui.screens.IdeaScreen
 import com.akira.island.ui.screens.InstructionScreen
 import com.akira.island.ui.screens.KeepAliveScreen
 import com.akira.island.ui.screens.LookScreen
-import com.akira.island.ui.screens.LyricsScreen
+import com.akira.island.ui.screens.DiagnosticsScreen
 import com.akira.island.ui.screens.LauncherScreen
 import com.akira.island.ui.screens.NotificationsScreen
 import com.akira.island.ui.screens.NotifAppsScreen
@@ -117,7 +117,7 @@ import com.akira.island.service.KeepAliveService
 import com.akira.island.update.UpdateChecker
 
 enum class Screen {
-    CARDS, EVENTS, GESTURES, LYRICS, SIZE, COLORS, PLAYER_LOOK, PLAYER_CAPSULE, INSTRUCTION, ABOUT, DIAG, LOOK, ANIM, EFFECTS, BANNERS,
+    CARDS, EVENTS, GESTURES, DIAGNOSTICS, SIZE, COLORS, PLAYER_LOOK, PLAYER_CAPSULE, INSTRUCTION, ABOUT, DIAG, LOOK, ANIM, EFFECTS, BANNERS,
     PERMISSIONS, TESTS, NOTIFICATIONS, BEHAVIOR, PAYDIAG, KEEPALIVE, BANKS, NOTIF_APPS, NOTIF_DIAG, FONT, EXTRAS, SEARCH, LAUNCHER, SUPPORT,
 }
 
@@ -239,7 +239,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                         Screen.CARDS.name -> CardsScreen(back, { open(Screen.INSTRUCTION) }, { open(Screen.TESTS) })
                         Screen.EVENTS.name -> EventsScreen(back)
                         Screen.GESTURES.name -> GesturesScreen(back)
-                        Screen.LYRICS.name -> LyricsScreen(back)
+                        Screen.DIAGNOSTICS.name -> DiagnosticsScreen(back, open)
                         Screen.SIZE.name -> SizeScreen(back)
                         Screen.COLORS.name -> ColorsScreen(back)
                         Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)

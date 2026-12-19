@@ -107,12 +107,9 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
             GroupItem(Pos.Middle, Icons.Rounded.ChatBubble, tr("Уведомления", "Notifications"),
                 tr("Сообщения приложений с ответом прямо в острове", "App messages with replies right in the island"),
                 color = Tile.Blue, onClick = { open(Screen.NOTIFICATIONS) }) { Arrow() }
-            GroupItem(Pos.Middle, Icons.Rounded.NotificationsActive, tr("События", "Events"),
+            GroupItem(Pos.Last, Icons.Rounded.NotificationsActive, tr("События", "Events"),
                 tr("Зарядка, Wi-Fi, наушники, оплата, будильник", "Charging, Wi-Fi, headphones, payments, alarm"),
                 color = Tile.Orange, newFeatures = NewFeature.events, onClick = { open(Screen.EVENTS) }) { Arrow() }
-            GroupItem(Pos.Last, Icons.Rounded.LibraryMusic, tr("Текст песен", "Lyrics"),
-                tr("Синхронный текст в раскрытом плеере", "Synced lyrics in the expanded player"),
-                color = Tile.Pink, onClick = { open(Screen.LYRICS) }) { Arrow() }
         }
 
         SectionHeader(tr("Управление", "Controls"))
@@ -442,12 +439,9 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 tr("Показывать и те, что Android не показывает всплывающими, — так бывает у Snapchat, Instagram и многих приложений",
                     "Also show ones Android doesn't pop up — this happens with Snapchat, Instagram and many apps"),
                 s.msgQuiet, color = Tile.Purple) { v -> SettingsRepo.update { copy(msgQuiet = v) } }
-            GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Приложения", "Apps"),
+            GroupItem(Pos.Last, Icons.Rounded.Apps, tr("Приложения", "Apps"),
                 tr("Всегда или никогда — для каждого приложения", "Always or never — for each app"),
                 color = Tile.Blue, onClick = { open(Screen.NOTIF_APPS) }) { Arrow() }
-            GroupItem(Pos.Last, Icons.Rounded.ManageSearch, tr("Почему не показано", "Why it didn't show"),
-                tr("Что остров решил о последних уведомлениях", "What the island decided about recent notifications"),
-                color = Tile.Gray, onClick = { open(Screen.NOTIF_DIAG) }) { Arrow() }
         }
 
         SectionHeader(tr("Цвет кнопок", "Button color"))

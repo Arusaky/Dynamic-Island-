@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.akira.island.core.*
 import com.akira.island.data.*
 import com.akira.island.ui.*
+import com.akira.island.service.NotificationParser
 import com.akira.island.island.FollowCompact
 import com.akira.island.island.FollowExpanded
 import com.akira.island.island.LocalIslandPreview
@@ -31,6 +32,12 @@ import java.util.Locale
 @Composable
 internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
     var show by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    @Composable fun sourceLabel(pkg: String): String {
+        if (pkg.isBlank()) return tr("Все разрешённые приложения", "All allowed apps")
+        val name = remember(context, pkg) { NotificationParser.appLabel(context, pkg) }
+        return if (s.msgAppRules[pkg] == AppRule.NEVER) name + tr(" · уведомления отключены", " · notifications disabled") else name
+    }
     val samples = tr("Посмотреть примеры", "See examples")
     var pickFlight by remember { mutableStateOf<Boolean?>(null) }
     SectionHeader(tr("Совместимость", "Compatibility"))
@@ -42,17 +49,31 @@ internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
         GroupToggle(Pos.Middle, Icons.Rounded.SwapVert, "Quick Share",
             tr("Направление и прогресс из совместимых уведомлений", "Direction and progress from supported notifications"),
             s.quickShare, color = Tile.Teal) { v -> SettingsRepo.update { copy(quickShare = v) } }
-        GroupItem(Pos.Middle, Icons.Rounded.Flight, tr("Отслеживание рейса", "Track a flight"),
-            s.flightNumber.ifEmpty { tr("Выбрать приложение и рейс", "Choose an app and flight") },
+        GroupToggle(Pos.Middle, Icons.Rounded.Flight, tr("Рейсы", "Flights"),
+            tr("Номер рейса, статус и выход из уведомлений", "Flight number, status and gate from notifications"),
+            s.autoFlights, color = Tile.Purple) { v -> SettingsRepo.update { copy(autoFlights = v) } }
+        if (s.autoFlights) GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Источник рейсов", "Flight source"),
+            sourceLabel(s.flightApp),
             color = Tile.Purple, onClick = { pickFlight = true })
-        GroupItem(Pos.Middle, Icons.Rounded.SportsSoccer, tr("Спортивное табло", "Match score"),
-            s.matchTeams.ifEmpty { tr("Выбрать приложение и команды", "Choose an app and teams") },
+        GroupToggle(Pos.Middle, Icons.Rounded.SportsSoccer, tr("Спортивное табло", "Match score"),
+            tr("Команды, счёт и ход матча из уведомлений", "Teams, score and match status from notifications"),
+            s.autoScores, color = Tile.Teal) { v -> SettingsRepo.update { copy(autoScores = v) } }
+        if (s.autoScores) GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Источник матчей", "Score source"),
+            sourceLabel(s.matchApp),
             color = Tile.Teal, onClick = { pickFlight = false })
         GroupItem(Pos.Last, Icons.Rounded.Dashboard, samples,
             tr("Только примеры, без подключения к сервисам", "Examples only, no connected services"),
             color = Tile.Purple, onClick = { show = true })
     }
-    pickFlight?.let { FollowDialog(s, it) { pickFlight = null } }
+    pickFlight?.let { flight ->
+        val source = if (flight) s.flightApp else s.matchApp
+        AppPicker(tr("Приложение-источник", "Source app"), setOf(source).filter { it.isNotBlank() }.toSet(),
+            { pickFlight = null }, { selected ->
+                val pkg = selected.singleOrNull().orEmpty()
+                SettingsRepo.update { if (flight) copy(flightApp = pkg) else copy(matchApp = pkg) }
+                pickFlight = null
+            }, limit = 1)
+    }
     if (show) AlertDialog(onDismissRequest = { show = false }, title = { Text(samples) },
         text = {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -112,42 +133,4 @@ private fun SamplePill(card: Followed, kind: LiveKind, s: IslandSettings, update
             } else FollowCompact(card, s, liveTint(kind))
         }
     }
-}
-
-@Composable
-private fun FollowDialog(s: IslandSettings, flight: Boolean, close: () -> Unit) {
-    var app by remember { mutableStateOf(if (flight) s.flightApp else s.matchApp) }
-    var input by remember { mutableStateOf(if (flight) s.flightNumber else s.matchTeams) }
-    var picking by remember { mutableStateOf(false) }
-    val valid = if (flight) FollowParser.code(input) else FollowParser.clubs(input)
-    val choose = tr("Приложение-источник", "Source app")
-    fun apply(pkg: String, selection: String) {
-        SettingsRepo.update {
-            if (flight) copy(flightApp = pkg, flightNumber = selection)
-            else copy(matchApp = pkg, matchTeams = selection, matchStartedAt = if (pkg.isBlank()) 0 else System.currentTimeMillis())
-        }
-        close()
-    }
-    if (picking) AppPicker(choose, setOf(app).filter { it.isNotBlank() }.toSet(), { picking = false },
-        { app = it.singleOrNull().orEmpty(); picking = false }, limit = 1)
-    else AlertDialog(onDismissRequest = close, title = {
-        Text(if (flight) tr("Ваш рейс", "Your flight") else tr("Ваш матч", "Your match"))
-    }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(tr("Только по уведомлениям выбранного приложения. Если формат не распознан, карточка не появится.",
-                "Uses notifications from this app only. Unsupported formats won’t show a card."))
-            OutlinedButton(onClick = { picking = true }) { Text(app.ifBlank { choose }) }
-            OutlinedTextField(input, { input = it.take(16) }, singleLine = true,
-                label = { Text(if (flight) tr("Номер рейса", "Flight number") else tr("Коды команд", "Team codes")) },
-                placeholder = { Text(if (flight) "SU 100" else "ARS CHE") })
-            Text(if (flight) tr("Пример уведомления • SU 100 · Выход B12", "Example • SU 100 · Gate B12")
-                else tr("Порядок как в уведомлении • ARS 2–1 CHE · LIVE", "Use notification order • ARS 2–1 CHE · LIVE"),
-                style = MaterialTheme.typography.bodyMedium)
-            if ((if (flight) s.flightApp else s.matchApp).isNotBlank())
-                TextButton(onClick = { apply("", "") }) { Text(tr("Прекратить отслеживание", "Stop tracking")) }
-        }
-    }, confirmButton = {
-        TextButton(enabled = valid != null && app.isNotBlank() && s.msgAppRules[app] != AppRule.NEVER,
-            onClick = { apply(app, valid.orEmpty()) }) { Text(tr("Отслеживать", "Track")) }
-    }, dismissButton = { TextButton(onClick = close) { Text(tr("Отмена", "Cancel")) } })
 }

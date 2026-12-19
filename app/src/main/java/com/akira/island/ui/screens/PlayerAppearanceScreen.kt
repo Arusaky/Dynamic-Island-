@@ -56,6 +56,7 @@ fun PlayerAppearanceScreen(onBack: () -> Unit, initiallyExpanded: Boolean = true
                 GroupItem(Pos.Last, Icons.Rounded.Album, artworkTitle, artworkLabel(artwork),
                     color = Tile.Pink, onClick = { choice = PlayerChoice.ARTWORK }) { Arrow() }
             }
+            LyricsOptions()
         } else {
             val showInfo = s.compactTrackInfo != CompactTrackInfo.NONE
             val minimumWidth = maxOf(120, ceil(s.widthDp + s.activeWidth).toInt()).coerceAtMost(400)

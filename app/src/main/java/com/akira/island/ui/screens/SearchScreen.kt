@@ -54,6 +54,7 @@ fun SearchScreen(query: String, onQuery: (String) -> Unit, onBack: () -> Unit, o
 
 private fun searchCatalog(): List<SearchItem> {
     val appearance = tr("Оформление", "Appearance")
+    val diagnostics = tr("Диагностика", "Diagnostics")
     val features = tr("Функции", "Features")
     return listOf(
         SearchItem(tr("Положение и размер", "Position and size"), appearance, Screen.SIZE, "камера вырез капля отступ сверху смещение notch camera ширина высота top offset position width height"),
@@ -83,7 +84,9 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Компактный счётчик", "Compact count"), features, Screen.NOTIFICATIONS, "число уведомлений значок compact notification count icon"),
         SearchItem(tr("Тихие уведомления", "Silent notifications"), features, Screen.NOTIFICATIONS, "Snapchat Instagram messages уведомления нет не приходят minimized silent"),
         SearchItem(tr("Приложения", "Apps"), features, Screen.NOTIF_APPS, "уведомления всегда никогда исключения applications notifications always never"),
-        SearchItem(tr("Почему не показано", "Why it didn't show"), features, Screen.NOTIF_DIAG, "диагностика журнал сообщения пропуски notification diagnosis missing"),
+        SearchItem(diagnostics, tr("О приложении", "About"), Screen.DIAGNOSTICS, "плеер последняя команда навигация оплата уведомления player last command navigation payment"),
+        SearchItem(tr("Рейсы и матчи", "Flights and scores"), features, Screen.CARDS, "рейс выход табло матч спорт flight gate match score"),
+        SearchItem(tr("Почему не показано", "Why it didn't show"), diagnostics, Screen.NOTIF_DIAG, "диагностика журнал сообщения пропуски notification diagnosis missing"),
         SearchItem(tr("События", "Events"), features, Screen.EVENTS, "батарея зарядка wifi bluetooth наушники кейс VPN USB отладка hotspot headphones case battery charging debugging"),
         SearchItem(tr("Показ событий", "Event display"), features, Screen.EVENTS, "длительность задержка duration delay timeout"),
         SearchItem(tr("Поведение", "Behavior"), features, Screen.BEHAVIOR, "скрывать AOD блокировка расписание источник игры альбомная landscape games lockscreen schedule visibility source"),
@@ -94,7 +97,7 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Удалить уведомление", "Dismiss notification"), features, Screen.GESTURES, "удаление жест долгое нажатие dismiss delete notification long press"),
         SearchItem(tr("Жесты", "Gestures"), features, Screen.GESTURES, "нажатие свайп двойное вибрация gesture swipe tap double haptics"),
         SearchItem(tr("Прокрутить наверх", "Scroll to top"), features, Screen.GESTURES, "прокрутка начало страницы список gesture scroll page list top"),
-        SearchItem(tr("Текст песен", "Lyrics"), features, Screen.LYRICS, "Spotify синхронизация задержка lyrics synchronization offset"),
+        SearchItem(tr("Текст песен", "Lyrics"), appearance, Screen.PLAYER_LOOK, "Spotify синхронизация задержка lyrics synchronization offset"),
         SearchItem(tr("Системные плашки", "System banners"), features, Screen.BANNERS, "дубли уведомлений heads up duplicate notifications"),
         SearchItem(tr("Дополнительная панель", "Extra controls"), features, Screen.EXTRAS, "ярлыки контакты погода шаги часы громкость яркость weather steps clock shortcuts contacts volume brightness"),
         SearchItem(tr("Сводка", "Brief"), features, Screen.EXTRAS, "часы дата шаги погода страницы clock date steps weather pages"),
@@ -102,6 +105,6 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Разрешения", "Permissions"), features, Screen.PERMISSIONS, "доступ специальные возможности запрещено accessibility restricted settings permission"),
         SearchItem(tr("Не выгружать остров", "Keep the island running"), features, Screen.KEEPALIVE, "фон перезапуск остановка батарея background restart crash battery"),
         SearchItem(tr("Банки", "Banks"), features, Screen.BANKS, "банк не открывается bank blocked accessibility"),
-        SearchItem(tr("Диагностика оплаты", "Payment diagnostics"), features, Screen.PAYDIAG, "NFC оплата перевод Т-Банк Belkart payment transfer"),
+        SearchItem(tr("Диагностика оплаты", "Payment diagnostics"), diagnostics, Screen.PAYDIAG, "NFC оплата перевод Т-Банк Belkart payment transfer"),
     )
 }

@@ -40,6 +40,17 @@ internal object FollowParser {
         return if (a == b) null else "$a $b"
     }
 
+    fun detectFlight(text: String, old: Followed.Flight?, posted: Long): Followed.Flight? {
+        val fields = gate.replace(time.replace(text, " "), " ")
+        val candidate = otherFlight.findAll(fields).mapNotNull { code(it.value) }.distinct().singleOrNull() ?: return null
+        return flight(candidate, text, old, posted)
+    }
+
+    fun detectGame(text: String): Followed.Game? {
+        val (home, away) = scoreboard.find(text)?.destructured ?: return null
+        return game("$home $away", text)
+    }
+
     fun flight(selection: String, text: String, old: Followed.Flight?, posted: Long): Followed.Flight? {
         val code = code(selection) ?: return null
         val selected = Regex("(?i)\\b" + code.replace(" ", "\\s?") + "\\b")

@@ -470,7 +470,9 @@ fun IslandOverlay(
     LaunchedEffect(focusGone) { if (focusGone) Controls.collapse() }
 
     // «Сворачивать раскрытый остров»: если его столько секунд не трогают, он сворачивается сам
-    LaunchedEffect(showExpanded, s.autoCollapseSec) {
+    val clockInput by IslandBus.clockInput.collectAsState()
+    LaunchedEffect(showExpanded, s.autoCollapseSec, clockInput) {
+        if (clockInput != null) return@LaunchedEffect
         val limit = s.autoCollapseSec * 1000L
         if (!showExpanded || limit <= 0) return@LaunchedEffect
         val opened = SystemClock.elapsedRealtime()

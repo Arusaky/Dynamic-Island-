@@ -147,25 +147,6 @@ object UpdateChecker {
         extraMs = 2_000,
     )
 
-    /** «Примеры» → «Обновление»: та же карточка, что придёт с новой версией, только понарошку. */
-    fun showDemo(context: Context) {
-        if (download.value !is DownloadState.Idle) return
-        val version = currentVersion(context)
-        IslandBus.post(
-            Notice(
-                title = tr("Пример обновления", "Sample update"),
-                icon = Ios.load(context, R.drawable.ios_download),
-                tint = Tints.Lavender,
-                caption = tr("Пример: так придёт новая версия", "Example: a new version arrives"),
-                style = NoticeStyle.UPDATE,
-                appIcon = com.akira.island.service.NotificationIcons.load(context, context.packageName),
-                update = Release(version, "", DEMO_APK, "", 0L),
-                openPkg = context.packageName,
-                extraMs = 3_500,
-            ),
-        )
-    }
-
     /** Имя скачанного APK: по версии, без лишних символов из тега. */
     private fun apkName(version: String) = "DynamicIsland-${version.filter { it.isLetterOrDigit() || it == '.' }}.apk"
 

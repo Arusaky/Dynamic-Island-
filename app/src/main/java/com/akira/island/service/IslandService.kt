@@ -130,7 +130,7 @@ class IslandService : AccessibilityService() {
     private var alerting = false
     private var wakeBlocked = false
     private var lastScreenOn = true
-    private var replySince = 0L
+    private var inputSince = 0L
     @Volatile private var imeSnapshot = ImeSnapshot(0L, emptySet())
 
     private var tiltOn = false
@@ -284,13 +284,14 @@ class IslandService : AccessibilityService() {
             }
         }
 
-        // Пока вводят ответ на уведомление, окну нужен фокус, иначе клавиатура не покажется
+        // Only the active editor needs a focusable overlay window.
         scope.launch {
-            IslandBus.reply.collect {
-                keyboardSeen = false
-                replySince = SystemClock.elapsedRealtime()
-                setInputFocus(it != null)
-            }
+            combine(IslandBus.reply, IslandBus.clockInput) { reply, field -> reply != null || field != null }
+                .distinctUntilChanged().collect { editing ->
+                    keyboardSeen = false
+                    inputSince = SystemClock.elapsedRealtime()
+                    setInputFocus(editing)
+                }
         }
         // Звонит таймер, будильник «Часов» или входящий вызов: экран включается и не гаснет, пока звонит
         scope.launch {
@@ -311,7 +312,7 @@ class IslandService : AccessibilityService() {
             }
         }
         // Телефон заблокировали — отвечать с экрана блокировки нельзя
-        scope.launch { IslandBus.locked.collect { if (it) { IslandBus.reply.value = null; scrollToTop?.cancel() } } }
+        scope.launch { IslandBus.locked.collect { if (it) { endTextInput(); scrollToTop?.cancel() } } }
         scope.launch { IslandBus.keyguard.collect { if (it) scrollToTop?.cancel() } }
 
         // Новая версия на GitHub: проверка сама ограничена разом в 3 часа, здесь только будим её
@@ -429,8 +430,8 @@ class IslandService : AccessibilityService() {
         val drawRoot = object : FrameLayout(this) {
             // Пока вводят ответ, окно острова в фокусе и «Назад» приходит сюда: закрываем ввод, а не глотаем жест
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-                if (event.keyCode == KeyEvent.KEYCODE_BACK && IslandBus.reply.value != null) {
-                    if (event.action == KeyEvent.ACTION_UP) IslandBus.reply.value = null
+                if (event.keyCode == KeyEvent.KEYCODE_BACK && editingText) {
+                    if (event.action == KeyEvent.ACTION_UP) endTextInput()
                     return true
                 }
                 return super.dispatchKeyEvent(event)
@@ -498,11 +499,11 @@ class IslandService : AccessibilityService() {
      * его закрывает «Назад» (клавиатура прячется) или смахивание плашки вверх.
      */
     private fun onOutsideTouch() {
-        val replyOpen = IslandBus.reply.value != null
+        val replyOpen = editingText
         when (com.akira.island.core.outsideTouchDecision(IslandBus.expanded.value, IslandBus.messageDetail.value,
             replyOpen, replyOpen && keyboardShown(), SettingsRepo.current.keepExpandedOnOutsideTouch)) {
             com.akira.island.core.OutsideTouchDecision.KEEP -> Unit
-            com.akira.island.core.OutsideTouchDecision.CLOSE_REPLY -> IslandBus.reply.value = null
+            com.akira.island.core.OutsideTouchDecision.CLOSE_REPLY -> endTextInput()
             com.akira.island.core.OutsideTouchDecision.COLLAPSE -> {
                 IslandBus.messageDetail.value = false
                 Controls.collapse()
@@ -792,6 +793,13 @@ class IslandService : AccessibilityService() {
         }
     }
 
+    private val editingText get() = IslandBus.reply.value != null || IslandBus.clockInput.value != null
+
+    private fun endTextInput() {
+        IslandBus.reply.value = null
+        IslandBus.clockInput.value = null
+    }
+
     private fun setInputFocus(on: Boolean) {
         val view = display ?: return
         val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -889,7 +897,7 @@ class IslandService : AccessibilityService() {
         if (open != IslandBus.shadeOpen.value) {
             IslandBus.shadeOpen.value = open
             if (open && collapseOnShade) {
-                IslandBus.reply.value = null
+                endTextInput()
                 Controls.collapse()
             }
         }
@@ -942,7 +950,7 @@ class IslandService : AccessibilityService() {
         val foregroundChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
             AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED
         val checkForeground = !IslandBus.keyguard.value && (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)
-        if (!checkShade && !checkForeground && IslandBus.reply.value == null) return
+        if (!checkShade && !checkForeground && !editingText) return
         withWindowSnapshot { openWindows ->
             if (checkShade) updateShadeState(openWindows, settings.collapseOnShade)
             if (checkForeground) {
@@ -952,12 +960,12 @@ class IslandService : AccessibilityService() {
                     if (pkg != IslandBus.foregroundPackage.value) updateForeground(pkg, cls)
                 }
             }
-            if (IslandBus.reply.value == null) return
+            if (!editingText) return
             if (keyboardShown(openWindows)) {
                 keyboardSeen = true
-            } else if (keyboardSeen && SystemClock.elapsedRealtime() - replySince > 1000) {
+            } else if (keyboardSeen && SystemClock.elapsedRealtime() - inputSince > 1000) {
                 // Первую секунду не смотрим: клавиатура другого приложения может спрятаться перед нашей
-                IslandBus.reply.value = null
+                endTextInput()
             }
         }
     }

@@ -65,6 +65,8 @@ object IslandBus {
     val unread = MutableStateFlow<List<InboxItem>>(emptyList())
     val inbox = MutableStateFlow<List<InboxItem>>(emptyList())
     /** Идёт ввод ответа на уведомление: окну острова нужен фокус, чтобы показать клавиатуру */
+    // A field owns focus only while its editor is visible. Never store the entered text here.
+    val clockInput = MutableStateFlow<Any?>(null)
     val reply = MutableStateFlow<ReplyState?>(null)
     /** Обе оси наклона от -1 до 1, в координатах острова. */
     val glassTilt = MutableStateFlow(GlassTilt.Zero)

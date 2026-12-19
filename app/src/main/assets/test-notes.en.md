@@ -1,5 +1,10 @@
 ## New in this test build
 
+• Create, name and manage multiple timers inside the expanded island. Tap a running timer’s name to manage timers.
+• Set alarm time, label and repeat days in the island, then confirm in Clock.
+• Flights and scores are detected from supported notifications. Choose a source in Dynamic cards.
+• Weather and event settings now focus on configuration. Find lyrics in the expanded player settings and diagnostics under About.
+• Examples only show previews. They no longer start timers or post notifications.
 • Expanding a Fluid Milk notification now keeps the conversation and actions in the drop below the island.
 • The island keeps its height when music or a timer starts. Two activities can now appear as a compact pair.
 • Updated calls, playback, notifications, clocks and trip cards. The flashlight retains its adjustable beam and brightness gauge.

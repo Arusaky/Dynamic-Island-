@@ -47,11 +47,9 @@ import com.akira.island.data.SettingsRepo
 import com.akira.island.island.Act
 import com.akira.island.island.PreviewScene
 import com.akira.island.service.ConnectionEvent
-import com.akira.island.service.HotspotMonitor
 import com.akira.island.service.HotspotStatus
 import com.akira.island.service.LOW_BATTERY_THRESHOLD
 import com.akira.island.service.SystemEventNotices
-import com.akira.island.service.SystemEventObservation
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupSlider
 import com.akira.island.ui.GroupToggle
@@ -72,8 +70,6 @@ fun EventsScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val notices = remember(context) { SystemEventNotices(context) }
     val s by SettingsRepo.state.collectAsState()
-    val readings by SystemEventObservation.state.collectAsState()
-    val hotspot by HotspotMonitor.state.collectAsState()
     var example by remember { mutableStateOf(EventExample(ConnectionEvent.VPN.notice(true))) }
     var playback by remember { mutableIntStateOf(0) }
     var pendingExample by remember { mutableStateOf<EventExample?>(null) }
@@ -152,13 +148,8 @@ fun EventsScreen(onBack: () -> Unit) {
                 s.evHotspot, color = Tile.Connection) { on -> set { copy(evHotspot = on) } }
         }
         HeadsetBatteryExamples(selectExample)
-        if (!readings.observing) SettingsHint(strings.getString(R.string.events_inactive))
-        EventReading(ConnectionEvent.VPN, readings.vpn, readings.observing, selectExample)
-        EventReading(ConnectionEvent.HOTSPOT, readings.hotspot, readings.observing, selectExample)
-        if (s.evHotspot && hotspot.enabled == true) SettingsHint(hotspot.clients?.let {
-            strings.getString(R.string.events_clients, it)
-        } ?: strings.getString(R.string.events_clients_unknown))
-        if (readings.observing && readings.hotspot == null) SettingsHint(strings.getString(R.string.events_hotspot_unavailable))
+        EventSample(ConnectionEvent.VPN, selectExample)
+        EventSample(ConnectionEvent.HOTSPOT, selectExample)
 
         SectionHeader(strings.getString(R.string.events_modes))
         Group {
@@ -180,8 +171,8 @@ fun EventsScreen(onBack: () -> Unit) {
         GroupToggle(Pos.Single, Icons.Rounded.DeveloperMode, strings.getString(R.string.events_adb),
             strings.getString(R.string.events_adb_hint),
             s.evDebugging, color = Tile.Gray) { on -> set { copy(evDebugging = on) } }
-        EventReading(ConnectionEvent.USB_DEBUG, readings.usbDebug, readings.observing, selectExample)
-        EventReading(ConnectionEvent.WIRELESS_DEBUG, readings.wirelessDebug, readings.observing, selectExample)
+        EventSample(ConnectionEvent.USB_DEBUG, selectExample)
+        EventSample(ConnectionEvent.WIRELESS_DEBUG, selectExample)
 
         SectionHeader(strings.getString(R.string.events_payments))
         Group {
@@ -215,18 +206,13 @@ fun EventsScreen(onBack: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EventReading(kind: ConnectionEvent, value: Boolean?, observing: Boolean, onExample: (Notice) -> Unit) {
+private fun EventSample(kind: ConnectionEvent, onExample: (Notice) -> Unit) {
     val strings = settingsStrings()
-    val state = when {
-        !observing -> R.string.events_reading_inactive
-        value == true -> R.string.events_reading_on
-        value == false -> R.string.events_reading_off
-        else -> R.string.events_reading_unknown
-    }
+    var enabled by remember(kind) { mutableStateOf(false) }
     FlowRow(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(kind.title + " · " + strings.getString(state), color = Ui.Sub,
+        Text(kind.title, color = Ui.Sub,
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.align(Alignment.CenterVertically))
-        TextButton(onClick = { onExample(kind.notice(value != true)) },
+        TextButton(onClick = { enabled = !enabled; onExample(kind.notice(enabled)) },
             modifier = Modifier.align(Alignment.CenterVertically).heightIn(min = 48.dp)) {
             Text(strings.getString(R.string.events_example))
         }
