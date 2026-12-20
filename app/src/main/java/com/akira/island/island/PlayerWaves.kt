@@ -3,6 +3,7 @@ package com.akira.island.island
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,9 @@ internal fun DrawScope.drawPlayerWave(progress: Float, color: Color, dragging: B
 
 /** Dimmed artwork for Waves. The normal player gradient and its touch layer can still draw above it. */
 @Composable
-internal fun wavesArtworkBackdrop(art: ImageBitmap?, animate: Boolean, rotation: Int): Modifier {
+internal fun wavesArtworkBackdrop(
+    art: ImageBitmap?, animate: Boolean, rotation: Int, opening: State<Float>? = null,
+): Modifier {
     if (art == null) return Modifier
     val change = remember { Animatable(1f) }
     var shown by remember { mutableStateOf(art) }
@@ -79,9 +82,11 @@ internal fun wavesArtworkBackdrop(art: ImageBitmap?, animate: Boolean, rotation:
         )
         onDrawBehind {
             if (size.width < 1f || size.height < 1f) return@onDrawBehind
-            previous?.let { drawCroppedCover(it, 1f, rotation) }
-            drawCroppedCover(shown, change.value, rotation)
-            drawRect(shade)
+            val opacity = playerBackdropInk(opening?.value ?: 1f)
+            if (opacity <= 0f) return@onDrawBehind
+            previous?.let { drawCroppedCover(it, opacity, rotation) }
+            drawCroppedCover(shown, change.value * opacity, rotation)
+            drawRect(shade, alpha = opacity)
         }
     }
 }

@@ -20,7 +20,6 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -35,6 +34,7 @@ import androidx.compose.ui.graphics.drawscope.DrawStyle
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -105,6 +105,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -170,6 +171,7 @@ private data class Frame(
     val packageName: String?,
     val presentation: String?,
     val paired: Boolean = false,
+    val compactBubbleSpace: Dp = 0.dp,
 )
 
 private fun Act.motionFrame(expanded: Boolean): Frame {
@@ -652,6 +654,8 @@ internal fun IslandRow(
         primary !is Act.Idle && !primary.transient && !primary.urgent && primary.id !in LocalQuiet.current &&
         !(s.minimalCamera && landscape) &&
         !(primary is Act.MediaA && s.compactTrackInfo != CompactTrackInfo.NONE)
+    val reserveBubble = paired || (primary is Act.MediaA && !showExpanded && bubbleVisible &&
+        s.compactTrackInfo != CompactTrackInfo.NONE)
     val reportCompactWidth: (Int) -> Unit = remember { { compactWidth.intValue = it } }
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
@@ -659,16 +663,13 @@ internal fun IslandRow(
             BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow,
-                paired = paired)
+                paired = paired, compactBubbleSpace = if (reserveBubble) bubbleDiameter + 6.dp else 0.dp)
         },
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
         val offset = s.offsetXDp.dp.roundToPx()
-        val reserveBubble = paired || (primary is Act.MediaA && !showExpanded && bubbleVisible &&
-            s.compactTrackInfo != CompactTrackInfo.NONE)
-        val bubbleSpace = if (reserveBubble) (bubbleDiameter + 6.dp).roundToPx() else 0
         val maxBodyWidth = if (wrapPreview || !constraints.hasBoundedWidth) Constraints.Infinity
-            else islandBodyWidthLimit(constraints.maxWidth, pad, bubbleSpace)
+            else islandBodyWidthLimit(constraints.maxWidth, pad, 0)
         val loose = Constraints(maxWidth = maxBodyWidth, maxHeight = constraints.maxHeight)
         val dy = drop.value.roundToPx().coerceAtLeast(0)
         val bodyMaxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - dy).coerceAtLeast(0) else Constraints.Infinity
@@ -783,6 +784,7 @@ internal fun IslandBody(
     rotation: Int = 0,
     belowStatusBar: Boolean = false,
     paired: Boolean = false,
+    compactBubbleSpace: Dp = 0.dp,
 ) {
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
@@ -817,25 +819,31 @@ internal fun IslandBody(
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
     // Скругление читается при рисовании: кадр раскрытия перерисовывает рамку и стекло, а не пересобирает остров
-    val corner = animateDpAsState(cornerTarget, islandSpec(s, settle = !expanded), label = "corner")
+    val liquid = s.liquidExpand && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
+    val corner = animateDpAsState(cornerTarget,
+        if (liquid) liquidSpec(s, opening = expanded) else islandSpec(s, settle = !expanded), label = "corner")
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
-    val scene = primary.motionFrame(expanded).copy(paired = paired)
+    val scene = primary.motionFrame(expanded).copy(paired = paired, compactBubbleSpace = compactBubbleSpace)
     // An in-flight press or drag belongs to the card and phase on which it began.
     // In particular, never turn a press on a countdown into an alarm acknowledgement.
     val gestureNotice = (primary as? Act.NoticeA)?.n?.id
     val frames = updateTransition(scene, label = "island")
-    val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { expanded && s.playerGradient && !calibrating }
-    val playerLightActive = gradientMedia != null
+    // Keep the same playhead through a quick reversal. Only draw/layer code reads each tick.
+    val opening = if (liquid) frames.animateFloat(
+        transitionSpec = { liquidSpec(s, opening = targetState.expanded) }, label = "liquidOpen"
+    ) { if (it.expanded) 1f else 0f } else null
+    val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { (expanded || liquid) && s.playerGradient && !calibrating }
+    val playerLightActive = expanded && gradientMedia != null
     val playerTouch = remember(playerLightActive) { mutableStateOf(PlayerLightTouch()) }
     val cardRotation = if (s.expandStyle == ExpandStyle.SOFT &&
         (frames.currentState.expanded || frames.targetState.expanded)) rotation else 0
     val waveArtwork = (primary as? Act.MediaA)?.m?.art?.takeIf {
-        expanded && !calibrating && s.playerStyle == PlayerStyle.WAVES
+        (expanded || liquid && (frames.currentState.expanded || frames.isRunning)) && !calibrating && s.playerStyle == PlayerStyle.WAVES
     }
-    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = !s.reduceEffects, rotation = cardRotation)
-        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = cardRotation))
-    val playerHighlight = if (gradientMedia != null)
+    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = !s.reduceEffects, rotation = cardRotation, opening = opening)
+        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = cardRotation, opening = opening))
+    val playerHighlight = if (expanded && gradientMedia != null)
         Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
     // Свечение цвета обложки, пока играет музыка («Эффекты»): с треком цвет плавно меняется, с паузой гаснет
@@ -872,7 +880,7 @@ internal fun IslandBody(
     val jellyX = remember { Animatable(1f) }
     val jellyY = remember { Animatable(1f) }
     var firstRun by remember { mutableStateOf(true) }
-    val elastic = !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
+    val elastic = !liquid && !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
     LaunchedEffect(expanded, elastic) {
         if (firstRun || !elastic) {
             firstRun = false
@@ -1108,8 +1116,7 @@ internal fun IslandBody(
             }),
     ) {
         // Keep live updates such as track position in the same scene.
-        val liquid = s.liquidExpand && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
-        val viewport = remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+        val viewport = remember { mutableStateOf(IntSize.Zero) }
         frames.AnimatedContent(
             modifier = if (liquid) Modifier.onSizeChanged { viewport.value = it } else Modifier,
             contentAlignment = Alignment.TopCenter,
@@ -1133,7 +1140,11 @@ internal fun IslandBody(
                 change.using(SizeTransform(clip = true) { _, _ ->
                     // A new compact activity can replace the target before the island has finished closing.
                     // Settle without a bounce so the shape cannot shrink through the compact capsule.
-                    if (softCard) softExpansionSpec(s, resizing) else islandSpec(s, settle = !targetState.expanded)
+                    when {
+                        liquid && resizing -> liquidSpec(s, opening = targetState.expanded)
+                        softCard -> softExpansionSpec(s, resizing)
+                        else -> islandSpec(s, settle = !targetState.expanded)
+                    }
                 })
             },
         ) { frame ->
@@ -1141,13 +1152,22 @@ internal fun IslandBody(
             val reportWidth = if (frame == scene && !frame.expanded && onCompactWidth != null)
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
+                opening != null -> liquidFlow(frame.expanded, opening, viewport, s,
+                    alignCover = act is Act.MediaA && !frame.paired && rotation == 0 && !s.activityQueue)
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
-                liquid -> liquidFlow(frame, frames, viewport, s)
                 s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
                 s.notch || s.expandStyle == ExpandStyle.INSTANT || s.expandStyle == ExpandStyle.HYPEROS -> Modifier
                 else -> classicFlow(s)
             }
-            val fitAtCamera = if (frame.expanded && s.expandStyle == ExpandStyle.SOFT) Modifier.layout { measurable, constraints ->
+            // Reserve room only in the compact layout. Applying this to the parent
+            // reflows the outgoing player on the very first frame of a collapse.
+            val fitAtCamera = if (!frame.expanded && frame.compactBubbleSpace > 0.dp) Modifier.layout { measurable, constraints ->
+                val width = if (constraints.hasBoundedWidth)
+                    islandBodyWidthLimit(constraints.maxWidth, 0, frame.compactBubbleSpace.roundToPx()).coerceAtLeast(constraints.minWidth)
+                else constraints.maxWidth
+                val capsule = measurable.measure(constraints.copy(maxWidth = width))
+                layout(capsule.width, capsule.height) { capsule.place(0, 0) }
+            } else if (frame.expanded && s.expandStyle == ExpandStyle.SOFT) Modifier.layout { measurable, constraints ->
                 val width = if (constraints.hasBoundedWidth) {
                     val minimum = (if (rotation == 0) 240.dp else 180.dp).roundToPx()
                     softExpansionWidth(constraints.maxWidth, s.offsetXDp.dp.roundToPx(), minimum)
@@ -1245,33 +1265,35 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
     return Modifier.graphicsLayer { blurLayer(blur.value, blurCache) }
 }
 
-/** Fit the entire foreground, including the bottom controls, inside the current animated bounds. */
-internal fun liquidScale(width: Float, height: Float, viewportWidth: Int, viewportHeight: Int): Float {
-    if (width <= 0f || height <= 0f || viewportWidth <= 0 || viewportHeight <= 0) return 1f
-    return minOf(1f, viewportWidth / width, viewportHeight / height)
-}
-
 @Composable
 private fun AnimatedVisibilityScope.liquidFlow(
-    frame: Frame, frames: Transition<Frame>, viewport: State<androidx.compose.ui.unit.IntSize>, s: IslandSettings,
+    card: Boolean, opening: State<Float>, viewport: State<IntSize>, s: IslandSettings, alignCover: Boolean,
 ): Modifier {
-    val opening = frames.targetState.expanded
-    val resizing = frames.currentState.expanded != opening
     val blurCache = remember { BlurEffectCache() }
+    val leading = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
+    // A child transition keeps the outgoing layer alive and handles compact-to-compact changes.
     val presence = transition.animateFloat({
-        if (s.softExpansion && resizing) softExpansionSpec(s) else islandSpec(s, settle = !opening)
+        liquidSpec(s, opening = targetState == EnterExitState.Visible && card)
     }, label = "liquidForeground") { if (it == EnterExitState.Visible) 1f else 0f }
-    // Read the measured SizeTransform in the layer, without recomposing the player on each frame.
     return Modifier.graphicsLayer {
         val box = viewport.value
-        val scale = liquidScale(size.width, size.height, box.width, box.height)
+        val open = opening.value.coerceIn(0f, 1f)
+        val ink = if (card) cardInk(open) else minOf(compactInk(open), presence.value.coerceIn(0f, 1f))
+        // The small glyphs follow the growing capsule, then give way to a uniformly
+        // scaled card. Keep spare height balanced around the controls on rebound.
+        val scale = liquidScale(size.width, size.height, box.width, box.height,
+            maxScale = if (card) 1f else 1f + .38f * open)
         scaleX = scale
         scaleY = scale
         transformOrigin = TransformOrigin(0.5f, 0f)
-        val p = presence.value.coerceIn(0f, 1f)
-        alpha = if (frame.expanded) p * (2f - p) else if (resizing) p * p else p
-        val blur = if (!s.fxBlur) 0f else if (resizing) 1.5f else 6f
-        blurLayer(blur * (1f - p) * (1f - p), blurCache)
+        // The album cover is at the leading edge of both layouts. Use spare
+        // width to bring the two covers together, then ease back to center.
+        val handoff = if (alignCover) 1f - open.phase(.18f, .60f) else 0f
+        translationX = if (card) leading * (box.width - size.width * scale).coerceAtLeast(0f) * .4f * handoff else 0f
+        translationY = (box.height - size.height * scale).coerceAtLeast(0f) * .5f * (1f - handoff)
+        alpha = ink
+        val blur = if (!s.fxBlur || ink <= 0f) 0f else if (card) 3.5f else 5f
+        blurLayer(blur * (1f - ink) * (1f - ink), blurCache)
     }
 }
 

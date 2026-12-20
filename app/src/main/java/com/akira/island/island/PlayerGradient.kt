@@ -91,6 +91,7 @@ internal fun playerGradient(
     glass: Boolean,
     animated: Boolean,
     rotation: Int = 0,
+    opening: State<Float>? = null,
 ): Modifier {
     val colors = remember(media?.accent, media?.artworkSecondaryAccent) {
         media?.let { playerGradientColors(it.accent, it.artworkSecondaryAccent) }
@@ -107,10 +108,13 @@ internal fun playerGradient(
         spec,
         label = "player gradient highlight",
     )
-    val visible by remember(main, highlight) {
-        derivedStateOf { main.value.alpha > 0.001f || highlight.value.alpha > 0.001f }
+    val visible by remember(main, highlight, opening) {
+        derivedStateOf {
+            (opening == null || opening.value > .08f) &&
+                (main.value.alpha > 0.001f || highlight.value.alpha > 0.001f)
+        }
     }
-    if (!visible && colors == null) return Modifier
+    if (!visible && (colors == null || opening != null)) return Modifier
 
     val time = rememberFxClock(animated && media?.playing == true)
     return Modifier.drawWithCache {
@@ -132,10 +136,12 @@ internal fun playerGradient(
             radius = radius,
         )
         onDrawBehind {
-            drawRect(vertical)
+            val opacity = playerBackdropInk(opening?.value ?: 1f)
+            if (opacity <= 0f) return@onDrawBehind
+            drawRect(vertical, alpha = opacity)
             val center = screenToCameraPosition(playerAmbientPosition(time.value), rotation)
             translate(size.width * center.x, size.height * center.y) {
-                drawCircle(halo, center = Offset.Zero, radius = radius, alpha = 0.69f)
+                drawCircle(halo, center = Offset.Zero, radius = radius, alpha = 0.69f * opacity)
             }
         }
     }

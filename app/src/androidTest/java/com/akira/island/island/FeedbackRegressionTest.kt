@@ -222,6 +222,93 @@ class FeedbackRegressionTest {
         }
     }
 
+    @Test fun fluidHistoryMovesTheLatestMessageWithoutDroppingTheTouchRegion() {
+        val message = AppMessage("chat", "sample.chat", "Messages", "Latest", null, null, null,
+            history = listOf("First", "Second", "Third", "Latest"))
+        val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        val s = IslandSettings(messageStyle = MessageStyle.MILK, tapAction = TapAction.EXPAND,
+            reduceEffects = false, expandStyle = ExpandStyle.SOFT, durationPercent = 35)
+        val regions = mutableListOf<Rect>()
+        compose.runOnUiThread {
+            IslandBus.notice.value = notice
+            IslandBus.messageDetail.value = false
+        }
+        content { MilkBanner(notice, s, Rect.Zero, { regions.add(it) }) }
+        val latest = compose.onNodeWithText("Latest", useUnmergedTree = true)
+        val banner = compose.onNodeWithTag("milk-banner", useUnmergedTree = true)
+        fun top(): Float {
+            val text = latest.assertIsDisplayed().fetchSemanticsNode().boundsInWindow
+            val box = banner.fetchSemanticsNode().boundsInWindow
+            assertTrue(text.bottom <= box.bottom && text.height > 0f)
+            return text.top
+        }
+        val closed = top()
+        compose.runOnIdle { regions.clear() }
+        compose.mainClock.autoAdvance = false
+        try {
+            latest.performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(96)
+            val midway = top()
+            assertTrue(midway > closed + 1f)
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+            compose.mainClock.advanceTimeBy(64)
+            assertTrue(top() > closed + 1f)
+            compose.mainClock.advanceTimeBy(480)
+            assertEquals(closed, top(), 1f)
+            compose.onNodeWithText("First", useUnmergedTree = true).assertDoesNotExist()
+            compose.runOnUiThread { IslandBus.messageDetail.value = true }
+            var previous = closed
+            repeat(24) {
+                compose.mainClock.advanceTimeByFrame()
+                val current = top()
+                assertTrue("Latest message moved backwards", current >= previous - 1f)
+                previous = current
+            }
+            assertTrue(previous > midway + 1f)
+            compose.runOnIdle {
+                assertTrue(regions.size > 2)
+                assertFalse("Transient empty hit region during resize", regions.any { it.isEmpty })
+            }
+        } finally {
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun fluidLongMessageExpandsFromTheConfiguredLineLimit() {
+        val message = AppMessage("chat", "sample.chat", "Messages", "One\nTwo\nThree\nFour", null, null, null)
+        val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
+            style = NoticeStyle.MESSAGE, message = message)
+        val s = IslandSettings(messageStyle = MessageStyle.MILK, msgLines = 1,
+            reduceEffects = false, expandStyle = ExpandStyle.SOFT, durationPercent = 35)
+        compose.runOnUiThread {
+            IslandBus.notice.value = notice
+            IslandBus.messageDetail.value = false
+        }
+        content { MilkBanner(notice, s, Rect.Zero, {}) }
+        fun height() = compose.onNodeWithTag("milk-banner", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInWindow.height
+        val compact = height()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnUiThread { IslandBus.messageDetail.value = true }
+            advanceLayoutBy(32)
+            val first = height()
+            advanceLayoutBy(80)
+            val partial = height()
+            advanceLayoutBy(300)
+            val full = height()
+            assertTrue(first >= compact && first < partial && partial < full)
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+            advanceLayoutBy(400)
+            assertEquals(compact, height(), 1f)
+        } finally {
+            compose.runOnUiThread { IslandBus.messageDetail.value = false }
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun milkDetailsRemainAccessibleDuringAnOngoingCall() {
         val message = AppMessage("inline", "example.chat", "Messages", "New message", null, null, null)
         val notice = Notice("Alex", icon = Icons.Rounded.ChatBubble, tint = Tints.Blue,
@@ -460,6 +547,16 @@ class FeedbackRegressionTest {
         compose.runOnIdle { assertTrue(SettingsRepo.current.evWifi) }
     }
 
+    // SizeTransform starts after the target has been measured. Give Android
+    // a layout pass at each tick before reading onGloballyPositioned bounds.
+    private fun advanceLayoutBy(ms: Long) {
+        val end = compose.mainClock.currentTime + ms
+        while (compose.mainClock.currentTime < end) {
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+    }
+
     @Test fun softExpansionStaysAtTheCameraThroughCardChangesInEveryOrientation() {
         val expanded = mutableStateOf(false)
         val rotation = mutableIntStateOf(0)
@@ -489,10 +586,10 @@ class FeedbackRegressionTest {
             compose.mainClock.autoAdvance = false
             try {
                 compose.runOnUiThread { expanded.value = true }
-                compose.mainClock.advanceTimeBy(160)
+                advanceLayoutBy(160)
                 val opening = compose.runOnIdle { bounds.get() }
                 assertTrue("The surface grows before the transition ends", opening.size != compact.size)
-                compose.mainClock.advanceTimeBy(420)
+                advanceLayoutBy(420)
                 val timerCard = compose.runOnIdle { bounds.get() }
                 assertTrue("Expanded controls are upright at $side°", timerCard.width > timerCard.height)
 
@@ -508,18 +605,18 @@ class FeedbackRegressionTest {
                 assertAnchor(opening)
                 assertAnchor(timerCard)
                 compose.runOnUiThread { activity.value = player }
-                compose.mainClock.advanceTimeBy(96)
+                advanceLayoutBy(96)
                 val replacing = compose.runOnIdle { bounds.get() }
                 assertAnchor(replacing)
                 assertTrue("Replacing a card retains the expanded surface", replacing.width > compact.width)
-                compose.mainClock.advanceTimeBy(420)
+                advanceLayoutBy(420)
                 val playerCard = compose.runOnIdle { bounds.get() }
                 assertAnchor(playerCard)
                 assertTrue("Music and timer have different expanded dimensions", playerCard.size != timerCard.size)
 
                 compose.runOnUiThread { activity.value = timer }
                 compose.runOnUiThread { expanded.value = false }
-                compose.mainClock.advanceTimeBy(500)
+                advanceLayoutBy(500)
                 val returned = compose.runOnIdle { bounds.get() }
                 assertEquals(compact.left, returned.left, 1f)
                 assertEquals(compact.top, returned.top, 1f)
@@ -560,7 +657,7 @@ class FeedbackRegressionTest {
                 activity.value = Act.ChargingA(battery)
                 expanded.value = false
             }
-            compose.mainClock.advanceTimeBy(80)
+            advanceLayoutBy(80)
             compose.runOnUiThread { activity.value = Act.Idle }
             repeat(40) {
                 compose.mainClock.advanceTimeByFrame()

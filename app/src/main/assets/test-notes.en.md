@@ -1,5 +1,6 @@
 ## New in this test build
 
+• With liquid expansion, controls grow smoothly with the island. In Fluid Milk, earlier messages unfold above the latest one so it stays in view.
 • Create, name and manage multiple timers inside the expanded island. Tap a running timer’s name to manage timers.
 • Set alarm time, label and repeat days in the island, then confirm in Clock.
 • Flights and scores are detected from supported notifications. Choose a source in Dynamic cards.

@@ -166,8 +166,10 @@ internal fun Modifier.milkReveal(origin: Float, gap: Float, enter: () -> Float, 
         val progress = change()
         if (t < 1f) {
             val r = milkPose(t, size.width, size.height, origin, gap, density).bounds
-            translate(r.left, r.top) {
-                scale(r.width / size.width, r.height / size.height, Offset.Zero) {
+            // The liquid stretches in two axes. Keep glyphs and avatars proportional.
+            val fit = minOf(r.width / size.width, r.height / size.height)
+            translate(r.center.x - size.width * fit / 2f, r.center.y - size.height * fit / 2f) {
+                scale(fit, fit, Offset.Zero) {
                     this@onDrawWithContent.drawInk(progress)
                 }
             }
