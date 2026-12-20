@@ -190,7 +190,8 @@ fun BehaviorScreen(onBack: () -> Unit) {
         SectionHeader(tr("Когда показывать", "When to show"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Schedule, tr("Когда нет активностей", "When no activities are active"),
-                emptyLabel(s.emptyCapsule), color = Tile.Blue, onClick = { previewScene = PreviewScene.IDLE; expandedPreview = null; emptyDialog = true })
+                if (s.idleNetworkRate && !s.hideIdle) tr("Скорость сети вместо часов", "Network speed replaces the clock")
+                else emptyLabel(s.emptyCapsule), color = Tile.Blue, onClick = { previewScene = PreviewScene.IDLE; expandedPreview = null; emptyDialog = true })
             SettingsDisclosure(!s.hideIdle, s.reduceEffects) {
                 GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
                     idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
@@ -208,6 +209,9 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 sourceLabel(s.sourceVisibility), color = Tile.Blue, onClick = { sourceDialog = true })
         }
 
+        if (s.idleNetworkRate && !s.hideIdle) SettingsHint(tr(
+            "Чтобы вернуть обычный вид капсулы, выключите «Скорость сети в пустой капсуле» в динамических карточках.",
+            "Turn off idle network speed in Dynamic cards to restore your usual capsule."))
         SectionHeader(tr("Дополнительные возможности", "Additional features"))
         Group {
             GroupToggle(Pos.First, Icons.Rounded.AlarmAdd, tr("Создание будильника", "Create alarms"),
@@ -249,7 +253,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
         SectionHeader(tr("Расписание", "Schedule"))
         Group {
             GroupToggle(if (s.scheduleOn) Pos.First else Pos.Single, Icons.Rounded.Schedule, tr("По расписанию", "On a schedule"),
-                trf(
+                if (s.scheduleFrom == s.scheduleTo) tr("Весь день", "All day") else trf(
                     "Остров виден только с {0} до {1}",
                     "The island shows only from {0} to {1}", hourLabel(s.scheduleFrom), hourLabel(s.scheduleTo),
                 ),
@@ -285,6 +289,9 @@ fun BehaviorScreen(onBack: () -> Unit) {
 
         ActivityOptions(s)
 
+        if (s.hideIdle) SettingsHint(tr(
+            "Чтобы пользоваться быстрыми кнопками, выберите видимую капсулу в разделе «Когда нет активностей».",
+            "To use shortcuts, choose a visible capsule under When no activities are active."))
         // Нажатие на пустой остров: лишние кнопки убираются, а можно не раскрывать его вовсе
         SectionHeader(tr("Пустой остров по нажатию", "Tapping the empty island"))
         Group {
@@ -396,14 +403,22 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                     "Messages from Telegram, WhatsApp, email and other apps as a card in the island, like on iPhone"),
                 s.cardMessages, color = Tile.Blue) { v -> SettingsRepo.update { copy(cardMessages = v) } }
             GroupToggle(Pos.Middle, Icons.AutoMirrored.Rounded.Reply, tr("Кнопки в уведомлениях", "Notification buttons"),
-                tr("«Ответить» с вводом текста прямо в острове и «Пометить прочитанным»", "Reply with typing right in the island, and Mark as read"),
+                tr("Ответ и другие действия из новых уведомлений, если приложение их поддерживает",
+                    "Reply and other actions from new notifications when the app supports them"),
                 s.msgActions, color = Tile.Indigo) { v -> SettingsRepo.update { copy(msgActions = v) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Smartphone, tr("Из открытого приложения", "From the open app"),
+            val countOnly = s.messageStyle == MessageStyle.ICON
+            val sourcePos = if (countOnly) Pos.Last else Pos.Middle
+            if (s.hideWhenSourceOpen) GroupItem(sourcePos, Icons.Rounded.Smartphone,
+                tr("Из открытого приложения", "From the open app"),
+                tr("Скрыто в «Поведении». Нажмите, чтобы изменить правило «Когда открыто приложение».",
+                    "Hidden by Behavior. Tap to change the open app rule."),
+                color = Tile.Gray, onClick = { open(Screen.BEHAVIOR) }) { Arrow() }
+            else GroupToggle(sourcePos, Icons.Rounded.Smartphone, tr("Из открытого приложения", "From the open app"),
                 tr("Показывать и уведомления приложения, которое сейчас на экране", "Also show notifications from the app that's on screen"),
                 s.msgInApp, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(msgInApp = v) }
             }
-            GroupSlider(
+            if (!countOnly) GroupSlider(
                 Pos.Last, Icons.Rounded.FormatLineSpacing, tr("Строк текста", "Text lines"),
                 value = s.msgLines.toFloat(), range = 1f..6f, steps = 4, label = "${s.msgLines}", color = Tile.Green,
             ) { v -> SettingsRepo.update { copy(msgLines = Math.round(v)) } }
@@ -429,15 +444,16 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 color = Tile.Blue, onClick = { iconDialog = true })
             GroupItem(Pos.Middle, Icons.Rounded.Apps, shapeTitle, shapes[s.notificationShape],
                 color = Tile.Blue, onClick = { shapeDialog = true })
-            GroupToggle(Pos.Middle, Icons.Rounded.ChatBubble, tr("Значок непрочитанных", "Unread badge"),
+            val positionAvailable = s.messageIconMode != MessageIconMode.NONE && s.messageStyle != MessageStyle.ICON
+            GroupToggle(if (positionAvailable) Pos.Middle else Pos.Last, Icons.Rounded.ChatBubble, tr("Значок непрочитанных", "Unread badge"),
                 tr("Нажмите значок, чтобы открыть последнее уведомление. Значок остаётся до удаления уведомления.",
                     "Tap the icon to open the latest notification. It stays until the notification is removed."),
                 s.unreadBadge, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(unreadBadge = v) }
                 if (!v) com.akira.island.core.IslandBus.unread.value = emptyList()
             }
-            GroupItem(Pos.Last, Icons.Rounded.AlignHorizontalRight, tr("Положение значка", "Icon position"),
-                "${s.notificationIconPosition.title} · ${tr("В карточке и пилюле", "In cards and pills")}",
+            if (positionAvailable) GroupItem(Pos.Last, Icons.Rounded.AlignHorizontalRight, tr("Положение значка", "Icon position"),
+                s.notificationIconPosition.title,
                 color = Tile.Purple, onClick = { iconPositionDialog = true })
         }
 
@@ -452,7 +468,11 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 color = Tile.Blue, onClick = { open(Screen.NOTIF_APPS) }) { Arrow() }
         }
 
+        if (!s.msgActions) return@Page
         SectionHeader(tr("Цвет кнопок", "Button color"))
+        if (s.messageStyle == MessageStyle.PILL || s.messageStyle == MessageStyle.ICON) {
+            SettingsHint(tr("Кнопки появятся после раскрытия сообщения.", "Buttons appear when you expand the message."))
+        }
         GroupItem(Pos.Single, Icons.Rounded.Palette, tr("Цвет кнопок", "Button color"), "${s.accentMode.title} — ${s.accentMode.hint}",
             onClick = { accentDialog = true }, color = Tile.Orange)
         if (s.accentMode == AccentMode.CUSTOM) {

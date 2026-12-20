@@ -40,9 +40,14 @@ fun GesturesScreen(onBack: () -> Unit) {
                 onClick = { dialog = Which.TAP }, color = Tile.Blue)
             GroupItem(Pos.Middle, Icons.Rounded.TouchApp, tr("Двойное нажатие", "Double tap"), s.doubleTapAction.title,
                 onClick = { dialog = Which.DOUBLE }, color = Tile.Indigo)
-            GroupItem(Pos.Last, Icons.Rounded.PanTool, tr("Долгое нажатие", "Long press"), s.longPressAction.title,
+            GroupItem(Pos.Last, Icons.Rounded.PanTool, tr("Долгое нажатие", "Long press"),
+                if (s.phoneGestures) tr("Открыть приложение для активностей. Для остальных — ", "Open app for activities. Otherwise — ") + s.longPressAction.title
+                else s.longPressAction.title,
                 onClick = { dialog = Which.LONG }, color = Tile.Orange)
         }
+        if (s.phoneGestures) SettingsHint(tr(
+            "Чтобы изменить удержание активности, отключите «Жесты как на iPhone» в разделе «Поведение».",
+            "Turn off iPhone gestures in Behavior to customize holding an activity."))
         if (s.tapAction == TapAction.SCROLL_TOP || s.doubleTapAction == TapAction.SCROLL_TOP || s.longPressAction == TapAction.SCROLL_TOP) {
             SettingsHint(tr("Работает только в приложениях, которые предоставляют прокрутку вертикальных списков. Для длинного списка может понадобиться повторить жест.",
                 "Works only in apps that expose vertical list scrolling. Long lists may need the gesture again."))
@@ -67,9 +72,9 @@ fun GesturesScreen(onBack: () -> Unit) {
     when (dialog) {
         Which.TAP -> ChoiceDialog(tr("Нажатие на уведомление", "Notification tap"), TapAction.entries, s.tapAction, { it.title },
             { v -> SettingsRepo.update { copy(tapAction = v) } }) { dialog = null }
-        Which.DOUBLE -> ChoiceDialog(tr("Двойное нажатие", "Double tap"), TapAction.entries, s.doubleTapAction, { it.title },
+        Which.DOUBLE -> ChoiceDialog(tr("Двойное нажатие", "Double tap"), TapAction.entries, s.doubleTapAction, ::gestureLabel,
             { v -> SettingsRepo.update { copy(doubleTapAction = v) } }) { dialog = null }
-        Which.LONG -> ChoiceDialog(tr("Долгое нажатие", "Long press"), TapAction.entries, s.longPressAction, { it.title },
+        Which.LONG -> ChoiceDialog(tr("Долгое нажатие", "Long press"), TapAction.entries, s.longPressAction, ::gestureLabel,
             { v -> SettingsRepo.update { copy(longPressAction = v) } }) { dialog = null }
         null -> Unit
     }
@@ -80,3 +85,7 @@ private fun swipeLabel(mode: SideSwipe): String = when (mode) {
     SideSwipe.TRACKS -> tr("Переключать треки", "Change tracks")
     SideSwipe.ACTIVITIES -> tr("Листать карточки", "Switch cards")
 }
+
+private fun gestureLabel(action: TapAction): String =
+    if (action == TapAction.DISMISS_NOTIFICATION) tr("Удалить уведомление · только для сообщений", "Dismiss notification · messages only")
+    else action.title

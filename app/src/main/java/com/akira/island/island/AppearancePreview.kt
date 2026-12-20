@@ -47,7 +47,14 @@ fun AppearancePreview(s: IslandSettings, card: Boolean, scene: PreviewScene, eve
     val media = sampleMedia.copy(playing = !s.reduceEffects)
     val timer = remember { TimerState(300_000, SystemClock.elapsedRealtime() + 192_000, pausedLeft = 192_000) }
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    val message = remember(ctx) { AppMessage("preview", "", "Messages", tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?"), null, com.akira.island.service.NotificationIcons.load(ctx, ctx.packageName), null) }
+    val message = remember(ctx, notificationStyle) {
+        val text = if (notificationStyle) tr(
+            "Привет! Я забронировала столик на семь. Встретимся у входа в парк?\nЗахвати, пожалуйста, фотоаппарат.\nДо встречи!",
+            "Hi! I booked a table for seven. Shall we meet by the park entrance?\nPlease bring the camera.\nSee you soon!"
+        ) else tr("Привет! Во сколько встречаемся?", "Hi! What time are we meeting?")
+        AppMessage("preview", "", tr("Сообщения", "Messages"), text, null,
+            com.akira.island.service.NotificationIcons.load(ctx, ctx.packageName), null)
+    }
     val icon = Ios.chatbubble
     val notice = remember(message, icon) { Notice(tr("Анна", "Anna"), icon = icon, tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message) }
     val chargingStartedAt = remember(scene) { SystemClock.elapsedRealtime() }

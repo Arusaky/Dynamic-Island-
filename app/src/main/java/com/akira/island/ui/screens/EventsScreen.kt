@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.akira.island.core.tr
 import com.akira.island.R
 import com.akira.island.core.AlarmInfo
 import com.akira.island.core.Notice
@@ -179,7 +180,7 @@ fun EventsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Nfc, strings.getString(R.string.events_pay_ready),
                 strings.getString(R.string.events_pay_ready_hint),
                 s.evPayReady, color = Tile.Blue) { set { copy(evPayReady = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.AccountBalance, strings.getString(R.string.events_pay_open),
+            if (s.evPayReady) GroupToggle(Pos.Middle, Icons.Rounded.AccountBalance, strings.getString(R.string.events_pay_open),
                 strings.getString(R.string.events_pay_open_hint),
                 s.payHintOnOpen, color = Tile.Gray) { set { copy(payHintOnOpen = it) } }
             GroupToggle(Pos.Last, Icons.Rounded.CheckCircle, strings.getString(R.string.events_paid),
@@ -187,6 +188,9 @@ fun EventsScreen(onBack: () -> Unit) {
                 s.evPaySuccess, color = Tile.Green) { set { copy(evPaySuccess = it) } }
         }
 
+        if (!s.evPayReady) SettingsHint(tr(
+            "Для подсказки при открытии банка включите «Приложите к терминалу».",
+            "Enable Hold near reader to show a hint when opening a banking app."))
         com.akira.island.face.FaceSettings(s.faceUnlockOnly) { set { copy(faceUnlockOnly = it) } }
 
         SectionHeader(strings.getString(R.string.events_other))
@@ -194,10 +198,10 @@ fun EventsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Alarm, strings.getString(R.string.events_alarm_set),
                 strings.getString(R.string.events_alarm_set_hint),
                 s.evAlarmSet, color = Tile.Orange) { set { copy(evAlarmSet = it) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Lock, strings.getString(R.string.events_lock),
+            GroupToggle(if (s.faceUnlockOnly) Pos.Last else Pos.Middle, Icons.Rounded.Lock, strings.getString(R.string.events_lock),
                 strings.getString(R.string.events_lock_hint),
                 s.evLock, color = Tile.Indigo) { set { copy(evLock = it) } }
-            GroupToggle(Pos.Last, Icons.Rounded.LockOpen, strings.getString(R.string.events_unlock),
+            if (!s.faceUnlockOnly) GroupToggle(Pos.Last, Icons.Rounded.LockOpen, strings.getString(R.string.events_unlock),
                 strings.getString(R.string.events_unlock_hint),
                 s.evUnlock, color = Tile.Purple) { set { copy(evUnlock = it) } }
         }
@@ -286,7 +290,7 @@ private fun eventExample(old: IslandSettings, current: IslandSettings, notices: 
             ?.let(::EventExample)
     old.evBrightness != current.evBrightness -> EventExample(notices.brightness(current.evBrightness))
     old.evDebugging != current.evDebugging -> EventExample(ConnectionEvent.USB_DEBUG.notice(current.evDebugging))
-    old.evPayReady != current.evPayReady || old.payHintOnOpen != current.payHintOnOpen ->
+    current.evPayReady && (old.evPayReady != current.evPayReady || old.payHintOnOpen != current.payHintOnOpen) ->
         EventExample(Act.PayA(PayReady("preview", null)))
     old.evPaySuccess != current.evPaySuccess -> EventExample(notices.paid("250 ₽"))
     old.evAlarmSet != current.evAlarmSet ->

@@ -58,10 +58,12 @@ class MilkMotionTest {
         assertEquals(MilkImpact(1f, 0f, 0f, 0f, 1f), milkImpact(1f))
     }
 
-    @Test fun classicStaysBlackAndBothGlassesUseTheExpandedTint() {
+    @Test fun allMaterialsRespectTheCardFillAndFallBackToTheIsland() {
         val s = IslandSettings(color = 0xff990000, expandedColor = 0xff331199, expandedColorEnabled = true)
-        assertEquals(Color.Black, milkBase(s.withMaterial(IslandMaterial.PLAIN)))
-        for (material in listOf(IslandMaterial.FROSTED, IslandMaterial.GLASS)) {
+        assertEquals(Color.Black, milkBase(IslandSettings()))
+        assertEquals(Color.Green, milkAccent(Color.Black, Color.Green))
+        assertEquals(Color.White, milkInk(milkAccent(Color.White, Color.White)))
+        for (material in IslandMaterial.entries) {
             assertEquals(Color(s.expandedColor), milkBase(s.withMaterial(material)))
             assertEquals(Color(s.color), milkBase(s.withMaterial(material).copy(expandedColorEnabled = false)))
         }

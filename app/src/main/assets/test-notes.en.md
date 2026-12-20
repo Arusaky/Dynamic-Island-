@@ -1,5 +1,7 @@
 ## New in this test build
 
+• Fluid notifications follow sizing, fill, icon and button color preferences, plus double tap and long press.
+• Pills respect the line limit. The compact counter can hide its icon. Settings explain which options depend on other modes.
 • Enable My timers separately from the quick timer under Behavior → Tapping the empty island.
 • Like a Fruit regains its squeeze and rebound. Spring has a quicker bounce, Soft expansion eases in gradually, and the full duration slider now works for HyperOS.
 • With liquid expansion, controls grow smoothly with the island. In Fluid Milk, earlier messages unfold above the latest one so it stays in view.

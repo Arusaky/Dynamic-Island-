@@ -231,18 +231,32 @@ fun AnimScreen(onBack: () -> Unit) {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
                 badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT }, newFeatures = NewFeature.expansion,
                 onClick = { styleDialog = true })
-            GroupSlider(
+            if (s.expandStyle != ExpandStyle.INSTANT) GroupSlider(
                 Pos.Middle, Icons.Rounded.Speed, tr("Длительность", "Duration"),
                 value = s.durationPercent.toFloat(), range = 0f..100f, label = "${s.durationPercent}%", color = Tile.Indigo,
             ) { v -> SettingsRepo.update { copy(durationPercent = v.toInt()) } }
-            ElasticityItem(Pos.Middle, s, Tile.Teal)
-            GroupToggle(Pos.Middle, Icons.Rounded.BubbleChart, tr("Жидкое раскрытие", "Liquid expansion"),
-                tr("Содержимое растёт вместе с островом", "Content grows with the island"), s.liquidExpand, color = Tile.Indigo) {
-                v -> SettingsRepo.update { copy(liquidExpand = v) }
+            if (!s.reduceEffects && !s.notch && (s.expandStyle == ExpandStyle.FRUIT || s.expandStyle == ExpandStyle.SPRING)) {
+                ElasticityItem(Pos.Middle, s, Tile.Teal)
+            }
+            if (!s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT) {
+                GroupToggle(Pos.Middle, Icons.Rounded.BubbleChart, tr("Жидкое раскрытие", "Liquid expansion"),
+                    tr("Содержимое растёт вместе с островом", "Content grows with the island"), s.liquidExpand, color = Tile.Indigo) {
+                    v -> SettingsRepo.update { copy(liquidExpand = v) }
+                }
             }
             GroupToggle(Pos.Last, Icons.Rounded.BlurOn, tr("Уменьшить эффекты", "Reduce effects"),
                 tr("Может быть полезно для не самых производительных устройств", "Can help on less powerful devices"),
                 s.reduceEffects, color = Tile.Gray) { v -> SettingsRepo.update { copy(reduceEffects = v) } }
+        }
+        when {
+            s.expandStyle == ExpandStyle.INSTANT -> SettingsHint(tr("Для настройки движения выберите стиль с анимацией.",
+                "Select an animated style to adjust motion."))
+            s.reduceEffects -> SettingsHint(tr("Упругость и жидкое раскрытие приостановлены, пока эффекты уменьшены.",
+                "Elasticity and liquid expansion are paused while effects are reduced."))
+            s.notch -> SettingsHint(tr("В режиме выреза отскок отключён.", "Bounce is off in notch mode."))
+            s.expandStyle != ExpandStyle.FRUIT && s.expandStyle != ExpandStyle.SPRING ->
+                SettingsHint(tr("Упругость доступна в стилях «Как Фрукт» и «Пружина».",
+                    "Elasticity is available with Like a Fruit and Spring."))
         }
     }
 

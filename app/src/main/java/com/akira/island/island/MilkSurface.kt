@@ -18,10 +18,19 @@ import com.akira.island.core.glassBodyDensity
 import com.akira.island.data.IslandMaterial
 import com.akira.island.data.IslandSettings
 
-internal fun milkBase(s: IslandSettings): Color = when {
-    s.material == IslandMaterial.PLAIN -> Color.Black
-    s.expandedColorEnabled -> Color(s.expandedColor)
-    else -> Color(s.color)
+internal fun milkBase(s: IslandSettings): Color =
+    Color(if (s.expandedColorEnabled) s.expandedColor else s.color)
+
+// Keep the selected hue where possible, including on pale custom surfaces.
+internal fun milkAccent(base: Color, requested: Color): Color {
+    val bg = base.luminance() + .05f
+    val fallback = milkInk(base)
+    for (step in 0..10) {
+        val candidate = if (step == 0) requested else lerp(requested, fallback, step / 10f)
+        val fg = candidate.luminance() + .05f
+        if (maxOf(bg, fg) >= 4.5f * minOf(bg, fg)) return candidate
+    }
+    return fallback
 }
 
 // Pick the higher-contrast foreground even for a custom mid-grey glass tint.
@@ -35,7 +44,7 @@ private fun Modifier.milkMaterial(s: IslandSettings, shape: Shape, tilt: () -> G
     val base = milkBase(s)
     val opacity = s.glassOpacity / 100f
     return when (s.material) {
-        IslandMaterial.PLAIN -> background(Color.Black, shape)
+        IslandMaterial.PLAIN -> background(base, shape)
         IslandMaterial.GLASS -> glassSurface(shape, base, opacity, tilt)
         IslandMaterial.FROSTED -> frostedSurface(shape, base, opacity)
     }
@@ -68,7 +77,7 @@ internal fun BoxScope.MilkSurface(
     val shape = RoundedCornerShape(MILK_CORNER_DP.dp)
     val base = milkBase(s)
     val glass = s.usesBackdropBlur
-    val fluid = if (glass) base.copy(alpha = base.alpha * glassBodyDensity(s.glassOpacity / 100f)) else Color.Black
+    val fluid = if (glass) base.copy(alpha = base.alpha * glassBodyDensity(s.glassOpacity / 100f)) else base
     val coordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestSampler by rememberUpdatedState(onBannerSampler)
     val unit = androidx.compose.ui.platform.LocalDensity.current.density

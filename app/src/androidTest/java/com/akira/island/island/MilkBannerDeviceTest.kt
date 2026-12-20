@@ -85,6 +85,59 @@ class MilkBannerDeviceTest {
         }
     }
 
+    @Test fun doubleTapAndHoldWorkIndependentlyOfSingleTap() {
+        val ctx = compose.activity
+        val message = AppMessage("gestures", "fixture", "Sample", "Open history", null, null, null)
+        val n = Notice("A", icon = Ios.load(ctx, com.akira.island.R.drawable.ios_chatbubble_ellipses),
+            tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        val previous = IslandBus.notice.value
+        val detail = IslandBus.messageDetail.value
+        val settings = IslandSettings(messageStyle = MessageStyle.MILK, reduceEffects = true,
+            tapAction = TapAction.NOTHING, doubleTapAction = TapAction.EXPAND, longPressAction = TapAction.EXPAND)
+        try {
+            compose.runOnUiThread {
+                IslandBus.notice.value = n
+                IslandBus.messageDetail.value = false
+                ctx.setContent { IslandTheme { MilkBanner(n, settings, Rect.Zero, {}) } }
+            }
+            val body = compose.onNodeWithText("Open history", useUnmergedTree = true)
+            body.performTouchInput { doubleClick() }
+            compose.runOnIdle {
+                assertTrue(IslandBus.messageDetail.value)
+                IslandBus.messageDetail.value = false
+            }
+            body.performTouchInput { longClick() }
+            compose.runOnIdle { assertTrue(IslandBus.messageDetail.value) }
+        } finally {
+            compose.runOnUiThread {
+                IslandBus.notice.value = previous
+                IslandBus.messageDetail.value = detail
+            }
+        }
+    }
+
+    @Test fun fluidWidthAndScaleAffectActualBounds() {
+        val ctx = compose.activity
+        val message = AppMessage("size", "fixture", "Sample", "One", null, null, null)
+        val n = Notice("A", icon = Ios.load(ctx, com.akira.island.R.drawable.ios_chatbubble_ellipses),
+            tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        val state = mutableStateOf(IslandSettings(messageStyle = MessageStyle.MILK, reduceEffects = true,
+            expandedWidthPercent = 100, contentScale = 100, msgActions = false))
+        compose.runOnUiThread {
+            ctx.setContent { IslandTheme { MilkBanner(n, state.value, Rect.Zero, {}, preview = true) } }
+        }
+        fun bounds() = compose.onNodeWithTag("milk-banner", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val normal = bounds()
+        compose.runOnIdle { state.value = state.value.copy(expandedWidthPercent = 60) }
+        val narrow = bounds()
+        assertTrue(narrow.width < normal.width)
+        compose.runOnIdle { state.value = state.value.copy(contentScale = 130) }
+        val larger = bounds()
+        assertEquals(narrow.width, larger.width, 1f)
+        assertTrue(larger.height > narrow.height)
+    }
+
     @Test fun failedReplyKeepsTheDraftAboveTheError() {
         val ctx = compose.activity
         val pkg = ctx.packageName

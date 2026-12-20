@@ -4,6 +4,10 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -172,10 +176,13 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val attached = !currentAnchor.isEmpty
     val top = if (attached) with(density) { currentAnchor.bottom.toDp() } else (safe - 16.dp).coerceAtLeast(0.dp)
     val y = maxOf(top + 18.dp, safe + 6.dp)
-    val ink = milkInk(milkBase(s))
+    val base = milkBase(s)
+    val ink = milkInk(base)
+    val requested = rememberAccent(s, m.accent)
+    val accent = remember(base, requested) { milkAccent(base, requested) }
     val content = if (enabled) Modifier else Modifier.clearAndSetSemantics {}
     BoxWithConstraints(Modifier.fillMaxWidth().padding(top = y), contentAlignment = Alignment.TopCenter) {
-        val width = minOf(480.dp, (maxWidth - 24.dp).coerceAtLeast(1.dp))
+        val width = expandedWidth(maxWidth, s).coerceAtLeast(1.dp)
         val anchorX = if (attached) currentAnchor.center.x else with(density) {
             (maxWidth / 2 + s.offsetXDp.dp).coerceIn(0.dp, maxWidth).toPx()
         }
@@ -192,6 +199,26 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
         val available = minOf(maxHeight, s.expandedMaxHeight.dp)
         val historyHeight = (available - 24.dp - (if (extra != null) 48.dp else 0.dp) -
             (if (s.msgActions && m.actions.any { it.isReply }) 60.dp else 0.dp)).coerceAtLeast(64.dp)
+        fun act(action: TapAction): Boolean {
+            if (!enabled || replying || !n.matchesMilkDelivery(IslandBus.notice.value)) return false
+            handleMessageTap(context, n, action)
+            return true
+        }
+        val gestures = if (!enabled || replying) Modifier else Modifier
+            .semantics(mergeDescendants = true) {
+                if (s.tapAction != TapAction.NOTHING) {
+                    val label = if (inlineDetail && s.tapAction == TapAction.EXPAND) TapAction.OPEN_APP.title else s.tapAction.title
+                    onClick(label) { act(s.tapAction) }
+                }
+                if (s.longPressAction != TapAction.NOTHING) onLongClick(s.longPressAction.title) { act(s.longPressAction) }
+            }
+            .pointerInput(n.deliveryId, s.tapAction, s.doubleTapAction, s.longPressAction) {
+                detectTapGestures(
+                    onTap = if (s.tapAction == TapAction.NOTHING) null else { _ -> act(s.tapAction) },
+                    onDoubleTap = if (s.doubleTapAction == TapAction.NOTHING) null else { _ -> act(s.doubleTapAction) },
+                    onLongPress = if (s.longPressAction == TapAction.NOTHING) null else { _ -> act(s.longPressAction) },
+                )
+            }
         Box(Modifier.width(width).testTag("milk-banner")
             .onGloballyPositioned {
                 val rect = it.boundsInWindow()
@@ -210,11 +237,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                     }) { _, dy -> drag += dy }
                 }
             }.observeMilkTouch(touch, enabled, n.deliveryId).milkPress(touch)
-            .clickable(enabled = enabled && !replying && s.tapAction != TapAction.NOTHING,
-                interactionSource = null, indication = null,
-                onClickLabel = if (inlineDetail && s.tapAction == TapAction.EXPAND) TapAction.OPEN_APP.title else s.tapAction.title) {
-                if (n.matchesMilkDelivery(IslandBus.notice.value)) handleMessageTap(context, n, s.tapAction)
-            }) {
+            .then(gestures)) {
             MilkSurface(s, origin, gap, enter, change, onBannerSampler, touch)
             val action = if (!preview && s.msgActions) m.replyAction() else null
             Column(Modifier.milkReveal(origin, gap, enter, change, old = false, switching = outgoing != null)
@@ -223,18 +246,18 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                 .then(if (showingDetail) Modifier else Modifier.animateContentSize(tween(if (instant) 0 else 240)))
                 .padding(horizontal = 16.dp, vertical = 10.dp)) {
                 val scroll = key(n.id, showingDetail) { rememberScrollState() }
-                val scrollable = if (showingDetail) Modifier.heightIn(max = historyHeight)
-                    .verticalScroll(scroll, enabled = scroll.maxValue > 0) else Modifier
+                val scrollable = Modifier.heightIn(max = historyHeight)
+                    .verticalScroll(scroll, enabled = scroll.maxValue > 0)
                 Box(scrollable) {
                     MilkSummary(n, s, ink, detail, opacity, interactive = enabled && !replying && inlineDetail,
                         reveal = if (showingDetail) reveal else null, detailMs = detailMs)
                 }
                 if (preview && s.msgActions && (previewReplyKey == null || m.key == previewReplyKey)) {
-                    Box(Modifier.arrive { milkBody(opacity()) }) { MilkSampleReply(ink) }
+                    Box(Modifier.arrive { milkBody(opacity()) }) { MilkSampleReply(accent) }
                 }
                 if (action != null) key(n.id) {
                     Column(Modifier.arrive { milkBody(opacity()) }) {
-                        MilkReply(n, m.key, action, enabled, ink, instant)
+                        MilkReply(n, m.key, action, enabled, ink, accent, instant)
                     }
                 }
                 if (extra != null) {
@@ -251,7 +274,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                                 }
                             }
                         }) {
-                            Text(extra.title, color = ink, fontSize = 14.sp, maxLines = 2,
+                            Text(extra.title, color = accent, fontSize = 14.sp, maxLines = 2,
                                 fontWeight = FontWeight.Medium, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -266,7 +289,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                     MilkSummary(old, s, ink, false, opacity)
                     if (s.msgActions && (if (preview) previewReplyKey == null || old.message?.key == previewReplyKey else old.message?.replyAction() != null)) {
                         Box(Modifier.arrive { milkBody(opacity()) * (1f - change().phase(MILK_IMPACT, .52f)) }) {
-                            MilkSampleReply(ink)
+                            MilkSampleReply(accent)
                         }
                     }
                 }
@@ -311,59 +334,74 @@ private fun MilkSummary(
         if (reveal != null) m.earlierMessages() else emptyList()
     }
     val latest = m.text.ifEmpty { m.history.lastOrNull().orEmpty() }
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp),
-        verticalAlignment = Alignment.Top) {
-        if (s.messageIconMode != MessageIconMode.NONE) {
-            Box(Modifier.heightIn(min = 52.dp).arrive { milkIcon(enter()) }, contentAlignment = Alignment.Center) {
+    val position = s.notificationIconPosition.takeUnless { s.messageIconMode == MessageIconMode.NONE }
+    Scaled(s.contentScale) {
+        @Composable fun Face() {
+            Box(Modifier.arrive { milkIcon(enter()) }) {
                 NotifIcon(if (s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m,
                     n, 42.dp, milkBase(s), s.notificationShape)
             }
-            Spacer(Modifier.width(10.dp))
         }
-        Column(Modifier.weight(1f).heightIn(min = 52.dp).wrapContentHeight()) {
-            Column(Modifier.arrive { milkHeading(enter()) }) {
-                if (m.appName.isNotBlank() && n.title != m.appName) Text(m.appName, fontSize = 12.sp,
-                    lineHeight = 15.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(n.title, Modifier.weight(1f, fill = reveal != null), color = ink, fontWeight = FontWeight.SemiBold,
-                        fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (reveal != null) {
-                        Row(Modifier.growHistory(reveal, 1f).clip(CircleShape).background(ink.copy(alpha = 0.12f))
-                            .clickable(enabled = interactive, onClickLabel = tr("Свернуть", "Collapse")) {
-                                if (n.matchesMilkDelivery(IslandBus.notice.value)) IslandBus.messageDetail.value = false
-                            }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (earlier.isNotEmpty()) Text((earlier.size + 1).toString(), color = ink,
-                                fontSize = 13.sp, style = Digits)
-                            Icon(Icons.Rounded.KeyboardArrowUp, tr("Свернуть", "Collapse"),
-                                Modifier.size(18.dp), tint = ink)
-                        }
-                        if (interactive && NotifListener.canDismiss(m.key)) {
-                            Spacer(Modifier.width(6.dp))
-                            RoundButton(Ios.close, size = 30.dp, iconScale = 0.48f, fg = ink,
-                                bg = ink.copy(alpha = 0.12f), label = tr("Закрыть", "Dismiss")) {
-                                if (n.matchesMilkDelivery(IslandBus.notice.value) &&
-                                    !IslandBus.locked.value && !IslandBus.keyguard.value) NotifListener.dismiss(m.key)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (position == MessageIconPosition.CENTER) {
+                Face()
+                Spacer(Modifier.height(6.dp))
+            }
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.Top) {
+                if (position == MessageIconPosition.LEFT) {
+                    Face()
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f).heightIn(min = 52.dp).wrapContentHeight()) {
+                    Column(Modifier.arrive { milkHeading(enter()) }) {
+                        if (m.appName.isNotBlank() && n.title != m.appName) Text(m.appName, fontSize = 12.sp,
+                            lineHeight = 15.sp, color = dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(n.title, Modifier.weight(1f, fill = reveal != null), color = ink, fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp, lineHeight = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (reveal != null) {
+                                Row(Modifier.growHistory(reveal, 1f).clip(CircleShape).background(ink.copy(alpha = 0.12f))
+                                    .clickable(enabled = interactive, onClickLabel = tr("Свернуть", "Collapse")) {
+                                        if (n.matchesMilkDelivery(IslandBus.notice.value)) IslandBus.messageDetail.value = false
+                                    }.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (earlier.isNotEmpty()) Text((earlier.size + 1).toString(), color = ink,
+                                        fontSize = 13.sp, style = Digits)
+                                    Icon(Icons.Rounded.KeyboardArrowUp, tr("Свернуть", "Collapse"),
+                                        Modifier.size(18.dp), tint = ink)
+                                }
+                                if (interactive && NotifListener.canDismiss(m.key)) {
+                                    Spacer(Modifier.width(6.dp))
+                                    RoundButton(Ios.close, size = 30.dp, iconScale = 0.48f, fg = ink,
+                                        bg = ink.copy(alpha = 0.12f), label = tr("Закрыть", "Dismiss")) {
+                                        if (n.matchesMilkDelivery(IslandBus.notice.value) &&
+                                            !IslandBus.locked.value && !IslandBus.keyguard.value) NotifListener.dismiss(m.key)
+                                    }
+                                }
+                            } else {
+                                Text(tr("сейчас", "now"), Modifier.padding(start = 6.dp), color = dim, fontSize = 12.sp,
+                                    lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
-                    } else {
-                        Text(tr("сейчас", "now"), Modifier.padding(start = 6.dp), color = dim, fontSize = 12.sp,
-                            lineHeight = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Column(Modifier.arrive { milkBody(enter()) }) {
+                        if (reveal != null && earlier.isNotEmpty()) {
+                            Column(Modifier.growHistory(reveal)) {
+                                for (line in earlier) Text(line, color = dim, fontSize = 15.sp, lineHeight = 20.sp)
+                            }
+                        }
+                        // Keep the measured collapsed height for a long message. A new
+                        // delivery has its own wave and must not inherit that height.
+                        if (latest.isNotBlank()) key(n.deliveryId, latest) {
+                            Text(latest, Modifier.animateContentSize(tween(detailMs, easing = SoftExpansionEasing)),
+                                color = ink, fontSize = 15.sp, lineHeight = 20.sp,
+                                maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 6),
+                                overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
-            }
-            Column(Modifier.arrive { milkBody(enter()) }) {
-                if (reveal != null && earlier.isNotEmpty()) {
-                    Column(Modifier.growHistory(reveal)) {
-                        for (line in earlier) Text(line, color = dim, fontSize = 15.sp, lineHeight = 20.sp)
-                    }
-                }
-                // Keep the measured collapsed height for a long message. A new
-                // delivery has its own wave and must not inherit that height.
-                if (latest.isNotBlank()) key(n.deliveryId, latest) {
-                    Text(latest, Modifier.animateContentSize(tween(detailMs, easing = SoftExpansionEasing)),
-                        color = ink, fontSize = 15.sp, lineHeight = 20.sp,
-                        maxLines = if (detail) Int.MAX_VALUE else s.msgLines.coerceIn(1, 6),
-                        overflow = TextOverflow.Ellipsis)
+                if (position == MessageIconPosition.RIGHT) {
+                    Spacer(Modifier.width(10.dp))
+                    Face()
                 }
             }
         }
@@ -384,7 +422,7 @@ private fun MilkSampleReply(ink: Color) {
 }
 
 @Composable
-private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: Boolean, ink: Color, instant: Boolean) {
+private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: Boolean, ink: Color, accent: Color, instant: Boolean) {
     val id = notice.id
     val reply by IslandBus.reply.collectAsState()
     val editing = enabled && reply?.noticeId == id
@@ -441,7 +479,7 @@ private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: B
                 BasicTextField(draft, { draft = it; failed = false }, Modifier.weight(1f).focusRequester(focus)
                     .background(wash, CircleShape).heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 10.dp),
                     singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp),
-                    cursorBrush = SolidColor(green), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    cursorBrush = SolidColor(accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = { submit() }),
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
@@ -451,7 +489,7 @@ private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: B
                     })
                 IconButton(onClick = { submit() }, enabled = draft.isNotBlank()) {
                     Icon(Icons.Rounded.ArrowCircleUp, tr("Отправить", "Send"), Modifier.size(36.dp),
-                        tint = if (draft.isBlank()) ink.copy(alpha = .38f) else green)
+                        tint = if (draft.isBlank()) ink.copy(alpha = .38f) else accent)
                 }
             }
             else -> TextButton(onClick = {
@@ -459,8 +497,8 @@ private fun MilkReply(notice: Notice, key: String, action: MsgAction, enabled: B
                     IslandBus.noticeHold.value = true
                     IslandBus.reply.value = ReplyState(id, action)
                 }
-            }, enabled = enabled, modifier = Modifier.width(width), border = BorderStroke(1.dp, ink.copy(alpha = .22f)),
-                colors = ButtonDefaults.textButtonColors(containerColor = wash, contentColor = ink)) {
+            }, enabled = enabled, modifier = Modifier.width(width), border = BorderStroke(1.dp, accent.copy(alpha = .22f)),
+                colors = ButtonDefaults.textButtonColors(containerColor = accent.copy(alpha = .08f), contentColor = accent)) {
                 Icon(Icons.AutoMirrored.Rounded.Reply, null, Modifier.size(17.dp))
                 Spacer(Modifier.width(5.dp))
                 Text(label, fontSize = 14.sp, maxLines = 1)

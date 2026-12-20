@@ -214,11 +214,12 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             val keyguard = LocalPreviewKeyguard.current ?: realKeyguard
             val realBattery by IslandBus.battery.collectAsState()
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
-            if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
-                val rate by com.akira.island.service.NetworkRates.state.collectAsState()
+            if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value) {
+                val preview = LocalIslandPreview.current
+                val rate = if (preview) null else com.akira.island.service.NetworkRates.state.collectAsState().value
                 CompactRow(s, h, gap, side,
-                    left = { IdleNetworkText("↓", rate?.incoming, Tints.Blue) },
-                    right = { IdleNetworkText("↑", rate?.outgoing, Color.White) },
+                    left = { IdleNetworkText("↓", if (preview) 24576.0 else rate?.incoming, Tints.Blue) },
+                    right = { IdleNetworkText("↑", if (preview) 8192.0 else rate?.outgoing, Color.White) },
                 )
             } else if (s.idleClockBattery) {
                 val now = rememberClockMinute()
@@ -722,7 +723,13 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     val iconPosition = s.notificationIconPosition
     val showIcon = s.messageIconMode != MessageIconMode.NONE
     val iconMessage = if (hidden || s.messageIconMode == MessageIconMode.APP) m.copy(avatar = null) else m
-    val replyAction = reply?.takeIf { it.noticeId == n.id && !locked }?.action
+    val replyAction = reply?.takeIf { it.noticeId == n.id && !locked && s.msgActions }?.action
+    LaunchedEffect(s.msgActions, n.id, preview) {
+        if (!preview && !s.msgActions) {
+            val current = IslandBus.reply.value
+            if (current?.noticeId == n.id) IslandBus.reply.compareAndSet(current, null)
+        }
+    }
     val accent = rememberAccent(s, m.accent)
     var historyOpen by remember(n.id, detail) { mutableStateOf(detail) }
     val hasHistory = m.history.size > 1
@@ -877,7 +884,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
                         TextAction(tr("Ответить", "Reply"), accent) {}
                         TextAction(tr("Пометить прочитанным", "Mark as read"), accent) {}
                     }
-                } else if (m.actions.isNotEmpty() && !locked) {
+                } else if (s.msgActions && m.actions.isNotEmpty() && !locked) {
                     // Полные подписи; при крупном шрифте следующая кнопка переходит на новую строку.
                     FlowRow(
                         Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp),
@@ -919,7 +926,7 @@ private fun MessageHistory(lines: List<String>, visible: Boolean, detail: Boolea
 
 /**
  * Уведомление пилюлей («Вид уведомлений → Пилюля»): у камеры слева аватар и кто пишет, справа приложение,
- * под ними одна строка текста. Занимает меньше места, чем карточка; нажатие раскрывает сообщение внутри острова.
+ * под ними текст с выбранным ограничением строк. Занимает меньше места, чем карточка; нажатие раскрывает сообщение внутри острова.
  */
 @Composable
 private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings, wideWidth: Dp) {
@@ -967,7 +974,7 @@ private fun MessagePill(n: Notice, m: AppMessage, s: IslandSettings, wideWidth: 
                 }
                 Text(
                     if (hidden) tr("Содержимое скрыто", "Content hidden") else m.text.ifEmpty { m.appName },
-                    color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 18.sp, maxLines = 1,
+                    color = Color.White.copy(alpha = 0.88f), fontSize = 14.sp, lineHeight = 18.sp, maxLines = s.msgLines.coerceIn(1, 6),
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp),
                 )
             }
@@ -1368,7 +1375,15 @@ private fun MessageIcon(m: AppMessage, s: IslandSettings) {
     val count = if (LocalIslandPreview.current) m.history.size.coerceAtLeast(1)
         else retainedNotificationCount(m.key, inbox.map { it.key })
     CompactRow(s, h, compactGap(s), sideMax(s),
-        left = { AppIcon(m.appIcon?.let { forShape(it, s.notificationShape) }, h * 0.55f, Ios.chatbubble, Tints.Blue, shape = notificationShape(s.notificationShape)) },
+        left = {
+            if (s.messageIconMode != MessageIconMode.NONE) {
+                val privateScreen = IslandBus.locked.collectAsState().value || IslandBus.keyguard.collectAsState().value
+                val avatar = m.avatar.takeIf { !privateScreen && s.messageIconMode == MessageIconMode.DEFAULT }
+                AppIcon(avatar ?: m.appIcon?.let { forShape(it, s.notificationShape) },
+                    h * 0.55f, Ios.chatbubble, Tints.Blue,
+                    shape = if (avatar != null) CircleShape else notificationShape(s.notificationShape))
+            }
+        },
         right = { Text(count.toString(), color = Color.White, fontSize = 15.sp, style = Digits,
             maxLines = 1, softWrap = false) },
     )
