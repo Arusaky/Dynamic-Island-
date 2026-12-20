@@ -512,7 +512,7 @@ class FeedbackRegressionTest {
             }
         }
         screenshot("narrow-player")
-        listOf("0:11", "-3:37").forEach { time ->
+        listOf("0:11", "−3:37").forEach { time ->
             compose.onNodeWithText(time).assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) { get ->
                 val result = mutableListOf<TextLayoutResult>(); assertTrue(get(result))
                 assertEquals(1, result.single().lineCount)
