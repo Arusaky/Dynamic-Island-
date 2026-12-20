@@ -23,6 +23,15 @@ class ShortcutsBatteryCompatibilityTest {
         assertEquals(enabled, json.decodeFromString<IslandSettings>(json.encodeToString(enabled)))
     }
 
+    @Test fun timerManagerIsOptInAndSavesIndependentlyOfQuickTimer() {
+        assertFalse(QuickAction.MY_TIMERS in json.decodeIslandSettings("{}").quickActions)
+        for (actions in listOf(emptyList(), listOf(QuickAction.TIMER), listOf(QuickAction.MY_TIMERS),
+            listOf(QuickAction.TIMER, QuickAction.MY_TIMERS, QuickAction.CAMERA))) {
+            val saved = json.encodeToString(IslandSettings(quickActions = actions))
+            assertEquals(actions, json.decodeIslandSettings(saved).quickActions)
+        }
+    }
+
     @Test fun allShortcutSelectionsAndUnrelatedExtrasSurviveSerialization() {
         val before = ExtraSettings(apps = (1..6).map { "example.app$it" },
             contacts = (1..6).map { ContactShortcut("Contact $it", "content://com.android.contacts/contacts/lookup/key$it/$it") },

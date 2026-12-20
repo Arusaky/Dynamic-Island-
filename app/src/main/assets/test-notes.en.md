@@ -1,5 +1,6 @@
 ## New in this test build
 
+• Enable My timers separately from the quick timer under Behavior → Tapping the empty island.
 • Like a Fruit regains its squeeze and rebound. Spring has a quicker bounce, Soft expansion eases in gradually, and the full duration slider now works for HyperOS.
 • With liquid expansion, controls grow smoothly with the island. In Fluid Milk, earlier messages unfold above the latest one so it stays in view.
 • Create, name and manage multiple timers inside the expanded island. Tap a running timer’s name to manage timers.

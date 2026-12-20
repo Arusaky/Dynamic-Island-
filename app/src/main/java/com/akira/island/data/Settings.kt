@@ -113,6 +113,7 @@ enum class TapAction(private val ru: String, private val en: String) {
 @Serializable
 enum class QuickAction(private val ru: String, private val en: String, private val shortRu: String, private val shortEn: String) {
     TIMER("Таймер", "Timer", "Таймер", "Timer"),
+    MY_TIMERS("Мои таймеры", "My timers", "Мои таймеры", "My timers"),
     STOPWATCH("Секундомер", "Stopwatch", "Секундомер", "Stopwatch"),
     FLASHLIGHT("Фонарик", "Flashlight", "Фонарик", "Flashlight"),
     SCREENSHOT("Скриншот без острова", "Screenshot without the island", "Скриншот", "Screenshot"),

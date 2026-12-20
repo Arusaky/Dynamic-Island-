@@ -907,14 +907,16 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val context = LocalContext.current
     val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
     val locked by IslandBus.locked.collectAsState()
-    val editable = !locked && !IslandBus.keyguard.collectAsState().value && !LocalIslandPreview.current
-    var editor by remember(editable) { mutableStateOf<ClockEditor?>(null) }
+    val unlocked = !locked && !IslandBus.keyguard.collectAsState().value
+    val editable = unlocked && !LocalIslandPreview.current
+    val timersEnabled = QuickAction.MY_TIMERS in s.quickActions
+    var editor by remember(editable, timersEnabled) { mutableStateOf<ClockEditor?>(null) }
     if (editable) when (editor) {
         ClockEditor.ALARM -> if (s.showAlarmCreator) {
             AlarmEditor { editor = null }
             return
         }
-        ClockEditor.TIMERS -> if (QuickAction.TIMER in s.quickActions) {
+        ClockEditor.TIMERS -> if (timersEnabled) {
             TimerEditor(s) { editor = null }
             return
         }
@@ -981,7 +983,11 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
         }
         if (weatherInMenu) PanelWeather(s, extras, now)
         IdleExtras(s)
-        val actions = if (extras.briefEnabled && locked) emptyList() else s.quickActions
+        val actions = when {
+            extras.briefEnabled && locked -> emptyList()
+            !unlocked -> s.quickActions - QuickAction.MY_TIMERS
+            else -> s.quickActions
+        }
         val alarmCreator = s.showAlarmCreator && !locked
         if (actions.isEmpty() && !alarmCreator) return@Column
         Spacer(Modifier.height(if (weatherInMenu) 8.dp else 16.dp))
@@ -992,17 +998,15 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
                 if (editable) editor = ClockEditor.ALARM
             }
             // Таймер от 1 до 99 минут
-            if (QuickAction.TIMER in actions) {
-                IdleTimerPicker(s, compact = weatherInMenu)
-                if (editable) PillButton(Ios.timer, tr("Мои таймеры", "My timers"),
-                    modifier = Modifier.fillMaxWidth().testTag("open-timers"), compact = true, fg = Tints.Orange) {
-                    editor = ClockEditor.TIMERS
-                }
-            }
+            if (QuickAction.TIMER in actions) IdleTimerPicker(s, compact = weatherInMenu)
             // Остальные кнопки — по две в ряд, в порядке из настроек
             actions.filter { it != QuickAction.TIMER }.chunked(2).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
-                    row.forEach { QuickButton(it, context, Modifier.weight(1f), compact = weatherInMenu) }
+                    row.forEach { action ->
+                        QuickButton(action, context, Modifier.weight(1f), compact = weatherInMenu) {
+                            if (editable) editor = ClockEditor.TIMERS
+                        }
+                    }
                 }
             }
         }
@@ -1045,7 +1049,7 @@ internal fun IdleTimerPicker(s: IslandSettings, compact: Boolean = false) {
 }
 
 @Composable
-private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, compact: Boolean) {
+private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, compact: Boolean, onTimers: () -> Unit) {
     val ringer by IslandBus.ringer.collectAsState()
     val dnd by IslandBus.dnd.collectAsState()
     val icon = when (a) {
@@ -1054,7 +1058,7 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
         QuickAction.SCREENSHOT -> Icons.Rounded.Screenshot
         QuickAction.CAMERA -> Icons.Rounded.PhotoCamera
         QuickAction.LOCK -> Ios.lock
-        QuickAction.TIMER -> Ios.timer
+        QuickAction.TIMER, QuickAction.MY_TIMERS -> Ios.timer
         QuickAction.RINGER -> when (ringer) {
             AudioManager.RINGER_MODE_SILENT -> Ios.bellOff
             AudioManager.RINGER_MODE_VIBRATE -> Ios.vibrate
@@ -1073,7 +1077,8 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
     }
     val on = a == QuickAction.DND && dnd
     val preview = LocalIslandPreview.current
-    PillButton(icon, label, modifier, bg = if (on) Tints.Purple else Color.White.copy(alpha = 0.14f), compact = compact) {
+    val button = if (a == QuickAction.MY_TIMERS) modifier.testTag("open-timers") else modifier
+    PillButton(icon, label, button, bg = if (on) Tints.Purple else Color.White.copy(alpha = 0.14f), compact = compact) {
         if (preview) return@PillButton
         when (a) {
             QuickAction.STOPWATCH -> {
@@ -1093,6 +1098,7 @@ private fun QuickButton(a: QuickAction, context: Context, modifier: Modifier, co
                 Controls.collapse()
                 Controls.lockScreen()
             }
+            QuickAction.MY_TIMERS -> onTimers()
             QuickAction.TIMER -> Controls.startTimer(SettingsRepo.current.timerMinutes)
             QuickAction.RINGER -> Controls.cycleRinger(context)
             QuickAction.DND -> Controls.toggleDnd(context)

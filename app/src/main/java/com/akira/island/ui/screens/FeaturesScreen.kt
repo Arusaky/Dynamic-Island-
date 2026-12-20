@@ -180,16 +180,17 @@ fun BehaviorScreen(onBack: () -> Unit) {
     if (sourceDialog) ChoiceDialog(tr("Когда открыто приложение", "When its app is open"), SourceVisibility.entries, s.sourceVisibility, ::sourceLabel,
         { mode -> SettingsRepo.update { withSourceVisibility(mode) } }) { sourceDialog = false }
     var previewScene by remember { mutableStateOf(PreviewScene.IDLE) }
-    var playerBatteryPreview by remember { mutableStateOf(false) }
+    var expandedPreview by remember { mutableStateOf<PreviewScene?>(null) }
     if (emptyDialog) ChoiceDialog(tr("Когда нет активностей", "When no activities are active"), EmptyCapsule.entries, s.emptyCapsule, ::emptyLabel,
         { mode -> SettingsRepo.update { withEmptyCapsule(mode) } }) { emptyDialog = false }
     Page(tr("Поведение", "Behavior"), onBack, preview = {
-        SettingsPreview(card = playerBatteryPreview && previewScene == PreviewScene.MUSIC, scene = previewScene, onScene = { previewScene = it }, twoActivities = true, respectVisibility = true)
+        SettingsPreview(card = expandedPreview == previewScene, scene = previewScene,
+            onScene = { previewScene = it; expandedPreview = null }, twoActivities = true, respectVisibility = true)
     }) {
         SectionHeader(tr("Когда показывать", "When to show"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Schedule, tr("Когда нет активностей", "When no activities are active"),
-                emptyLabel(s.emptyCapsule), color = Tile.Blue, onClick = { previewScene = PreviewScene.IDLE; emptyDialog = true })
+                emptyLabel(s.emptyCapsule), color = Tile.Blue, onClick = { previewScene = PreviewScene.IDLE; expandedPreview = null; emptyDialog = true })
             SettingsDisclosure(!s.hideIdle, s.reduceEffects) {
                 GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
                     idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
@@ -224,12 +225,12 @@ fun BehaviorScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.LibraryMusic, tr("Приоритет музыки", "Prefer music"),
                 tr("Играющая музыка выше фоновых таймеров и событий; звонки и сигналы важнее", "Playing music takes priority over background timers and events; calls and alarms still come first"),
-                s.preferMusic, color = Tile.Pink) { v -> previewScene = PreviewScene.MUSIC; SettingsRepo.update { copy(preferMusic = v) } }
+                s.preferMusic, color = Tile.Pink) { v -> previewScene = PreviewScene.MUSIC; expandedPreview = null; SettingsRepo.update { copy(preferMusic = v) } }
             GroupToggle(Pos.Middle, Icons.Rounded.BatteryFull, tr("Заряд в плеере", "Battery in the player"),
                 tr("Процент заряда рядом с эквалайзером раскрытого плеера", "Battery percentage beside the expanded player's equalizer"),
                 s.showPlayerBattery, color = Tile.Green) { value ->
                 previewScene = PreviewScene.MUSIC
-                playerBatteryPreview = true
+                expandedPreview = PreviewScene.MUSIC
                 SettingsRepo.update { copy(showPlayerBattery = value) }
             }
             GroupToggle(Pos.Middle, Icons.Rounded.VisibilityOff, tr("Скрывать на AOD", "Hide on AOD"),
@@ -270,6 +271,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
                     "With two activities, the second one is a small circle next to the capsule, like on iPhone"),
                 s.bubble, color = Tile.Purple) { v ->
                 previewScene = PreviewScene.MUSIC
+                expandedPreview = null
                 SettingsRepo.update { copy(bubble = v) }
             }
             SettingsDisclosure(s.bubble, s.reduceEffects) {
@@ -277,7 +279,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
                     tr("Ещё один кружок, если хватает места", "Another small circle when space allows"),
                     s.thirdActivity, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
                 GroupItem(Pos.Last, if (s.bubbleSide == BubbleSide.LEFT) Icons.Rounded.AlignHorizontalLeft else Icons.Rounded.AlignHorizontalRight,
-                    tr("Сторона кружка", "Circle side"), s.bubbleSide.title, color = Tile.Purple, onClick = { previewScene = PreviewScene.MUSIC; sideDialog = true })
+                    tr("Сторона кружка", "Circle side"), s.bubbleSide.title, color = Tile.Purple, onClick = { previewScene = PreviewScene.MUSIC; expandedPreview = null; sideDialog = true })
             }
         }
 
@@ -289,11 +291,17 @@ fun BehaviorScreen(onBack: () -> Unit) {
             GroupToggle(if (s.idleExpand) Pos.First else Pos.Single, Icons.Rounded.UnfoldMore, tr("Раскрывать", "Expand"),
                 tr("Часы, заряд и кнопки ниже. Выключено — нажатие ничего не делает",
                     "Clock, battery and the buttons below. Off — tapping does nothing"),
-                s.idleExpand, color = Tile.Blue) { v -> SettingsRepo.update { copy(idleExpand = v) } }
+                s.idleExpand, color = Tile.Blue) { v ->
+                previewScene = PreviewScene.IDLE
+                expandedPreview = PreviewScene.IDLE.takeIf { v }
+                SettingsRepo.update { copy(idleExpand = v) }
+            }
             SettingsDisclosure(s.idleExpand, s.reduceEffects) {
                 QuickAction.entries.forEachIndexed { i, a ->
                     GroupToggle(if (i == QuickAction.entries.lastIndex) Pos.Last else Pos.Middle, a.settingsIcon, a.title,
                         a.hint, a in s.quickActions, color = Tile.Orange) { v ->
+                        previewScene = PreviewScene.IDLE
+                        expandedPreview = PreviewScene.IDLE
                         // Порядок кнопок — как в списке, что бы ни включали первым
                         SettingsRepo.update { copy(quickActions = QuickAction.entries.filter { if (it == a) v else it in quickActions }) }
                     }
@@ -497,6 +505,7 @@ private fun historyLabel(min: Int) = when {
 private val QuickAction.settingsIcon: ImageVector
     get() = when (this) {
         QuickAction.TIMER -> Icons.Rounded.HourglassBottom
+        QuickAction.MY_TIMERS -> Icons.Rounded.ViewAgenda
         QuickAction.STOPWATCH -> Icons.Rounded.Timer
         QuickAction.FLASHLIGHT -> Icons.Rounded.FlashlightOn
         QuickAction.SCREENSHOT -> Icons.Rounded.Screenshot
@@ -509,6 +518,8 @@ private val QuickAction.settingsIcon: ImageVector
 /** Подпись к кнопке — только там, где непонятно по названию */
 private val QuickAction.hint: String?
     get() = when (this) {
+        QuickAction.MY_TIMERS -> tr("Создавать, называть и настраивать несколько таймеров в острове",
+            "Create, name and manage multiple timers in the island")
         QuickAction.SCREENSHOT -> tr("Остров на миг прячется — на снимке его нет (Android 9+)",
             "The island hides for a moment, so it's not in the shot (Android 9+)")
         QuickAction.LOCK -> tr("Гасит экран, как кнопка питания (Android 9+)", "Turns the screen off like the power button (Android 9+)")

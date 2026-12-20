@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import com.akira.island.core.*
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.QuickAction
 import com.akira.island.ui.IslandTheme
 import com.akira.island.ui.MainActivity
 import org.junit.Assert.*
@@ -24,7 +25,8 @@ class ClockEditorsDeviceTest {
                 IslandBus.locked.value = false
                 compose.activity.setContent {
                     IslandTheme {
-                        ExpandedContent(Act.Idle, IslandSettings(), null, BatteryInfo(), 330.dp)
+                        ExpandedContent(Act.Idle, IslandSettings(quickActions = listOf(QuickAction.MY_TIMERS)),
+                            null, BatteryInfo(), 330.dp)
                     }
                 }
             }
@@ -47,6 +49,53 @@ class ClockEditorsDeviceTest {
             }
         } finally {
             compose.runOnUiThread { IslandBus.locked.value = locked }
+        }
+    }
+
+    @Test fun timerShortcutsAreIndependentAndPreviewDoesNotStartEditing() {
+        val actions = mutableStateOf(listOf(QuickAction.TIMER))
+        val preview = mutableStateOf(false)
+        val locked = IslandBus.locked.value
+        val keyguard = IslandBus.keyguard.value
+        val timers = IslandTimers.all.value
+        try {
+            compose.runOnUiThread {
+                IslandBus.locked.value = false
+                IslandBus.keyguard.value = false
+                compose.activity.setContent {
+                    IslandTheme {
+                        CompositionLocalProvider(LocalIslandPreview provides preview.value) {
+                            ExpandedContent(Act.Idle, IslandSettings(quickActions = actions.value),
+                                null, BatteryInfo(), 330.dp)
+                        }
+                    }
+                }
+            }
+            val manager = compose.onNodeWithTag("open-timers")
+            val quick = compose.onNodeWithText(QuickAction.TIMER.short)
+            quick.assertIsDisplayed()
+            manager.assertDoesNotExist()
+            compose.runOnIdle { actions.value = listOf(QuickAction.MY_TIMERS) }
+            quick.assertDoesNotExist()
+            manager.assertIsDisplayed().performClick()
+            compose.onNodeWithTag("timer-editor").assertIsDisplayed()
+            compose.runOnIdle { actions.value = emptyList() }
+            compose.onNodeWithTag("timer-editor").assertDoesNotExist()
+            manager.assertDoesNotExist()
+            quick.assertDoesNotExist()
+            compose.runOnIdle { actions.value = listOf(QuickAction.TIMER, QuickAction.MY_TIMERS) }
+            quick.assertIsDisplayed()
+            manager.assertIsDisplayed()
+            compose.runOnIdle { IslandBus.keyguard.value = true }
+            manager.assertDoesNotExist()
+            compose.runOnIdle { IslandBus.keyguard.value = false; preview.value = true }
+            manager.assertIsDisplayed().assertIsNotEnabled()
+            compose.runOnIdle { assertEquals(timers, IslandTimers.all.value) }
+        } finally {
+            compose.runOnUiThread {
+                IslandBus.locked.value = locked
+                IslandBus.keyguard.value = keyguard
+            }
         }
     }
 
