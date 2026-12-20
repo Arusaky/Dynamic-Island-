@@ -3,6 +3,8 @@ package com.akira.island.island
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -136,6 +138,38 @@ class MilkBannerDeviceTest {
         val larger = bounds()
         assertEquals(narrow.width, larger.width, 1f)
         assertTrue(larger.height > narrow.height)
+    }
+
+    @Test fun narrowBannerKeepsSenderAndMessageReadableWhenExpanded() {
+        val ctx = compose.activity
+        val message = AppMessage("narrow", "fixture", "Sample", "Open the full conversation",
+            null, null, null, history = listOf("Earlier", "Open the full conversation"))
+        val n = Notice("Alex", icon = Ios.load(ctx, com.akira.island.R.drawable.ios_chatbubble_ellipses),
+            tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = message)
+        val previous = IslandBus.notice.value
+        val detail = IslandBus.messageDetail.value
+        val settings = IslandSettings(messageStyle = MessageStyle.MILK, reduceEffects = true,
+            expandedWidthPercent = 60, contentScale = 130, expandedMaxHeight = 280)
+        try {
+            compose.runOnUiThread {
+                IslandBus.notice.value = n
+                IslandBus.messageDetail.value = true
+                ctx.setContent {
+                    IslandTheme { Box(Modifier.width(320.dp)) { MilkBanner(n, settings, Rect.Zero, {}) } }
+                }
+            }
+            val title = compose.onNodeWithText("Alex", useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            val body = compose.onNodeWithText(message.text, useUnmergedTree = true)
+                .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+            assertTrue(title.width > 0 && title.bottom <= body.top)
+            assertTrue("The icon must not take space from the body", body.left < title.left)
+        } finally {
+            compose.runOnUiThread {
+                IslandBus.notice.value = previous
+                IslandBus.messageDetail.value = detail
+            }
+        }
     }
 
     @Test fun failedReplyKeepsTheDraftAboveTheError() {
