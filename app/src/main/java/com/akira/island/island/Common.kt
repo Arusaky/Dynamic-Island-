@@ -104,11 +104,22 @@ fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationS
     val damping = if (settle || s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
-        ExpandStyle.SOFT -> softExpansionSpec(s)
-        ExpandStyle.HYPEROS -> tween(animDurationMs(s).coerceIn(160, 380), easing = ExpoOut)
-        ExpandStyle.SPRING -> spring(dampingRatio = (damping + 0.1f).coerceAtMost(1f), stiffness = animStiffness(s))
+        ExpandStyle.SOFT -> softExpansionSpec(s, closing = settle)
+        ExpandStyle.HYPEROS -> tween(quickExpansionDurationMs(s, settle), easing = QuickExpansionEasing)
+        // A shorter, more responsive spring with no separate squash phase.
+        ExpandStyle.SPRING -> spring(dampingRatio = (1f - (1f - damping) * 1.18f).coerceAtLeast(.45f),
+            stiffness = animStiffness(s) * 2.15f)
         ExpandStyle.FRUIT -> spring(dampingRatio = damping, stiffness = animStiffness(s))
     }
+}
+
+// Even the slow end of the Quick slider should stay responsive. Keep the
+// whole range useful instead of clamping the last two thirds to one speed.
+private val QuickExpansionEasing = CubicBezierEasing(.13f, .72f, .22f, 1f)
+
+internal fun quickExpansionDurationMs(s: IslandSettings, closing: Boolean): Int {
+    val ms = 130 + s.durationPercent.coerceIn(0, 100) * 17 / 10
+    return if (closing) ms * 4 / 5 else ms
 }
 
 /** Жёсткость пружины в ролике (damping 12, stiffness 190, mass 0.85): остров перетекает за полсекунды с перелётом. */

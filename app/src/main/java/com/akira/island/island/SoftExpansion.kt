@@ -19,11 +19,23 @@ internal val IslandSettings.softExpansion: Boolean
 
 internal val SoftExpansionEasing = CubicBezierEasing(0.18f, 0f, 0.22f, 1f)
 
-internal fun softExpansionDurationMs(s: IslandSettings, resizing: Boolean): Int =
-    if (resizing) animDurationMs(s) else animDurationMs(s) * 3 / 4
+// A gradual start and a long deceleration, with no spring overshoot.
+// Separate from the in-card easing used for message history and controls.
+internal val SoftCardEasing = CubicBezierEasing(.36f, 0f, .24f, 1f)
 
-internal fun <T> softExpansionSpec(s: IslandSettings, resizing: Boolean = true): FiniteAnimationSpec<T> =
-    tween(softExpansionDurationMs(s, resizing), easing = SoftExpansionEasing)
+internal fun softExpansionDurationMs(s: IslandSettings, resizing: Boolean, closing: Boolean = false): Int {
+    val ms = animDurationMs(s)
+    return when {
+        !resizing -> ms * 3 / 4
+        closing -> ms
+        else -> ms * 5 / 4
+    }
+}
+
+internal fun <T> softExpansionSpec(
+    s: IslandSettings, resizing: Boolean = true, closing: Boolean = false,
+): FiniteAnimationSpec<T> =
+    tween(softExpansionDurationMs(s, resizing, closing), easing = if (resizing) SoftCardEasing else SoftExpansionEasing)
 
 /** Leave room around the calibrated camera. Near an edge, allow the card to grow away from it. */
 internal fun softExpansionWidth(available: Int, offset: Int, minimum: Int): Int {

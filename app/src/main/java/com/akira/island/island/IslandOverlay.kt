@@ -563,8 +563,16 @@ fun IslandOverlay(
         val top = TransformOrigin(0.5f, if (s.notch) 0f else 0.5f)
         AnimatedVisibility(
             !hidden,
-            enter = if (s.reduceEffects) fadeIn() else scaleIn(islandSpec(s), initialScale = 0.16f, transformOrigin = top) + fadeIn(tween(120)),
-            exit = if (s.reduceEffects) fadeOut() else scaleOut(islandSpec(s), targetScale = 0.16f, transformOrigin = top) + fadeOut(tween(160)),
+            enter = when {
+                s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None
+                s.reduceEffects -> fadeIn()
+                else -> scaleIn(islandSpec(s), initialScale = 0.16f, transformOrigin = top) + fadeIn(tween(120))
+            },
+            exit = when {
+                s.expandStyle == ExpandStyle.INSTANT -> ExitTransition.None
+                s.reduceEffects -> fadeOut()
+                else -> scaleOut(islandSpec(s, settle = true), targetScale = 0.16f, transformOrigin = top) + fadeOut(tween(160))
+            },
         ) {
             CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient },
                 LocalCycle provides cycleOrder(acts, next.order),
@@ -649,7 +657,7 @@ internal fun IslandRow(
     val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
         shouldDropBelowStatusBar(primary, showExpanded, s, detail && !LocalIslandPreview.current)
     val below = if (moveBelow) (statusBarHeight() + 4.dp - s.topOffsetDp.dp).coerceAtLeast(0.dp) else 0.dp
-    val drop = animateDpAsState(below, if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "belowStatusBar")
+    val drop = animateDpAsState(below, if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s, settle = !moveBelow), label = "belowStatusBar")
     val paired = bubbleVisible && !showExpanded && !calibrating && !s.activityQueue &&
         primary !is Act.Idle && !primary.transient && !primary.urgent && primary.id !in LocalQuiet.current &&
         !(s.minimalCamera && landscape) &&
@@ -821,7 +829,7 @@ internal fun IslandBody(
     // Скругление читается при рисовании: кадр раскрытия перерисовывает рамку и стекло, а не пересобирает остров
     val liquid = s.liquidExpand && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
     val corner = animateDpAsState(cornerTarget,
-        if (liquid) liquidSpec(s, opening = expanded) else islandSpec(s, settle = !expanded), label = "corner")
+        islandSpec(s, settle = !expanded), label = "corner")
     val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
     val accent = primary.surfaceAccent()
     val scene = primary.motionFrame(expanded).copy(paired = paired, compactBubbleSpace = compactBubbleSpace)
@@ -831,7 +839,7 @@ internal fun IslandBody(
     val frames = updateTransition(scene, label = "island")
     // Keep the same playhead through a quick reversal. Only draw/layer code reads each tick.
     val opening = if (liquid) frames.animateFloat(
-        transitionSpec = { liquidSpec(s, opening = targetState.expanded) }, label = "liquidOpen"
+        transitionSpec = { islandSpec(s, settle = !targetState.expanded) }, label = "liquidOpen"
     ) { if (it.expanded) 1f else 0f } else null
     val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { (expanded || liquid) && s.playerGradient && !calibrating }
     val playerLightActive = expanded && gradientMedia != null
@@ -841,8 +849,9 @@ internal fun IslandBody(
     val waveArtwork = (primary as? Act.MediaA)?.m?.art?.takeIf {
         (expanded || liquid && (frames.currentState.expanded || frames.isRunning)) && !calibrating && s.playerStyle == PlayerStyle.WAVES
     }
-    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = !s.reduceEffects, rotation = cardRotation, opening = opening)
-        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = !s.reduceEffects, rotation = cardRotation, opening = opening))
+    val animateBackdrop = !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
+    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = animateBackdrop, rotation = cardRotation, opening = opening)
+        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = animateBackdrop, rotation = cardRotation, opening = opening))
     val playerHighlight = if (expanded && gradientMedia != null)
         Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
@@ -876,29 +885,23 @@ internal fun IslandBody(
         else animate(0f, 1f, animationSpec = tween(500, easing = FastOutSlowInEasing)) { value, _ -> ambient.progress = value }
     }
 
-    // «Как фрукт»: при раскрытии остров сплющивается и отпружинивает
-    val jellyX = remember { Animatable(1f) }
-    val jellyY = remember { Animatable(1f) }
-    var firstRun by remember { mutableStateOf(true) }
-    val elastic = !liquid && !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
-    LaunchedEffect(expanded, elastic) {
-        if (firstRun || !elastic) {
-            firstRun = false
-            jellyX.snapTo(1f)
-            jellyY.snapTo(1f)
+    // «Как Фрукт» uses the original 82 ms squeeze and rebound at the default
+    // tempo. A single signed value keeps both axes in phase on a quick reversal.
+    val jelly = remember { Animatable(0f, visibilityThreshold = .0002f) }
+    var previousExpanded by remember { mutableStateOf(expanded) }
+    val elastic = !s.notch && s.expandStyle == ExpandStyle.FRUIT && !s.reduceEffects && s.elasticity != Elasticity.NONE
+    LaunchedEffect(expanded, elastic, s.elasticity, s.durationPercent) {
+        val changed = previousExpanded != expanded
+        previousExpanded = expanded
+        if (!changed || !elastic) {
+            jelly.snapTo(0f)
             return@LaunchedEffect
         }
-        val amp = 0.045f * (1.25f - s.elasticity.damping)
-        val rebound = spring<Float>(dampingRatio = (s.elasticity.damping + 0.12f).coerceAtMost(1f), stiffness = 340f)
-        val dir = if (expanded) 1f else -1f
-        launch {
-            jellyX.animateTo(1f - amp * dir, tween(82))
-            jellyX.animateTo(1f, rebound)
-        }
-        launch {
-            jellyY.animateTo(1f + amp * dir, tween(82))
-            jellyY.animateTo(1f, rebound)
-        }
+        val tempo = motionScale(s)
+        val amplitude = .045f * (1.25f - s.elasticity.damping)
+        jelly.animateTo(if (expanded) amplitude else -amplitude, tween((82 * tempo).toInt()))
+        jelly.animateTo(0f, spring(dampingRatio = (s.elasticity.damping + .12f).coerceAtMost(1f),
+            stiffness = 340f / (tempo * tempo)))
     }
     // Оттягивание вниз пальцем
     val pull = remember { Animatable(0f) }
@@ -908,9 +911,9 @@ internal fun IslandBody(
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
     val sheen = remember { Animatable(-1f) }
-    LaunchedEffect(primary.id, expanded, s.liquidGlass, s.reduceEffects) {
+    LaunchedEffect(primary.id, expanded, s.liquidGlass, animateBackdrop) {
         sheen.snapTo(-1f)
-        if (!s.liquidGlass || s.reduceEffects) return@LaunchedEffect
+        if (!s.liquidGlass || !animateBackdrop) return@LaunchedEffect
         sheen.snapTo(0f)
         sheen.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
         sheen.snapTo(-1f)
@@ -965,8 +968,8 @@ internal fun IslandBody(
             .graphicsLayer {
                 // Пасхалка: остров подпрыгивает в такт песни; оплата прошла — на миг подрастает
                 val bump = if (preview) 1f else Egg.bump() * PayFx.pop.floatValue
-                scaleX = if (s.notch) 1f else pressScale.value * jellyX.value * (1f + 0.03f * pull.value) * bump
-                scaleY = if (s.notch) 1f else pressScale.value * jellyY.value * (1f + 0.08f * pull.value) * bump
+                scaleX = if (s.notch) 1f else pressScale.value * (1f - jelly.value) * (1f + 0.03f * pull.value) * bump
+                scaleY = if (s.notch) 1f else pressScale.value * (1f + jelly.value) * (1f + 0.08f * pull.value) * bump
                 translationX = shake.value.dp.toPx()
                 transformOrigin = TransformOrigin(0.5f, 0f)
             }
@@ -1133,7 +1136,11 @@ internal fun IslandBody(
                     liquid && (resizing || !targetState.expanded) -> EnterTransition.None togetherWith ExitTransition.None
                     softCard -> softContentChange(s, resizing, targetState.expanded)
                     initialState.expanded && targetState.expanded -> switchExpandedActivity(s)
-                    s.notch || s.expandStyle == ExpandStyle.HYPEROS ->
+                    s.expandStyle == ExpandStyle.HYPEROS -> {
+                        val ms = quickExpansionDurationMs(s, closing = !targetState.expanded)
+                        fadeIn(tween(ms * 2 / 3, easing = ExpoOut)) togetherWith fadeOut(tween(ms / 2))
+                    }
+                    s.notch ->
                         fadeIn(tween(140, easing = ExpoOut)) togetherWith fadeOut(tween(155))
                     else -> classicChange(s)
                 }
@@ -1141,7 +1148,7 @@ internal fun IslandBody(
                     // A new compact activity can replace the target before the island has finished closing.
                     // Settle without a bounce so the shape cannot shrink through the compact capsule.
                     when {
-                        liquid && resizing -> liquidSpec(s, opening = targetState.expanded)
+                        resizing -> expansionSizeSpec(s, opening = targetState.expanded)
                         softCard -> softExpansionSpec(s, resizing)
                         else -> islandSpec(s, settle = !targetState.expanded)
                     }
@@ -1152,7 +1159,7 @@ internal fun IslandBody(
             val reportWidth = if (frame == scene && !frame.expanded && onCompactWidth != null)
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
-                opening != null -> liquidFlow(frame.expanded, opening, viewport, s,
+                opening != null -> liquidFlow(frame.expanded, opening, viewport, jelly.asState(), s,
                     alignCover = act is Act.MediaA && !frame.paired && rotation == 0 && !s.activityQueue)
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
                 s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
@@ -1203,7 +1210,7 @@ internal fun IslandBody(
 }
 
 private fun softContentChange(s: IslandSettings, resizing: Boolean, opening: Boolean): ContentTransform {
-    val duration = softExpansionDurationMs(s, resizing)
+    val duration = softExpansionDurationMs(s, resizing, closing = !opening)
     val delay = if (resizing && opening) duration / 6 else 0
     val enter = fadeIn(tween(duration * 2 / 3, delayMillis = delay, easing = SoftExpansionEasing))
     val exit = fadeOut(tween(duration * 2 / 3))
@@ -1267,13 +1274,14 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
 
 @Composable
 private fun AnimatedVisibilityScope.liquidFlow(
-    card: Boolean, opening: State<Float>, viewport: State<IntSize>, s: IslandSettings, alignCover: Boolean,
+    card: Boolean, opening: State<Float>, viewport: State<IntSize>, jelly: State<Float>,
+    s: IslandSettings, alignCover: Boolean,
 ): Modifier {
     val blurCache = remember { BlurEffectCache() }
     val leading = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
     // A child transition keeps the outgoing layer alive and handles compact-to-compact changes.
     val presence = transition.animateFloat({
-        liquidSpec(s, opening = targetState == EnterExitState.Visible && card)
+        islandSpec(s, settle = !card || targetState != EnterExitState.Visible)
     }, label = "liquidForeground") { if (it == EnterExitState.Visible) 1f else 0f }
     return Modifier.graphicsLayer {
         val box = viewport.value
@@ -1281,16 +1289,18 @@ private fun AnimatedVisibilityScope.liquidFlow(
         val ink = if (card) cardInk(open) else minOf(compactInk(open), presence.value.coerceIn(0f, 1f))
         // The small glyphs follow the growing capsule, then give way to a uniformly
         // scaled card. Keep spare height balanced around the controls on rebound.
+        // The surface can stretch, but a round button should stay round.
+        val squash = jelly.value
         val scale = liquidScale(size.width, size.height, box.width, box.height,
-            maxScale = if (card) 1f else 1f + .38f * open)
-        scaleX = scale
-        scaleY = scale
+            maxScale = if (card) 1f else 1f + .38f * open, squash = squash)
+        scaleX = scale / (1f - squash)
+        scaleY = scale / (1f + squash)
         transformOrigin = TransformOrigin(0.5f, 0f)
         // The album cover is at the leading edge of both layouts. Use spare
         // width to bring the two covers together, then ease back to center.
         val handoff = if (alignCover) 1f - open.phase(.18f, .60f) else 0f
-        translationX = if (card) leading * (box.width - size.width * scale).coerceAtLeast(0f) * .4f * handoff else 0f
-        translationY = (box.height - size.height * scale).coerceAtLeast(0f) * .5f * (1f - handoff)
+        translationX = if (card) leading * (box.width - size.width * scaleX).coerceAtLeast(0f) * .4f * handoff else 0f
+        translationY = (box.height - size.height * scaleY).coerceAtLeast(0f) * .5f * (1f - handoff)
         alpha = ink
         val blur = if (!s.fxBlur || ink <= 0f) 0f else if (card) 3.5f else 5f
         blurLayer(blur * (1f - ink) * (1f - ink), blurCache)

@@ -557,6 +557,49 @@ class FeedbackRegressionTest {
         }
     }
 
+    @Test fun expansionStylesKeepTheCapsuleThroughQuickReversals() {
+        val timer = Act.TimerA(TimerState(120_000, 0, pausedLeft = 65_000))
+        val bounds = AtomicReference(Rect.Zero)
+        val expanded = mutableStateOf(false)
+        val settings = mutableStateOf(IslandSettings(reduceEffects = false, elasticity = Elasticity.MEDIUM))
+        content {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                IslandBody(timer, expanded.value, settings.value, null, BatteryInfo(65), false, { bounds.set(it) })
+            }
+        }
+        val compact = compose.runOnIdle { bounds.get() }
+        compose.mainClock.autoAdvance = false
+        try {
+            for (liquid in listOf(true, false)) for (style in ExpandStyle.entries) {
+                compose.runOnUiThread {
+                    settings.value = settings.value.copy(expandStyle = style, liquidExpand = liquid)
+                }
+                advanceLayoutBy(64)
+                fun toggle(open: Boolean, ticks: Int): Float {
+                    compose.runOnUiThread { expanded.value = open }
+                    repeat(ticks) {
+                        advanceLayoutBy(16)
+                        val box = bounds.get()
+                        assertTrue("$style, liquid=$liquid: unexpectedly small $box",
+                            box.width >= compact.width - 1f && box.height >= compact.height - 1f)
+                        assertEquals(compact.center.x, box.center.x, 1f)
+                    }
+                    return bounds.get().height
+                }
+                val first = toggle(true, 7)
+                assertTrue("$style should have started opening", first > compact.height)
+                toggle(false, 4)
+                val full = toggle(true, 50)
+                if (style == ExpandStyle.INSTANT) assertEquals(full, first, 1f)
+                else assertTrue("$style should reach a larger size", full > compact.height)
+                assertEquals(compact.height, toggle(false, 50), 1f)
+                assertEquals(compact.width, bounds.get().width, 1f)
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
     @Test fun softExpansionStaysAtTheCameraThroughCardChangesInEveryOrientation() {
         val expanded = mutableStateOf(false)
         val rotation = mutableIntStateOf(0)
