@@ -146,6 +146,7 @@ object Messages {
             accent = if (s.accentMode == AccentMode.ADAPTIVE) accentOf(avatar ?: NotificationParser.icon(service, sbn.packageName)) else null,
             history = history(ex),
             sensitive = sensitive,
+            clearable = sbn.isClearable,
         )
         IslandBus.post(
             Notice(
@@ -163,7 +164,7 @@ object Messages {
         if (s.unreadBadge) {
             // No message body, sender, or avatar is retained for the badge.
             val badge = com.akira.island.core.InboxItem(message.key, message.pkg, message.appName, message.appName,
-                "", null, message.appIcon, message.intent, System.currentTimeMillis(), true)
+                "", null, message.appIcon, message.intent, System.currentTimeMillis(), true, clearable = message.clearable)
             IslandBus.unread.value = (IslandBus.unread.value.filterNot { it.key == message.key } + badge).takeLast(50)
         }
         if (s.historyMinutes != 0) Inbox.add(message, title.ifEmpty { appName })

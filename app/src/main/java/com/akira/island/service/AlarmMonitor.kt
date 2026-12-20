@@ -20,10 +20,25 @@ import com.akira.island.data.SettingsRepo
 class AlarmMonitor(private val context: Context) {
     private val notices = SystemEventNotices(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val recheck = Runnable { refresh(announce = false) }
+
+    fun onWake() {
+        refresh(announce = false)
+        scheduleRecheck()
+    }
+
+    private fun scheduleRecheck() {
+        handler.removeCallbacks(recheck)
+        handler.postDelayed(recheck, 1_500L)
+    }
+
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
             val changed = intent.action == AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED
             refresh(announce = changed)
+            // Some clocks reschedule after Android has already broadcast the time change.
+            scheduleRecheck()
             if (!changed) IslandBus.screenWakeRevision.value++
         }
     }
@@ -40,13 +55,15 @@ class AlarmMonitor(private val context: Context) {
     }
 
     fun stop() {
+        handler.removeCallbacks(recheck)
         runCatching { context.unregisterReceiver(receiver) }
         IslandBus.nextAlarm.value = null
     }
 
     private fun refresh(announce: Boolean) {
-        val info = runCatching { alarms?.nextAlarmClock }.getOrNull()
-        val next = info?.takeIf { a -> a.showIntent?.creatorPackage?.let { ClockApps.isAlarmApp(context, it) } == true }
+        val info = runCatching { alarms?.nextAlarmClock }.getOrElse { return }
+        val next = info?.takeIf { a -> a.triggerTime > System.currentTimeMillis() &&
+            a.showIntent?.creatorPackage?.let { ClockApps.isAlarmApp(context, it) } == true }
             ?.let { AlarmInfo(it.triggerTime, it.showIntent?.creatorPackage, it.showIntent) }
         val prev = IslandBus.nextAlarm.value
         IslandBus.nextAlarm.value = next

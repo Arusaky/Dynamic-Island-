@@ -738,7 +738,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     val historyDuration = if (s.expandStyle == ExpandStyle.INSTANT) 0 else (animDurationMs(s) * 2 / 3).coerceIn(140, 340)
     val dim = Color.White.copy(alpha = 0.55f)
     val scrollState = remember(n.id) { ScrollState(0) }
-    val dismissible = detail && !locked && !preview && NotifListener.canDismiss(m.key)
+    val dismissible = detail && !locked && !preview && m.clearable
 
     // Пока отвечают или листают переписку, плашка не уходит по таймеру
     val hold = showHistory || replyAction != null || detail

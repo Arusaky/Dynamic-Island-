@@ -11,3 +11,10 @@ internal fun mediaSessionPriority(playing: Boolean, loading: Boolean, paused: Bo
         track -> 1
         else -> 0
     }
+
+internal fun showUntitledSession(playing: Boolean, loading: Boolean, paused: Boolean, wasVisible: Boolean) =
+    playing || loading || (paused && wasVisible)
+
+// A notification refresh is not a new playhead sample. Preserve the clock for untimestamped players.
+internal fun playbackSampleTime(now: Long, reported: Long?, unchangedSampleTime: Long?): Long =
+    reported?.takeIf { it in 1..now } ?: unchangedSampleTime?.takeIf { it in 1..now } ?: now

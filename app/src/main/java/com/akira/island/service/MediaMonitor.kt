@@ -124,7 +124,7 @@ class MediaMonitor(private val context: Context) {
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
             bind(manager?.getActiveSessions(component).orEmpty())
-        } catch (_: SecurityException) {
+        } catch (_: RuntimeException) {
             // Доступ к уведомлениям ещё не выдан
         }
         // Notification listeners can reconnect after OEM battery restrictions; refresh on wake too.
@@ -197,9 +197,10 @@ class MediaMonitor(private val context: Context) {
                 if (bound.any { it.first.sessionToken == token }) refresh() else rescan()
                 return
             }
+            notificationSessions.remove(sbn.key)
             runCatching { MediaController(context, token) }.getOrNull()?.let { notificationSessions[sbn.key] = it }
             rescan()
-        } else if (wasExcluded) rescan()
+        } else if (notificationSessions.remove(sbn.key) != null || wasExcluded) rescan()
         else if (sbn.packageName == SPOTIFY_PACKAGE) refresh()
     }
 
@@ -261,6 +262,7 @@ class MediaMonitor(private val context: Context) {
         var chosen: MediaController? = null
         var state: PlaybackState? = null
         var meta: MediaMetadata? = null
+        var metadata: MediaTrackMetadata? = null
         var best = -1
         val candidates = controllers.map { controller ->
             val playback = runCatching { controller.playbackState }.getOrNull()
@@ -272,15 +274,17 @@ class MediaMonitor(private val context: Context) {
             .thenByDescending { it.first.sessionToken == current?.sessionToken })
         for ((controller, playback, maxRank) in candidates) {
             if (maxRank <= best) break
-            val metadata = runCatching { controller.metadata }.getOrNull()
+            val raw = runCatching { controller.metadata }.getOrNull()
+            val candidate = runCatching { raw?.trackMetadata() }.getOrNull()
             val st = playback?.state
             val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
-                st == PlaybackState.STATE_PAUSED, metadata?.trackMetadata() != null)
+                st == PlaybackState.STATE_PAUSED, candidate != null)
             if (rank > best) {
                 best = rank
                 chosen = controller
                 state = playback
-                meta = metadata
+                meta = raw
+                metadata = candidate
             }
         }
         val sameSession = chosen != null && current?.sessionToken == chosen.sessionToken
@@ -294,39 +298,47 @@ class MediaMonitor(private val context: Context) {
         current = chosen
         Controls.mediaController = chosen
 
-        val track = meta?.trackMetadata()
-        if (chosen == null || meta == null || track == null) {
-            if (sameSession && !metadataGraceExpired && IslandBus.media.value != null) {
-                if (missingMetadataJob?.isActive != true) missingMetadataJob = scope.launch {
-                    delay(450L)
-                    refresh(metadataGraceExpired = true)
-                }
-                return
+        val prev = IslandBus.media.value
+        val loading = isPlaybackLoading(state?.state)
+        val playing = state?.state == PlaybackState.STATE_PLAYING
+        if (metadata == null && sameSession && !metadataGraceExpired && prev?.hasTrackTitle == true) {
+            if (missingMetadataJob?.isActive != true) missingMetadataJob = scope.launch {
+                delay(450L)
+                refresh(metadataGraceExpired = true)
             }
+            return
+        }
+        missingMetadataJob?.cancel()
+        if (chosen == null || metadata == null && !showUntitledSession(playing, loading,
+                state?.state == PlaybackState.STATE_PAUSED, sameSession && prev != null)) {
             publish(null)
             return
         }
 
-        missingMetadataJob?.cancel()
+        // Keep transport controls available for players which publish no track title.
+        val track = metadata ?: MediaTrackMetadata(
+            prev?.takeIf { sameSession && !it.hasTrackTitle }?.title
+                ?: NotificationParser.appLabel(context, chosen.packageName),
+            "", null, runCatching { meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) }.getOrNull()?.coerceAtLeast(0) ?: 0L, "",
+        )
         val (title, artist, album, duration) = track
-        val loading = isPlaybackLoading(state?.state)
-        val playing = state?.state == PlaybackState.STATE_PLAYING
-        val key = track.key(chosen.packageName)
-        val prev = IslandBus.media.value
+        val key = track.key(chosen.packageName) + if (metadata == null) "|untitled" else ""
         val sameTrack = prev?.key == key
 
         val art = runCatching {
-            meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
         }.getOrNull()
         // Keep the current artwork visible until the next available cover has been decoded.
         val previousArtwork = prev?.takeIf { sameSession && (art != null || sameTrack && decodedArtworkKey == key) }
         val position = state?.position ?: 0L
         val now = SystemClock.elapsedRealtime()
-        val positionedAt = state?.lastPositionUpdateTime?.takeIf { it in 1..now }
-            ?: prev?.takeIf { sameTrack && !playing && !it.playing && it.positionMs == position }?.positionTime
-            ?: now
+        val speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        val positionedAt = playbackSampleTime(now, state?.lastPositionUpdateTime, prev?.takeIf {
+            sameSession && sameTrack && it.playing == playing && it.loading == loading &&
+                it.positionMs == position && it.speed == speed
+        }?.positionTime)
 
         val (like, dislike) = if (chosen.packageName == SPOTIFY_PACKAGE) {
             // Bind the notification now, even when the session action takes precedence.
@@ -347,7 +359,8 @@ class MediaMonitor(private val context: Context) {
             durationMs = duration,
             positionMs = position,
             positionTime = positionedAt,
-            speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            speed = speed,
+            hasTrackTitle = metadata != null,
             playing = playing,
             canSeek = (state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L,
             like = like,
@@ -549,7 +562,7 @@ class MediaMonitor(private val context: Context) {
         lyricsRequest = request
         lyricsJob?.cancel()
         IslandBus.lyrics.value = null
-        if (!SettingsRepo.current.lyricsEnabled) {
+        if (!m.hasTrackTitle || !SettingsRepo.current.lyricsEnabled) {
             lyricsRetriedRequest = null
             IslandBus.lyricsStatus.value = null
             return

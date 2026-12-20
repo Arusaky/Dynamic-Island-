@@ -89,8 +89,10 @@ object PayScreenParser {
         RegexOption.IGNORE_CASE,
     )
 
+    private val history = Regex("история операций|история платежей|transaction history|recent transactions|payment history", RegexOption.IGNORE_CASE)
+
     internal fun completedWalletAmount(texts: Set<String>, baseline: Set<String> = emptySet()): String? {
-        if (texts.any(::failure)) return null
+        if (texts.any { failure(it) || history.containsMatchIn(it) }) return null
         // Both the completed status and the purchase amount must belong to the result.
         // Never reuse a balance or card limit present before the payment.
         var confirmed = false
@@ -111,12 +113,20 @@ object PayScreenParser {
         return sum.takeIf { confirmed }
     }
 
+    private val credentials = Regex("password|credential|passkey|autofill", RegexOption.IGNORE_CASE)
+    private val paymentClass = Regex("nfc|hce|contactless|tapandpay|tap_and_pay|tappay|^tpay|sberpay|mirpay", RegexOption.IGNORE_CASE)
+    private val nonPrompt = Regex("result|receipt|history|success|fail|error|settings|declined", RegexOption.IGNORE_CASE)
+
+    internal fun isCredentialWindow(className: String) = credentials.containsMatchIn(className)
+
     internal fun isGooglePaymentCandidate(className: String): Boolean =
-        className.startsWith("com.google.android.gms.tapandpay.", ignoreCase = true) &&
-            !className.contains("password", ignoreCase = true) &&
-            !className.contains("credential", ignoreCase = true) &&
-            !className.contains("passkey", ignoreCase = true) &&
-            !className.contains("autofill", ignoreCase = true)
+        className.startsWith("com.google.android.gms.tapandpay.", ignoreCase = true) && !isCredentialWindow(className)
+
+    internal fun payWindow(className: String): Boolean {
+        // The package itself can contain "mirpay" or "sberpay" on every screen.
+        val screen = className.substringAfterLast('.')
+        return !isCredentialWindow(className) && !nonPrompt.containsMatchIn(screen) && paymentClass.containsMatchIn(screen)
+    }
 
     /** Экран оплаты телефоном. */
     fun ready(text: String) = readyWords.containsMatchIn(normalize(text))
@@ -157,20 +167,15 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         if (current != null && PayMonitor.overlay(pkg)) return
         if (pkg == current) {
             if (pkg == PayMonitor.GMS) return
-            if (done && payWindow(cls)) {
-                done = false
-                readyAt = 0L
-                baseline = null
-                lastFresh = null
-            }
-            if (payWindow(cls)) markReady(pkg)
+            // After a result, only a new prompt in scan() may start another payment.
+            if (!done && readyAt == 0L && PayScreenParser.payWindow(cls)) markReady(pkg)
             schedule(150)
             return
         }
         stop()
         if (pkg == PayMonitor.GMS || !PayMonitor.isPayApp(service, pkg)) return
         start(pkg)
-        if (payWindow(cls)) markReady(pkg)
+        if (current == pkg && PayScreenParser.payWindow(cls)) markReady(pkg)
     }
 
     /** Окно «Оплата» сервисов Google поверх любого приложения: читаем его минуту, пока оно на экране. */
@@ -216,9 +221,6 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         done = false
         schedule(300)
     }
-
-    /** Окна оплаты телефоном у некоторых приложений называются прямо так — NFC, HCE, бесконтактная оплата. */
-    private fun payWindow(cls: String) = PayWindow.containsMatchIn(cls)
 
     private fun markReady(pkg: String, texts: Set<String>? = null) {
         if (readyAt == 0L) {
@@ -267,8 +269,8 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         // Wallet transitions can expose both the old prompt and final status in one frame.
         if (texts.any { it.contains("pending", ignoreCase = true) }) return
         if (texts.any(PayScreenParser::failure)) {
+            PayMonitor.clearReady()
             if (readyAt != 0L) {
-                PayMonitor.clearReady()
                 readyAt = 0L
                 baseline = null
                 lastFresh = null
@@ -276,9 +278,10 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             }
             return
         }
-        if (readyAt == 0L && pkg == PayMonitor.GMS && now - since < 4_000 &&
+        if (readyAt == 0L && now - since < 4_000 &&
             texts.any(PayScreenParser::paid)) {
             PayScreenParser.completedWalletAmount(texts)?.let { return paid(pkg, it) }
+            PayMonitor.clearReady()
             return
         }
         if (readyAt == 0L && texts.any { PayScreenParser.ready(it) } && texts.none(PayScreenParser::paid)) {
@@ -298,6 +301,7 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             if (fresh == lastFresh) return
             lastFresh = fresh
             logAfterReady(pkg, fresh, now)
+            if (fresh.any(PayScreenParser::paid)) PayMonitor.clearReady()
             if (pkg == PayMonitor.GMS) {
                 PayScreenParser.completedWalletAmount(texts, base)?.let { return paid(pkg, it) }
                 return
@@ -318,9 +322,6 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
                 if (sums.isEmpty()) return paid(pkg, "")
                 PayDebug.add(trf("«Оплачено» на экране, но сумм: {0}", "“Paid” on screen, but amounts: {0}", sums.size), pkg, fresh.joinToString(" | "))
             }
-        } else if (now - since < 4_000 && all.size == 1 && texts.any { PayScreenParser.paid(it) } && texts.none { PayScreenParser.failure(it) }) {
-            // Приложение открылось само уже с результатом: заплатили, не открывая его
-            paid(pkg, all[0])
         }
     }
 
@@ -366,9 +367,5 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             }
         }
         return pending.isEmpty()
-    }
-
-    private companion object {
-        val PayWindow = Regex("nfc|hce|contactless|tapandpay|tap_and_pay|tappay|tpay|sberpay|mirpay", RegexOption.IGNORE_CASE)
     }
 }

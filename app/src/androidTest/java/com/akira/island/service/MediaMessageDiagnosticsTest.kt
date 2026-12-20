@@ -86,6 +86,20 @@ class MediaMessageDiagnosticsTest {
             Process.myUid(), 0, 0, n, Process.myUserHandle(), System.currentTimeMillis()))
     }
 
+    @Test fun titlelessSessionKeepsItsControlsAndAcceptsLateMetadata() = withPlayers { _, first, _ ->
+        val activity = IslandBus.media.value!!.activityId
+        main { first.session.setMetadata(null) }
+        await("Untitled fallback after metadata grace") { IslandBus.media.value?.hasTrackTitle == false }
+        val fallback = IslandBus.media.value!!
+        assertEquals(activity, fallback.activityId)
+        assertTrue(fallback.title.isNotBlank())
+        main { Controls.playPause(fallback.pkg, fallback.sessionToken) }
+        await("Untitled player can be paused") { "pause" in first.commands && IslandBus.media.value?.playing == false }
+        main { first.configure("Late title") }
+        await("Title is restored") { IslandBus.media.value?.title == "Late title" }
+        assertEquals(activity, IslandBus.media.value!!.activityId)
+    }
+
     @Test fun pausePlaySeekAndCustomActionReachThePublishedSession() = withPlayers { _, first, _ ->
         main { Controls.playPause() }
         await("Pause reaches the actual MediaSession callback") { "pause" in first.commands && IslandBus.media.value?.playing == false }

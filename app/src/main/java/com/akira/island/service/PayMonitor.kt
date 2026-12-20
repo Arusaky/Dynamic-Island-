@@ -203,6 +203,7 @@ object PayMonitor {
 
     /** Приложение оплаты показало у себя галочку и сумму. */
     fun onScreenPaid(context: Context, pkg: String, sum: String) {
+        clearReady()
         val s = SettingsRepo.current
         PayDebug.add(trf("С экрана: оплачено {0}", "From the screen: paid {0}", sum), pkg)
         if (!s.enabled || !s.evPaySuccess) return

@@ -179,8 +179,11 @@ class IslandService : AccessibilityService() {
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
             if (displayId == Display.DEFAULT_DISPLAY) {
+                val state = IslandBus.displayState.value
+                val rotation = screenRotation
                 readDisplayState()
-                applyCurrentSettings()
+                // Refresh-rate switches alone do not change the overlay geometry.
+                if (state != IslandBus.displayState.value || rotation != screenRotation) applyCurrentSettings()
             }
         }
     }
@@ -303,7 +306,7 @@ class IslandService : AccessibilityService() {
         scope.launch {
             IslandBus.screenOn.collect {
                 applyCurrentSettings()
-                if (!it) {
+                if (it) alarmMonitor?.onWake() else {
                     scrollToTop?.cancel()
                     IslandBus.shadeOpen.value = false
                     keyguardShown = true
@@ -439,7 +442,7 @@ class IslandService : AccessibilityService() {
         }
         drawRoot.addView(compose)
         drawRoot.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> scheduleTouchWindow() }
-        drawRoot.viewTreeObserver.addOnPreDrawListener {
+        val beforeDraw = android.view.ViewTreeObserver.OnPreDrawListener {
             // Sample animated graphics-layer transforms even when content itself is cached.
             backdropSampler?.invoke()
             // The liquid banner can outlive the capsule and changes shape before it accepts taps.
@@ -455,23 +458,63 @@ class IslandService : AccessibilityService() {
             }
             // Layout has supplied the current bounds; prepare the material before foreground draw.
             if (backdropPending) backdropUpdate.run()
+            // Forward taps against this layout, not the previous animation frame.
+            if (touchPending) {
+                drawRoot.removeCallbacks(touchUpdate)
+                handler.removeCallbacks(touchUpdate)
+                touchUpdate.run()
+            }
             true
         }
         owner.create()
         owner.attach(drawRoot)
         placeDisplayWindow(SettingsRepo.current, IslandBus.contentRotation.value)
         val touchRoot = TouchRoot(this, { display }, ::onOutsideTouch)
+        val attachment = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                if (view === drawRoot) view.viewTreeObserver.addOnPreDrawListener(beforeDraw)
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                if (view === drawRoot && view.viewTreeObserver.isAlive) {
+                    view.viewTreeObserver.removeOnPreDrawListener(beforeDraw)
+                }
+                if (!connected || (view !== display && view !== touch)) return
+                IslandBus.serviceRunning.value = false
+                if (view === drawRoot) {
+                    display = null
+                    drawRoot.removeCallbacks(touchUpdate)
+                    touchPending = false
+                    body = Rect.Zero
+                    bubble = Rect.Zero
+                    banner = Rect.Zero
+                    updateTouchWindow()
+                    hideBackdrops()
+                } else touch = null
+                // Wait for WindowManager to finish removing the old root.
+                handler.post {
+                    if (connected && IslandBus.screenOn.value && SettingsRepo.current.enabled) attachWindows?.invoke()
+                }
+            }
+        }
+        drawRoot.addOnAttachStateChangeListener(attachment)
+        touchRoot.addOnAttachStateChangeListener(attachment)
         // The accessibility token may be temporarily unavailable during a reconnect.
         // Attach each root once, retrying only failed attachments.
         attachWindows = {
             attachJob?.cancel()
             attachJob = scope.launch {
-                for (wait in listOf(0L, 300L, 1_000L, 3_000L)) {
-                    if (wait != 0L) kotlinx.coroutines.delay(wait)
+                var attempt = 0
+                while (isActive && connected) {
+                    val wait = windowRetryDelayMs(attempt++)
+                    if (wait != 0L) {
+                        delay(wait)
+                        if (!IslandBus.screenOn.value || !SettingsRepo.current.enabled) return@launch
+                    }
                     val manager = wm ?: return@launch
                     if (display == null) runCatching { manager.addView(drawRoot, displayParams) }.onSuccess {
                         display = drawRoot
-                        if (wait != 0L) applyCurrentSettings()
+                        applyCurrentSettings()
                     }
                     if (display != null && touch == null) runCatching { manager.addView(touchRoot, touchParams) }
                         .onSuccess { touch = touchRoot }
@@ -484,6 +527,13 @@ class IslandService : AccessibilityService() {
             }
         }
         attachWindows?.invoke()
+        scope.launch {
+            combine(SettingsRepo.state, IslandBus.screenOn) { settings, on -> settings.enabled && on }
+                .distinctUntilChanged().collect { active ->
+                    if (!active) attachJob?.cancel()
+                    else if ((display == null || touch == null) && attachJob?.isActive != true) attachWindows?.invoke()
+                }
+        }
         scope.launch {
             combine(SettingsRepo.state, IslandBus.expanded, IslandBus.screenOn, IslandBus.powerSave, IslandBus.locked) {
                     _, _, _, _, _ -> Unit
@@ -999,6 +1049,12 @@ class IslandService : AccessibilityService() {
             val cls = event.className?.toString().orEmpty()
             if (pkg == "com.android.systemui" || isKeyboard(pkg, cls)) return
             // Окно оплаты из сервисов Google (поднесли телефон к терминалу) — не «открытое приложение»
+            if (pkg == PayMonitor.GMS && PayScreenParser.isCredentialWindow(cls)) {
+                payReader?.stop()
+                PayMonitor.clearReady()
+                setScreenEvents(clockReader?.active == true)
+                return
+            }
             if (pkg == PayMonitor.GMS && PayScreenParser.isGooglePaymentCandidate(cls)) {
                 payReader?.onTapAndPay()
                 setScreenEvents(true)
@@ -1069,6 +1125,7 @@ class IslandService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        connected = false
         IslandBus.pinnedActivity.value = null
         faceUnlock?.stop(); faceUnlock = null
         IslandBus.overlayVisible.value = false

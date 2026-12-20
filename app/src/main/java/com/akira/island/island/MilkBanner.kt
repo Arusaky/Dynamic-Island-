@@ -358,7 +358,7 @@ private fun MilkSummary(
                 Icon(Icons.Rounded.KeyboardArrowUp, tr("Свернуть", "Collapse"),
                     Modifier.size(18.dp), tint = ink)
             }
-            if (interactive && NotifListener.canDismiss(m.key)) {
+            if (interactive && m.clearable) {
                 Spacer(Modifier.width(6.dp))
                 RoundButton(Ios.close, size = 30.dp, iconScale = 0.48f, fg = ink,
                     bg = ink.copy(alpha = 0.12f), label = tr("Закрыть", "Dismiss")) {

@@ -1637,10 +1637,25 @@ fun islandShape(corner: Dp, notch: Boolean): RoundedCornerShape =
 
 /** Форма острова со скруглением из анимации: рамка и стекло читают его при рисовании и обновляются без пересборки. */
 internal class AnimatedIslandShape(private val corner: State<Dp>, private val notch: Boolean, private val topRadius: Int) : Shape {
+    // Clip, shadow and outline can all request the same asymmetric path during one frame.
+    private var lastSize = Size.Zero
+    private var lastDensity = 0f
+    private var lastRadius = 0.dp
+    private var cached: Outline? = null
+
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val bottom = corner.value.coerceAtLeast(0.dp)
-        val top = if (notch) topRadius.coerceAtLeast(0).dp else bottom
-        return RoundedCornerShape(top, top, bottom, bottom).createOutline(size, layoutDirection, density)
+        val radius = corner.value.coerceAtLeast(0.dp)
+        if (lastSize == size && lastDensity == density.density && lastRadius == radius) cached?.let { return it }
+        val top = if (notch) with(density) { topRadius.coerceAtLeast(0).dp.coerceAtMost((size.minDimension / 2f).toDp()) } else radius
+        // Keep the notch anchored. Proportional corner normalization otherwise shrinks the
+        // top corners as the bottom spring moves through the compact height.
+        val bottom = if (notch) with(density) { radius.coerceAtMost(minOf((size.width / 2f).toDp(), size.height.toDp() - top)) } else radius
+        val outline = RoundedCornerShape(top, top, bottom, bottom).createOutline(size, layoutDirection, density)
+        lastSize = size
+        lastDensity = density.density
+        lastRadius = radius
+        cached = outline
+        return outline
     }
 }
 

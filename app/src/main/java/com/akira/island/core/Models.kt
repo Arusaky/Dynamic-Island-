@@ -31,6 +31,7 @@ data class MediaInfo(
     val loading: Boolean = false,
     val sessionToken: MediaSession.Token? = null,
     val instance: Long = 0L,
+    val hasTrackTitle: Boolean = true,
 ) {
     val activityId get() = if (instance == 0L) "media" else "media:$instance"
     internal fun focused(id: String?) = id == activityId || id == "media"
@@ -269,7 +270,11 @@ data class PayReady(val pkg: String, val icon: ImageBitmap?)
  * Ближайший будильник (AlarmManager.getNextAlarmClock): когда прозвенит, какое приложение его поставило
  * и что открыть нажатием — обычно экран будильников «Часов».
  */
-data class AlarmInfo(val triggerAt: Long, val pkg: String?, val show: PendingIntent?)
+data class AlarmInfo(
+    val triggerAt: Long, val pkg: String?, val show: PendingIntent?,
+    // A zone change must invalidate the card even when the absolute timestamp is unchanged.
+    val zoneId: String = java.util.TimeZone.getDefault().id,
+)
 
 /**
  * Кнопка из уведомления: «Ответить», «Пометить прочитанным» и т. п.
@@ -303,6 +308,8 @@ data class AppMessage(
     val history: List<String> = emptyList(),
     /** На заблокированном экране вместо имени и текста — только название приложения, как в шторке */
     val sensitive: Boolean = false,
+    /** Snapshot for rendering only. Recheck Android's current entry before dismissing. */
+    val clearable: Boolean = false,
 )
 
 /** Уведомление в «Истории уведомлений»: ждёт в острове, пока его не прочитают, не очистят или не выйдет время. */
@@ -318,6 +325,8 @@ data class InboxItem(
     /** Когда пришло, System.currentTimeMillis */
     val time: Long,
     val sensitive: Boolean,
+    /** Snapshot for rendering only. Recheck Android's current entry before dismissing. */
+    val clearable: Boolean = false,
 )
 
 /**

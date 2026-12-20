@@ -44,7 +44,17 @@ class NotifListener : NotificationListenerService() {
     private val handler = Handler(Looper.getMainLooper())
     private var reconnectAttempts = 0
     private val reconnect = Runnable {
-        requestReconnect(this)
+        if (!isConnected && SettingsRepo.current.enabled) {
+            reconnectAttempts++
+            requestReconnect(this)
+            scheduleReconnect()
+        }
+    }
+
+    private fun scheduleReconnect() {
+        handler.removeCallbacks(reconnect)
+        val elapsed = SystemClock.elapsedRealtime() - lastReconnectAt
+        reconnectDelayMs(reconnectAttempts, elapsed)?.let { handler.postDelayed(reconnect, it) }
     }
 
     override fun onListenerConnected() {
@@ -97,10 +107,7 @@ class NotifListener : NotificationListenerService() {
         IslandBus.ringingAlarms.value = emptySet()
         // The platform may unbind the listener after pressure or a package update. Rebind without
         // revoking access or asking the user to reinstall; cap retries to avoid a restart loop.
-        if (reconnectAttempts < 3) {
-            reconnectAttempts++
-            handler.postDelayed(reconnect, reconnectAttempts * 2_000L)
-        }
+        scheduleReconnect()
     }
 
     override fun onDestroy() {
@@ -122,7 +129,7 @@ class NotifListener : NotificationListenerService() {
 
     companion object {
         @Volatile private var connected: NotifListener? = null
-        private var lastReconnectAt = -30_000L
+        private var lastReconnectAt = -REBIND_INTERVAL_MS
 
         val isConnected: Boolean get() = connected != null
 
@@ -170,7 +177,7 @@ class NotifListener : NotificationListenerService() {
         fun requestReconnect(context: Context): Boolean {
             if (isConnected) return false
             val now = SystemClock.elapsedRealtime()
-            if (now - lastReconnectAt < 30_000L) return false
+            if (now - lastReconnectAt < REBIND_INTERVAL_MS) return false
             lastReconnectAt = now
             return runCatching {
                 requestRebind(ComponentName(context, NotifListener::class.java))

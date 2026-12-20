@@ -77,13 +77,20 @@ object Inbox {
     fun add(m: AppMessage, title: String) {
         val item = InboxItem(
             key = m.key, pkg = m.pkg, appName = m.appName, title = title, text = m.text, avatar = m.avatar,
-            appIcon = m.appIcon, intent = m.intent, time = System.currentTimeMillis(), sensitive = m.sensitive,
+            appIcon = m.appIcon, intent = m.intent, time = System.currentTimeMillis(), sensitive = m.sensitive, clearable = m.clearable,
         )
         IslandBus.inbox.value = (IslandBus.inbox.value.filter { it.key != m.key } + item).takeLast(LIMIT)
     }
 
     fun remove(key: String) {
         if (IslandBus.inbox.value.any { it.key == key }) IslandBus.inbox.value = IslandBus.inbox.value.filter { it.key != key }
+    }
+
+    /** Clear only the entries displayed when tapped. Never cancel system notifications here. */
+    fun clearVisible(items: List<InboxItem>) {
+        val keys = items.mapTo(hashSetOf()) { it.key }
+        IslandBus.inbox.value = IslandBus.inbox.value.filterNot { it.key in keys }
+        IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key in keys }
     }
 
     fun clear() {

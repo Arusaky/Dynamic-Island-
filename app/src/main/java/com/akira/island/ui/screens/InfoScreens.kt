@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.CreditCard
 import androidx.compose.material.icons.rounded.ManageSearch
 import androidx.compose.material.icons.rounded.MusicNote
@@ -249,6 +250,8 @@ fun AppInfoScreen(open: (Screen) -> Unit) {
 
 @Composable
 fun DiagnosticsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
+    val alarm by com.akira.island.core.IslandBus.nextAlarm.collectAsState()
+    val context = LocalContext.current
     val command by com.akira.island.core.Controls.lastMediaCommand.collectAsState()
     Page(tr("Диагностика", "Diagnostics"), onBack) {
         Group {
@@ -262,6 +265,9 @@ fun DiagnosticsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
             GroupItem(Pos.Middle, Icons.Rounded.CreditCard, tr("Диагностика оплаты", "Payment diagnostics"),
                 tr("Что остров увидел при оплате — если «Оплачено» не появилось", "What the island saw when you paid — if “Paid” didn't show"),
                 onClick = { open(Screen.PAYDIAG) }, color = Tile.Green) { Arrow() }
+            GroupItem(Pos.Middle, Icons.Rounded.Alarm, tr("Будильник по данным Android", "Alarm reported by Android"),
+                alarm?.let { listOfNotNull(com.akira.island.island.wakeTime(context, it.triggerAt), it.zoneId, it.pkg).joinToString(" · ") }
+                    ?: tr("Нет данных от часов", "No clock data"), color = Tile.Gray)
             GroupItem(Pos.Last, Icons.Rounded.MusicNote, tr("Последняя команда плеера", "Last media command"),
                 command.ifBlank { tr("Команд пока не было", "No commands yet") }, color = Tile.Music)
         }

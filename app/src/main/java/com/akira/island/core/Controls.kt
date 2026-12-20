@@ -137,10 +137,11 @@ object Controls {
     private fun MediaController.dispatchMediaPress(key: Int): Boolean {
         val now = SystemClock.uptimeMillis()
         val handled = dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, key, 0))
-        val releaseHandled = runCatching {
+        runCatching {
             dispatchMediaButtonEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, key, 0))
-        }.getOrDefault(false)
-        return handled || releaseHandled
+        }
+        // A handled key-up alone does not mean the player accepted the press.
+        return handled
     }
 
     fun seekTo(ms: Long, pkg: String? = null, token: MediaSession.Token? = null) {

@@ -222,8 +222,9 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Уведомления", "Notifications"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island,
                 modifier = Modifier.weight(1f))
-            if (!badgesOnly) PillButton(Ios.close, tr("Очистить историю", "Clear history")) {
-                Inbox.clear()
+            if (!locked && !LocalIslandPreview.current) PillButton(Ios.close,
+                if (badgesOnly) tr("Убрать из острова", "Clear island") else tr("Очистить историю", "Clear history")) {
+                Inbox.clearVisible(items)
                 Controls.collapse()
             }
         }
@@ -267,7 +268,7 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                             Text(text, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (!locked && NotifListener.canDismiss(item.key)) {
+                    if (!locked && !LocalIslandPreview.current && item.clearable) {
                         RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                     }
                 }
@@ -327,8 +328,12 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
             }
         }
 
-        MediaTimeline(m, s, lyrics, secondaryText)
-        MediaControls(m, s.playerGradient)
+        // Child controls get the first chance at taps. A miss in the transport row
+        // or a disabled seek bar must not fall through to the card's collapse action.
+        Column(Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures(onTap = {}) }) {
+            MediaTimeline(m, s, lyrics, secondaryText)
+            MediaControls(m, s.playerGradient)
+        }
     }
 }
 
@@ -339,7 +344,9 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, seco
     val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100,
         active = m.playing && (m.durationMs > 0 || timedLyrics))
     MediaLyrics(m, s, lyrics, clock)
-    if (m.durationMs > 0) MediaSeek(m, clock, secondaryText, s)
+    if (m.durationMs > 0) androidx.compose.runtime.key(m.sessionToken, m.key) {
+        MediaSeek(m, clock, secondaryText, s)
+    }
 }
 
 @Composable

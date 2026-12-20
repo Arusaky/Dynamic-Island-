@@ -1,5 +1,9 @@
 ## New in this test build
 
+• Playback controls stay available while track titles are missing. Progress no longer resets on duplicate samples without timestamps.
+• Clearing history also clears matching island badges and leaves system notifications intact.
+• Improved overlay and notification listener recovery. Touch bounds follow the expanding island more closely.
+• Improved payment result detection. Diagnostics now show the alarm time, time zone and clock app reported by Android.
 • Narrow banners give the message the full width below the sender and keep reply and history controls accessible.
 • Fluid notifications follow sizing, fill, icon and button color preferences, plus double tap and long press.
 • Pills respect the line limit. The compact counter can hide its icon. Settings explain which options depend on other modes.
