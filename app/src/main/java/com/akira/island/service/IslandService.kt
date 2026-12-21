@@ -65,6 +65,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import java.util.Calendar
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -240,6 +241,9 @@ class IslandService : AccessibilityService() {
         runCatching { displays?.registerDisplayListener(displayListener, handler) }
 
         createWindows()
+        scope.launch {
+            IslandBus.expanded.drop(1).collect { requestMotionRate() }
+        }
         KeepAliveService.sync(this)
         IslandTile.refresh(this)
         events = SystemEvents(this).also { runCatching { it.start() } }
@@ -306,13 +310,30 @@ class IslandService : AccessibilityService() {
         scope.launch {
             IslandBus.screenOn.collect {
                 applyCurrentSettings()
-                if (it) alarmMonitor?.onWake() else {
+                if (it) {
+                    alarmMonitor?.onWake()
+                } else {
+                    releaseMotionRate.run()
                     scrollToTop?.cancel()
                     IslandBus.shadeOpen.value = false
                     keyguardShown = true
                     PayMonitor.clearReady()
                 }
             }
+        }
+        // The listener's own retry handler disappears when Android destroys its service.
+        // On wake/re-enable, give the platform its normal bind grace period first.
+        scope.launch {
+            combine(SettingsRepo.state, IslandBus.screenOn) { s, screen -> s.enabled && screen }
+                .distinctUntilChanged().collectLatest { active ->
+                    if (active) {
+                        delay(2500L)
+                        if (connected && !NotifListener.isConnected &&
+                            com.akira.island.ui.Perms.notifications(this@IslandService)) {
+                            NotifListener.requestReconnect(this@IslandService)
+                        }
+                    }
+                }
         }
         // Телефон заблокировали — отвечать с экрана блокировки нельзя
         scope.launch { IslandBus.locked.collect { if (it) { endTextInput(); scrollToTop?.cancel() } } }
@@ -568,6 +589,29 @@ class IslandService : AccessibilityService() {
         openWindows.isEmpty() || openWindows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
     }.getOrDefault(true)
 
+    private val releaseMotionRate = Runnable { setMotionRate(0f) }
+
+    private fun requestMotionRate() {
+        val s = SettingsRepo.current
+        if (Build.VERSION.SDK_INT < 31 || !visible || !IslandBus.screenOn.value || IslandBus.powerSave.value ||
+            s.fxRate != com.akira.island.data.FxRate.MAX || s.reduceEffects ||
+            s.expandStyle == com.akira.island.data.ExpandStyle.INSTANT) return
+        if (displayParams.preferredRefreshRate == 0f) {
+            val mode = display?.display?.mode ?: return
+            val rate = transitionRate(mode.refreshRate, mode.alternativeRefreshRates)
+            if (rate == 0f) return
+            setMotionRate(rate)
+        }
+        handler.removeCallbacks(releaseMotionRate)
+        handler.postDelayed(releaseMotionRate, 800L)
+    }
+
+    private fun setMotionRate(rate: Float) {
+        if (displayParams.preferredRefreshRate == rate) return
+        displayParams.preferredRefreshRate = rate
+        display?.let { view -> runCatching { wm?.updateViewLayout(view, displayParams) } }
+    }
+
     private fun applyCurrentSettings() {
         applySettings(SettingsRepo.current, IslandBus.landscape.value,
             IslandBus.keyguard.value, IslandBus.displayRotation.value)
@@ -696,7 +740,11 @@ class IslandService : AccessibilityService() {
         val offset = if (offsetDp % 1f == 0f) dp(offsetDp.toInt()) else
             kotlin.math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, offsetDp, resources.displayMetrics)).toInt()
         val p = displayParams
-        val old = listOf(p.width, p.height, p.x, p.y, p.gravity)
+        val oldW = p.width
+        val oldH = p.height
+        val oldX = p.x
+        val oldY = p.y
+        val oldGravity = p.gravity
         if (rotation == 0) {
             p.width = WindowManager.LayoutParams.MATCH_PARENT
             p.height = band
@@ -710,7 +758,7 @@ class IslandService : AccessibilityService() {
             p.x = offset
             p.y = 0
         }
-        return old != listOf(p.width, p.height, p.x, p.y, p.gravity)
+        return oldW != p.width || oldH != p.height || oldX != p.x || oldY != p.y || oldGravity != p.gravity
     }
 
     /** Поворот экрана: камера слева (90°) — остров повёрнут на −90°, камера справа (270°) — на 90°. */
@@ -794,7 +842,7 @@ class IslandService : AccessibilityService() {
     }
 
     // Keep the gap beside the neck and the status bar transparent to input.
-    // The forwarding view exists only while the card is settled and interactive.
+    // The forwarding view exists only once the visible card reaches its hit bounds.
     private fun updateBannerTouch(origin: IntArray) {
         if (banner.isEmpty || !visible || !IslandBus.screenOn.value) {
             bannerTouch?.let { runCatching { wm?.removeViewImmediate(it) } }
@@ -950,17 +998,22 @@ class IslandService : AccessibilityService() {
         }
     }
 
-    private fun updateShadeState(openWindows: List<AccessibilityWindowInfo>, collapseOnShade: Boolean, trailing: Boolean = false) {
-        val now = SystemClock.uptimeMillis()
+    private fun deferShadeScan(now: Long): Boolean {
         // Window position changes may arrive every frame during a shade drag. Bound
         // SystemUI tree walks, always sampling the final state even on a short drag.
-        if (!trailing && now - lastShadeScan < 80L) {
+        if (now - lastShadeScan < 80L) {
             if (!shadeScanPending) {
                 shadeScanPending = true
                 handler.postAtTime(trailingShadeScan, lastShadeScan + 80L)
             }
-            return
+            return true
         }
+        return false
+    }
+
+    private fun updateShadeState(openWindows: List<AccessibilityWindowInfo>, collapseOnShade: Boolean, trailing: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        if (!trailing && deferShadeScan(now)) return
         handler.removeCallbacks(trailingShadeScan)
         shadeScanPending = false
         lastShadeScan = now
@@ -1025,7 +1078,9 @@ class IslandService : AccessibilityService() {
         val foregroundChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
             AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED
         val checkForeground = !IslandBus.keyguard.value && (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)
-        if (!checkShade && !checkForeground && !editingText) return
+        // Layout changes from our own touch window also produce WINDOWS_CHANGED.
+        // Throttle before fetching the entire window list over Binder, not just its roots.
+        if (!checkForeground && !editingText && (!checkShade || deferShadeScan(SystemClock.uptimeMillis()))) return
         withWindowSnapshot { openWindows ->
             if (checkShade) updateShadeState(openWindows, settings.collapseOnShade)
             if (checkForeground) {
@@ -1111,7 +1166,8 @@ class IslandService : AccessibilityService() {
     private fun updateForeground(pkg: String, cls: String) {
         // Открыли банк или кошелёк из другого приложения — подсказка оплаты; ушли из него — подсказка уходит
         PayMonitor.onForeground(pkg)
-        if (IslandBus.foregroundPackage.value != pkg && pkg != packageName) PayMonitor.onAppOpened(this, pkg)
+        if (IslandBus.foregroundPackage.value != pkg && pkg != packageName && !PayScreenParser.isCredentialWindow(cls))
+            PayMonitor.onAppOpened(this, pkg)
         // Открыт навигатор — читаем с его экрана расстояние и манёвр, ушли из него — перестаём
         navReader?.onForeground(pkg)
         // Открыты «Часы» — читаем с экрана таймер и секундомер (если их уведомления выключены)
@@ -1153,6 +1209,7 @@ class IslandService : AccessibilityService() {
         SettingsRepo.flush()
         com.akira.island.data.ExtrasRepo.flush()
         connected = false
+        handler.removeCallbacks(releaseMotionRate)
         handler.removeCallbacks(trailingShadeScan)
         IslandBus.pinnedActivity.value = null
         faceUnlock?.stop(); faceUnlock = null
@@ -1222,6 +1279,8 @@ class TouchRoot(
 ) : View(context) {
     private val origin = IntArray(2)
 
+    init { setWillNotDraw(true) }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
             onOutside()
@@ -1232,8 +1291,11 @@ class TouchRoot(
         val copy = MotionEvent.obtain(ev)
         // rawX - x — это левый верхний угол окна касаний на экране
         copy.offsetLocation(ev.rawX - ev.x - origin[0], ev.rawY - ev.y - origin[1])
-        view.dispatchTouchEvent(copy)
-        copy.recycle()
+        try {
+            view.dispatchTouchEvent(copy)
+        } finally {
+            copy.recycle()
+        }
         return true
     }
 }

@@ -980,5 +980,8 @@
   "Importing replaces all current settings, including the interface language. Android permissions stay as they are.": "L’importation remplace tous les réglages actuels, y compris la langue de l’interface. Les autorisations Android restent inchangées.",
   "This backup selects a custom font that isn't on this device. Inter will be used after importing.": "Cette sauvegarde sélectionne une police personnalisée qui n’est pas sur cet appareil. La police Inter sera utilisée après l’importation.",
   "Import": "Importer",
-  "Save settings to a file or restore them from one": "Enregistrer les réglages dans un fichier ou les restaurer depuis celui-ci"
+  "Save settings to a file or restore them from one": "Enregistrer les réglages dans un fichier ou les restaurer depuis celui-ci",
+  "High priority alerts in Android only": "Alertes prioritaires sur Android uniquement",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Masquer les bannières de l’île pour les canaux de haute importance, même si Android n’affiche rien. Les applis réglées sur « Toujours » restent visibles.",
+  "High importance · Android only": "Haute importance · Android uniquement"
 }

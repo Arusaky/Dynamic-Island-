@@ -437,10 +437,14 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 messageTimeLabel(s.messageSeconds), color = Tile.Orange, onClick = { timeDialog = true })
             GroupItem(Pos.Middle, Icons.Rounded.History, tr("История уведомлений", "Notification history"),
                 historyLabel(s.historyMinutes), color = Tile.Indigo, onClick = { historyDialog = true })
-            GroupToggle(Pos.Last, Icons.Rounded.Repeat, tr("Убирать повторы", "Skip repeats"),
+            GroupToggle(Pos.Middle, Icons.Rounded.Repeat, tr("Убирать повторы", "Skip repeats"),
                 tr("Пропускать копии одного события внутри приложения. Новое сообщение с тем же текстом останется.",
                     "Skip duplicate events from the same app. New messages with the same text still appear."),
                 s.msgDedupe, color = Tile.Teal) { v -> SettingsRepo.update { copy(msgDedupe = v) } }
+            GroupToggle(Pos.Last, Icons.Rounded.NotificationImportant, tr("Важные уведомления только в Android", "High priority alerts in Android only"),
+                tr("Не показывать плашку острова для каналов высокой важности, даже если Android не показал баннер. Исключение — приложения с правилом «Всегда».",
+                    "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt."),
+                s.systemHighPriority, color = Tile.Indigo) { v -> SettingsRepo.update { copy(systemHighPriority = v) } }
         }
 
         SectionHeader(tr("Значок уведомления", "Notification icon"))

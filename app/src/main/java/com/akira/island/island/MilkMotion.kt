@@ -11,6 +11,7 @@ internal fun Float.phase(a: Float, b: Float): Float {
 // The same playhead runs backwards on dismissal. The bead travels independently
 // of line count, then stretches across the landing point and settles vertically.
 internal const val MILK_ENTER_MS = 640
+internal const val MILK_BOUNDS_SETTLED = .77f
 internal const val MILK_EXIT_MS = 360
 internal const val MILK_SWAP_MS = 680
 internal const val MILK_IMPACT = .35f
@@ -35,7 +36,7 @@ internal fun milkPose(t: Float, width: Float, height: Float, origin: Float, gap:
     val d = minOf(25f * unit, width, height) * t.phase(0f, .16f)
     val fall = t.phase(.06f, .44f)
     val spread = t.phase(.35f, .72f)
-    val lift = t.phase(.41f, .77f)
+    val lift = t.phase(.41f, MILK_BOUNDS_SETTLED)
     val w = d + (width - d) * spread
     val stretch = t.phase(.14f, .31f) - t.phase(.31f, .43f)
     val flatten = t.phase(.35f, .42f) - t.phase(.42f, .54f)

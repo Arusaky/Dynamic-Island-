@@ -297,5 +297,8 @@
   "Expand": "Kibontás",
   "Collapse": "Összecsukás",
   "Fluid Milk": "Folyékony értesítés",
-  "Notification tap": "Értesítés megérintése"
+  "Notification tap": "Értesítés megérintése",
+  "High priority alerts in Android only": "Fontos értesítések csak Androidon",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "A sziget akkor sem jelenít meg felugró értesítést a kiemelten fontos csatornákról, ha az Android sem teszi. A „Mindig” beállítású alkalmazások kivételek.",
+  "High importance · Android only": "Kiemelten fontos · Csak Android"
 }

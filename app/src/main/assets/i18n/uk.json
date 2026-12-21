@@ -1144,5 +1144,8 @@
   "Importing replaces all current settings, including the interface language. Android permissions stay as they are.": "Імпортування замінить усі поточні налаштування, включно з мовою інтерфейсу. Дозволи Android залишаться без змін.",
   "This backup selects a custom font that isn't on this device. Inter will be used after importing.": "У цій резервній копії вибрано власний шрифт, якого немає на цьому пристрої. Після імпортування використовуватиметься Inter.",
   "Import": "Імпортувати",
-  "Save settings to a file or restore them from one": "Зберегти налаштування у файл або відновити з нього"
+  "Save settings to a file or restore them from one": "Зберегти налаштування у файл або відновити з нього",
+  "High priority alerts in Android only": "Важливі сповіщення лише в Android",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Не показувати банер острова для каналів високої важливості, навіть якщо Android не показав банер. Виняток — застосунки з правилом «Завжди».",
+  "High importance · Android only": "Висока важливість · Лише Android"
 }

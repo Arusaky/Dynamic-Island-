@@ -217,7 +217,7 @@ class MediaMonitor(private val context: Context) {
             if (notificationSessions[sbn.key]?.sessionToken == token) {
                 // Some players update progress/artwork notifications every second. Reuse the
                 // controller and callbacks; a refresh also covers players that miss callbacks.
-                if (bound.any { it.first.sessionToken == token }) refresh() else rescan()
+                if (bound.any { it.first.sessionToken == token }) queueRefresh() else rescan()
                 return
             }
             notificationSessions.remove(sbn.key)
@@ -281,7 +281,14 @@ class MediaMonitor(private val context: Context) {
             it.packageName !in recordingPackages && it.packageName !in excludedCaptures.values &&
                 (!settings.mediaOnlySelectedApps || it.packageName in settings.mediaAllowedApps)
         }
-        // Snapshot each transport once. Query metadata only while a candidate can win.
+        // Reuse a metadata snapshot across source validation and ranking. A player can
+        // change its title during a switch, and each metadata read may cross Binder.
+        val pausedMetadata = mutableMapOf<MediaSession.Token, MediaMetadata?>()
+        fun snapshot(controller: MediaController): MediaMetadata? {
+            val token = controller.sessionToken
+            if (token in pausedMetadata) return pausedMetadata[token]
+            return runCatching { controller.metadata }.getOrNull().also { pausedMetadata[token] = it }
+        }
         var chosen: MediaController? = null
         var state: PlaybackState? = null
         var meta: MediaMetadata? = null
@@ -300,7 +307,7 @@ class MediaMonitor(private val context: Context) {
             val token = controller.sessionToken
             token.takeIf {
                 rank > 2 || rank == 2 && (token == current?.sessionToken ||
-                    runCatching { controller.metadata?.trackMetadata() != null }.getOrDefault(false))
+                    runCatching { snapshot(controller)?.trackMetadata() != null }.getOrDefault(false))
             }
         }
         if (!IslandBus.expanded.value || selection !in sources) selection = null
@@ -309,7 +316,7 @@ class MediaMonitor(private val context: Context) {
         for ((controller, playback, maxRank) in ranked) {
             if (selection != null && controller.sessionToken != selection) continue
             if (maxRank <= best) break
-            val raw = runCatching { controller.metadata }.getOrNull()
+            val raw = snapshot(controller)
             val candidate = runCatching { raw?.trackMetadata() }.getOrNull()
             val st = playback?.state
             val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
@@ -367,9 +374,9 @@ class MediaMonitor(private val context: Context) {
         }.getOrNull()
         // Keep the current artwork visible until the next available cover has been decoded.
         val previousArtwork = prev?.takeIf { sameSession && (art != null || sameTrack && decodedArtworkKey == key) }
-        val position = state?.position ?: 0L
+        val position = state?.position?.coerceAtLeast(0L) ?: 0L
         val now = SystemClock.elapsedRealtime()
-        val speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f
+        val speed = state?.playbackSpeed?.takeIf { it > 0f && it.isFinite() } ?: 1f
         val positionedAt = playbackSampleTime(now, state?.lastPositionUpdateTime, prev?.takeIf {
             sameSession && sameTrack && it.playing == playing && it.loading == loading &&
                 it.positionMs == position && it.speed == speed

@@ -1084,5 +1084,8 @@
   "Importing replaces all current settings, including the interface language. Android permissions stay as they are.": "İçe aktarma, arayüz dili de dahil olmak üzere mevcut tüm ayarların yerine geçer. Android izinleri olduğu gibi kalır.",
   "This backup selects a custom font that isn't on this device. Inter will be used after importing.": "Bu yedekte, bu cihazda bulunmayan bir özel yazı tipi seçili. İçe aktardıktan sonra Inter kullanılacak.",
   "Import": "İçe aktarın",
-  "Save settings to a file or restore them from one": "Ayarları bir dosyaya kaydedin veya bir dosyadan geri yükleyin"
+  "Save settings to a file or restore them from one": "Ayarları bir dosyaya kaydedin veya bir dosyadan geri yükleyin",
+  "High priority alerts in Android only": "Önemli bildirimler yalnızca Android’de",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Android bildirim göstermese bile yüksek önem düzeyindeki kanallar için adada bildirim gösterme. “Her zaman” seçilen uygulamalar hariç.",
+  "High importance · Android only": "Yüksek önem · Yalnızca Android"
 }

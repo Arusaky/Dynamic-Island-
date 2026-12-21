@@ -45,7 +45,7 @@ class NotifListener : NotificationListenerService() {
     private var lastEarbuds: Pair<String, EarbudLevels>? = null
     private var reconnectAttempts = 0
     private val reconnect = Runnable {
-        if (!isConnected && SettingsRepo.current.enabled) {
+        if (!isConnected && SettingsRepo.current.enabled && com.akira.island.ui.Perms.notifications(this)) {
             reconnectAttempts++
             requestReconnect(this)
             scheduleReconnect()
@@ -112,16 +112,10 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        // Android can destroy the service without calling onListenerDisconnected.
+        // In that case release timers, ringing/call state and media just as on disconnect.
+        if (connected === this) onListenerDisconnected()
         watch?.cancel()
-        if (connected === this) {
-            HotspotMonitor.notificationsUnavailable()
-            IslandBus.unread.value = emptyList()
-            IslandBus.live.value = emptyMap()
-            IslandBus.progress.value = emptyMap()
-            if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
-            connected = null
-            IslandBus.listenerGone()
-        }
         handler.removeCallbacksAndMessages(null)
         media?.stop()
         media = null

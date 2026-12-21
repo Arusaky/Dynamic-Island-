@@ -122,7 +122,10 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val n = target?.takeIf { it.sameMilkContent(shown) || editing && it.id == shown?.id } ?: shown ?: return
     val m = n.message ?: return
     SideEffect { if (n === target && shown != n) shown = n }
-    val enabled = ready && target === n && !preview
+    // The card already occupies its final bounds before the text finishes fading in.
+    // Replacements must still wait for the outgoing delivery to leave the card.
+    val settled by remember(rise) { derivedStateOf { rise.value >= MILK_BOUNDS_SETTLED } }
+    val enabled = (ready || settled && outgoing == null && !inkMotion.closing) && target === n && !preview
     val inlineDetail = !preview && target?.id == n.id && IslandBus.messageDetail.collectAsState().value
     // A dismissed card must leave in the shape the reader saw. Interaction
     // and the hold still end immediately, even during the exit animation.
@@ -162,7 +165,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
         if (ready && demo != null) demo.banner = rect
     }
     // Resizing should move the hit region, never clear it between two frames.
-    DisposableEffect(enabled, demo, ready) {
+    DisposableEffect(enabled, demo, ready && demo != null) {
         reportArea(area)
         onDispose {
             if (enabled) bounds(Rect.Zero)
@@ -204,8 +207,11 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
         val scale = s.contentScale.coerceIn(70, 130) / 100f
         val narrow = width - 32.dp < 200.dp * scale * density.fontScale.coerceAtLeast(1f)
         val short = historyHeight < 122.dp * scale * density.fontScale.coerceAtLeast(1f)
+        val haptic = rememberHaptic()
         fun act(action: TapAction): Boolean {
             if (!enabled || replying || !n.matchesMilkDelivery(IslandBus.notice.value)) return false
+            if (IslandBus.locked.value || IslandBus.keyguard.value || IslandBus.reply.value != null) return false
+            haptic()
             handleMessageTap(context, n, action)
             return true
         }

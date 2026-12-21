@@ -50,6 +50,13 @@ private data class WidthLimitedSpring(val motion: FiniteAnimationSpec<IntSize>) 
 
 // Both directions use the same handoff. Fade the small labels before the
 // growing card reaches them, even if a gesture reverses in the middle.
+// A notch has no rebound. Use one complementary fade so neither layout blinks
+// out while the height is changing, even when the spring reverses mid-flight.
+internal fun liquidInk(card: Boolean, open: Float, presence: Float, notch: Boolean): Float {
+    val progress = if (notch) open.phase(.10f, .27f) else cardInk(open)
+    return if (card) progress else minOf(if (notch) 1f - progress else compactInk(open), presence.coerceIn(0f, 1f))
+}
+
 internal fun compactInk(open: Float): Float = 1f - open.phase(.09f, .232f)
 internal fun cardInk(open: Float): Float = open.phase(.118f, .28f)
 internal fun playerBackdropInk(open: Float): Float = open.phase(.08f, .94f)

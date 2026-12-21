@@ -1175,5 +1175,8 @@
   "Case ": "充电盒 ",
   "All": "全部",
   "Download": "下载",
-  " s": " 秒"
+  " s": " 秒",
+  "High priority alerts in Android only": "重要通知仅在 Android 中显示",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "对重要性高的通知渠道，即使 Android 没有显示横幅，灵动岛也不显示。设为“始终”的应用除外。",
+  "High importance · Android only": "高重要性 · 仅在 Android 中显示"
 }

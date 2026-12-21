@@ -218,6 +218,25 @@ class MediaMessageDiagnosticsTest {
         await("Queued notification appears after final collapse") { IslandBus.notice.value?.id == next.id }
     }
 
+    @Test fun pendingSnapshotsOfAConversationCoalesceWithoutSkippingAnotherChat() = withQueue { prefix, ids ->
+        val first = message("$prefix:chat", "Reading")
+        val stale = message("$prefix:pending", "Old preview")
+        val other = message("$prefix:last", "Other sender")
+        val latest = message("$prefix:pending", "Final preview")
+        main { IslandBus.post(first) }
+        await("First message") { IslandBus.notice.value?.id == first.id }
+        main {
+            IslandBus.noticeHold.value = true
+            IslandBus.post(stale)
+            IslandBus.post(other)
+            IslandBus.post(latest)
+            IslandBus.removeMessage("$prefix:chat")
+        }
+        await("Second conversation survives") { other.id in ids }
+        await("Newest preview appears") { latest.id in ids }
+        assertFalse(stale.id in ids)
+    }
+
     @Test fun dismissingAPendingMessagePreventsItsReappearance() = withQueue { prefix, ids ->
         val first = message("$prefix:chat", "Reading")
         val removed = message("$prefix:pending", "Dismissed in shade")

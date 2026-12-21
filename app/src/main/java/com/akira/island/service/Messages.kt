@@ -148,18 +148,22 @@ object Messages {
             sensitive = sensitive,
             clearable = sbn.isClearable,
         )
-        IslandBus.post(
-            Notice(
-                title = title.ifEmpty { appName },
-                icon = Ios.load(service, R.drawable.ios_chatbubble_ellipses),
-                tint = Tints.Blue,
-                style = NoticeStyle.MESSAGE,
-                message = message,
-                // Текст читать дольше, чем короткое событие, а с кнопками — ещё дольше: нужно успеть нажать
-                extraMs = if (actions.isEmpty()) 2_000 else 4_500,
-            ),
-        )
-        NotifDebug.add(pkg, tr("Показано", "Shown"))
+        if (useSystemBannerOnly(s.systemHighPriority, if (ranked) ranking.importance else null, rule == AppRule.ALWAYS)) {
+            NotifDebug.add(pkg, tr("Высокая важность · только Android", "High importance · Android only"))
+        } else {
+            IslandBus.post(
+                Notice(
+                    title = title.ifEmpty { appName },
+                    icon = Ios.load(service, R.drawable.ios_chatbubble_ellipses),
+                    tint = Tints.Blue,
+                    style = NoticeStyle.MESSAGE,
+                    message = message,
+                    // Текст читать дольше, чем короткое событие, а с кнопками — ещё дольше: нужно успеть нажать
+                    extraMs = if (actions.isEmpty()) 2_000 else 4_500,
+                ),
+            )
+            NotifDebug.add(pkg, tr("Показано", "Shown"))
+        }
         // «История уведомлений»: после плашки сообщение ждёт в острове
         if (s.unreadBadge) {
             // No message body, sender, or avatar is retained for the badge.

@@ -32,7 +32,7 @@ internal class NetworkRateMonitor(
                     val counter = NetworkRateCounter()
                     var warmSamples = 0
                     while (currentCoroutineContext().isActive) {
-                        val snapshot = runCatching { read() }.getOrNull()
+                        val snapshot = withContext(Dispatchers.IO) { runCatching { read() }.getOrNull() }
                         val rate = if (snapshot == null) { counter.reset(); null }
                             else counter.sample(snapshot.rx, snapshot.tx, snapshot.elapsed)
                         publish(rate)

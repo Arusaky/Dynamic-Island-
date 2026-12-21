@@ -21,6 +21,55 @@ import org.junit.Test
 class MilkBannerDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
+    @Test fun firstTapWorksBeforeTheTextFadeEnds() {
+        val ctx = compose.activity
+        val m = AppMessage("chat", "fixture", "Sample", "Early tap", null, null, null)
+        val n = Notice("A", icon = Ios.load(ctx, com.akira.island.R.drawable.ios_chatbubble_ellipses),
+            tint = Tints.Blue, style = NoticeStyle.MESSAGE, message = m)
+        var area = Rect.Zero
+        val previous = IslandBus.notice.value
+        val oldDetail = IslandBus.messageDetail.value
+        val oldHold = IslandBus.noticeHold.value
+        val current = mutableStateOf<Notice?>(null)
+        try {
+            compose.runOnUiThread {
+                ctx.setContent {
+                    IslandTheme {
+                        MilkBanner(current.value, IslandSettings(messageStyle = MessageStyle.MILK,
+                            tapAction = TapAction.EXPAND), Rect.Zero, { area = it })
+                    }
+                }
+            }
+            compose.waitForIdle()
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread {
+                IslandBus.notice.value = n
+                IslandBus.messageDetail.value = false
+                current.value = n
+            }
+            // Let the Android layout callback run between Compose frames. One big
+            // jump can defer initial layout until after the simulated touch.
+            fun advance() {
+                compose.mainClock.advanceTimeBy(32)
+                compose.waitForIdle()
+            }
+            repeat(9) { advance() }
+            compose.runOnUiThread { assertTrue(area.isEmpty) }
+            repeat(10) { advance() } // 608 ms, before the 640 ms text fade finishes.
+            compose.runOnUiThread { assertFalse(area.isEmpty) }
+            compose.onNodeWithText("Early tap").performTouchInput { click() }
+            compose.mainClock.advanceTimeBy(32)
+            compose.runOnUiThread { assertTrue(IslandBus.messageDetail.value) }
+        } finally {
+            compose.mainClock.autoAdvance = true
+            compose.runOnUiThread {
+                IslandBus.notice.value = previous
+                IslandBus.messageDetail.value = oldDetail
+                IslandBus.noticeHold.value = oldHold
+            }
+        }
+    }
+
     @Test fun galleryCanReplaySwapAndDismissWithoutTouchingTheRealNotice() {
         val before = IslandBus.notice.value
         compose.runOnUiThread {

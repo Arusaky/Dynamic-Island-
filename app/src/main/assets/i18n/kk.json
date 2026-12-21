@@ -980,5 +980,8 @@
   "Importing replaces all current settings, including the interface language. Android permissions stay as they are.": "Импорттау барлық ағымдағы баптауды ауыстырады, соның ішінде интерфейс тілін де. Android рұқсаттары сол күйінде қалады.",
   "This backup selects a custom font that isn't on this device. Inter will be used after importing.": "Бұл сақтық көшірмеде өз қаріп таңдалған, бірақ ол осы құрылғыда жоқ. Импорттағаннан кейін Inter қолданылады.",
   "Import": "Импорттау",
-  "Save settings to a file or restore them from one": "Баптауларды файлға сақтау немесе оларды файлдан қалпына келтіру"
+  "Save settings to a file or restore them from one": "Баптауларды файлға сақтау немесе оларды файлдан қалпына келтіру",
+  "High priority alerts in Android only": "Маңызды хабарландырулар тек Android жүйесінде",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Маңыздылығы жоғары арналардың баннерлерін Android көрсетпесе де, аралда көрсетпеу. «Әрқашан» таңдалған қолданбаларға бұл ереже қолданылмайды.",
+  "High importance · Android only": "Маңыздылығы жоғары · Тек Android"
 }

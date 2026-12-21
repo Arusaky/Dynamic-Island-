@@ -114,6 +114,7 @@ object Controls {
                 pause -> KeyEvent.KEYCODE_MEDIA_PAUSE
                 else -> KeyEvent.KEYCODE_MEDIA_PLAY
             }
+            if (controller.tryCustomTransport(playback, action)) return
             dispatchMediaCommand(actions and action != 0L,
                 { if (pause) controller.transportControls.pause() else controller.transportControls.play() },
                 { controller.dispatchMediaPress(key) },
@@ -131,8 +132,16 @@ object Controls {
     }
 
     private fun MediaController.transportOrKey(action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
-        val actions = playbackState?.actions ?: 0L
+        val playback = playbackState
+        if (tryCustomTransport(playback, action)) return
+        val actions = playback?.actions ?: 0L
         dispatchMediaCommand(actions and action != 0L, { transportControls.command() }, { dispatchMediaPress(key) })
+    }
+
+    private fun MediaController.tryCustomTransport(state: PlaybackState?, action: Long): Boolean {
+        if (state == null || state.actions and action != 0L) return false
+        val id = customTransportId(state.actions, action, state.customActions.orEmpty().map { it.action }) ?: return false
+        return runCatching { transportControls.sendCustomAction(id, null) }.isSuccess
     }
 
     private fun MediaController.dispatchMediaPress(key: Int): Boolean {
@@ -233,7 +242,7 @@ object Controls {
     }
 
     internal fun openNotificationTarget(context: Context, intent: PendingIntent?, pkg: String): Boolean {
-        if (IslandBus.locked.value || IslandBus.reply.value != null) return false
+        if (IslandBus.locked.value || IslandBus.keyguard.value || IslandBus.reply.value != null) return false
         if (send(context, intent) || launchApp(context, pkg)) return true
         Toast.makeText(context, tr("Не удалось открыть приложение", "Couldn't open the app"), Toast.LENGTH_SHORT).show()
         return false

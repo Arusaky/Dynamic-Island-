@@ -118,7 +118,8 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
         presenceCheck = scope.launch {
             for (wait in listOf(0L, 60L, 120L, 240L)) {
                 if (wait > 0) delay(wait)
-                if (power?.isInteractive != true || !SettingsRepo.current.faceUnlockOnly || !SettingsRepo.current.enabled) return@launch
+                if (!started || power?.isInteractive != true || !SettingsRepo.current.faceUnlockOnly ||
+                    !SettingsRepo.current.enabled) return@launch
                 if (keyguard?.isKeyguardLocked == false && !keyguard.isDeviceLocked) {
                     session.userPresent(SystemClock.elapsedRealtime(), unlocked = true)
                     publish()
@@ -144,7 +145,11 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                     val signal = FaceSignal.entries.getOrNull(kind) ?: return@launch
                     if (signal != FaceSignal.OTHER_UNLOCK && signal != FaceSignal.NON_CREDENTIAL_ENTRY)
                         FaceUnlockState.availability.value = FaceAvailability.EVENTS_SEEN
-                    session.signal(signal, elapsedMillis, SystemClock.elapsedRealtime()); publish()
+                    session.signal(signal, elapsedMillis, SystemClock.elapsedRealtime())
+                    publish()
+                    // Some ROMs deliver USER_PRESENT before the face source reconnects.
+                    // Retry the real lock-state check when evidence arrives, never infer success from it.
+                    if (signal == FaceSignal.ACCEPTED || signal == FaceSignal.NON_CREDENTIAL_ENTRY) onDevicePresent()
                 }
             }
             override fun onSourceState(state: Int) {

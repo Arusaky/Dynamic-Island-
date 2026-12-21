@@ -1298,7 +1298,7 @@ private fun AnimatedVisibilityScope.liquidFlow(
     return Modifier.graphicsLayer {
         val box = viewport.value
         val open = opening.value.coerceIn(0f, 1f)
-        val ink = if (card) cardInk(open) else minOf(compactInk(open), presence.value.coerceIn(0f, 1f))
+        val ink = liquidInk(card, open, presence.value, s.notch)
         // The small glyphs follow the growing capsule, then give way to a uniformly
         // scaled card. Keep spare height balanced around the controls on rebound.
         // The surface can stretch, but a round button should stay round.
@@ -1314,7 +1314,7 @@ private fun AnimatedVisibilityScope.liquidFlow(
         translationX = if (card) leading * (box.width - size.width * scaleX).coerceAtLeast(0f) * .4f * handoff else 0f
         translationY = (box.height - size.height * scaleY).coerceAtLeast(0f) * .5f * (1f - handoff)
         alpha = ink
-        val blur = if (!s.fxBlur || ink <= 0f) 0f else if (card) 3.5f else 5f
+        val blur = if (s.notch || !s.fxBlur || ink <= 0f) 0f else if (card) 3.5f else 5f
         blurLayer(blur * (1f - ink) * (1f - ink), blurCache)
     }
 }

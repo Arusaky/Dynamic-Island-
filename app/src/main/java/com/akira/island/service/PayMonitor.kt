@@ -125,7 +125,8 @@ object PayMonitor {
     fun onPayScreen(context: Context, pkg: String, confirmed: Boolean = true) {
         val s = SettingsRepo.current
         if (!s.enabled) return
-        if (appFor(pkg) == lastPaidApp && SystemClock.elapsedRealtime() - lastPaidAt in 0L..2500L) return
+        if (lastPaidApp != null && suppressStalePaymentHint(SystemClock.elapsedRealtime() - lastPaidAt,
+                appFor(pkg) == lastPaidApp, confirmed)) return
         // Recognition must still work when the visual “Hold near reader” banner is disabled.
         // Merely opening a bank is never evidence that a later transfer was a phone payment.
         if (confirmed && (confirmedReadyPkg != pkg || readyShownAt == 0L)) {
@@ -220,7 +221,7 @@ object PayMonitor {
      */
     fun onNotification(context: Context, sbn: StatusBarNotification): Boolean {
         val s = SettingsRepo.current
-        if (!s.enabled || !s.evPaySuccess || sbn.isOngoing) return false
+        if (!s.enabled || (!s.evPaySuccess && readyPkg == null) || sbn.isOngoing) return false
         val pkg = sbn.packageName
         val n = sbn.notification ?: return false
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return false
@@ -246,10 +247,18 @@ object PayMonitor {
         val now = SystemClock.elapsedRealtime()
         val recent = PaymentRules.followsReady(sbn.postTime, readyWallAt, now, readyShownAt, PAY_WINDOW_MS) &&
             (pkg == readyShownPkg || sms || readyShownPkg == appFor(GMS) && pkg in wallets)
-        val paid = !skip.containsMatchIn(all) && (!transfer.containsMatchIn(all) || recent) &&
+        val paid = !skip.containsMatchIn(all) && !paymentPending(all) && !PayScreenParser.failure(all) &&
+            (!transfer.containsMatchIn(all) || recent) &&
             (success.containsMatchIn(all) || pkg in wallets || recent)
         PayDebug.add(if (paid) trf("Оплачено {0}", "Paid {0}", sum) else tr("Не похоже на оплату", "Doesn't look like a payment"), pkg, all)
-        if (!paid) return false
+        if (!paid) {
+            if (recent && (PayScreenParser.failure(all) || paymentPending(all))) clearReady()
+            return false
+        }
+        if (!s.evPaySuccess) {
+            if (recent || appFor(pkg) == readyPkg) clearReady()
+            return false
+        }
         val event = "notification:$pkg:${sbn.key}:${sbn.postTime}"
         if (payments.duplicate(sum, event, if (recent) paymentSession else 0L, now)) return true
         showPaid(context, sum, if (sms) title else NotificationParser.appLabel(context, pkg), pkg)

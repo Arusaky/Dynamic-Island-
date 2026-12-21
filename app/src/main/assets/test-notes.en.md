@@ -1,5 +1,9 @@
 ## New in this test build
 
+• Tap the droplet as soon as it reaches full size. Choose the single-tap action under Gestures.
+• High importance channels can use Android banners only. Pending updates from one chat now share a single queued card.
+• At maximum frame rate, the island briefly requests a supported faster refresh rate during expansion and collapse. Reduced work while dragging the notification shade.
+• Added support for custom player controls, refined payment screen recognition and improved listener recovery on wake.
 • Tap … in the player for quick actions. A switch button appears when multiple players are available.
 • Tap a message count in notification history to read the conversation in the island.
 • Added idle weather, VPN notification controls, adjustable glow priorities and optional camera and microphone status dots.

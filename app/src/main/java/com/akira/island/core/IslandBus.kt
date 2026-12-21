@@ -109,6 +109,7 @@ object IslandBus {
     var lastTouch = 0L
 
     private var listenerGeneration = 0L
+    private var nextRevision = 0L
     private data class QueuedNotice(val notice: Notice, val revision: Long, val generation: Long)
     // A burst of messages should not disappear behind a single long-lived card.
     private val queue = Channel<QueuedNotice>(capacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -121,7 +122,7 @@ object IslandBus {
             for (queued in queue) {
                 val n = queued.notice
                 val key = n.message?.key
-                fun removed() = key != null && (queued.generation != listenerGeneration || (messageRevisions[key] ?: 0L) != queued.revision) ||
+                fun removed() = key != null && (queued.generation != listenerGeneration || messageRevisions[key] != queued.revision) ||
                     n.live?.let { l -> l.instance != 0L && (live.value[l.key]?.instance != l.instance ||
                         !SettingsRepo.current.cardLive || !SettingsRepo.current.liveBanner ||
                         l.experimentalOnly && !SettingsRepo.current.structuredCards || keyguard.value || locked.value) } == true
@@ -188,6 +189,11 @@ object IslandBus {
     private val posted = MutableStateFlow(0)
 
     fun post(n: Notice) {
+        // Only the latest pending snapshot of a chat belongs in the queue. An already
+        // visible conversation keeps its identity and any open reply editor.
+        val revision = n.message?.let { message ->
+            (++nextRevision).also { messageRevisions[message.key] = it }
+        } ?: 0L
         val current = notice.value
         if (n.message != null && current?.message != null &&
             SettingsRepo.current.messageStyle == com.akira.island.data.MessageStyle.MILK) {
@@ -198,7 +204,7 @@ object IslandBus {
             // Let the queue advance immediately, except while answering or acknowledging.
             if (!noticeHold.value && reply.value == null) notice.value = null
         }
-        queue.trySend(QueuedNotice(n, n.message?.key?.let { messageRevisions[it] } ?: 0L, listenerGeneration))
+        queue.trySend(QueuedNotice(n, revision, listenerGeneration))
         posted.value++
     }
 
@@ -209,7 +215,7 @@ object IslandBus {
 
     /** Invalidate queued copies too, so a notification dismissed in the shade cannot reappear later. */
     fun removeMessage(key: String) {
-        messageRevisions[key] = (messageRevisions[key] ?: 0L) + 1L
+        messageRevisions.remove(key)
         if (notice.value?.message?.key == key) {
             notice.value = null
             messageDetail.value = false

@@ -980,5 +980,8 @@
   "Importing replaces all current settings, including the interface language. Android permissions stay as they are.": "Mengimpor akan mengganti semua setelan saat ini, termasuk bahasa antarmuka. Izin Android tetap seperti semula.",
   "This backup selects a custom font that isn't on this device. Inter will be used after importing.": "Cadangan ini memilih font khusus yang tidak ada di perangkat ini. Setelah diimpor, Inter akan digunakan.",
   "Import": "Impor",
-  "Save settings to a file or restore them from one": "Simpan setelan ke file atau pulihkan dari file tersebut"
+  "Save settings to a file or restore them from one": "Simpan setelan ke file atau pulihkan dari file tersebut",
+  "High priority alerts in Android only": "Notifikasi penting hanya di Android",
+  "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Lewati banner pulau untuk kanal berprioritas tinggi meski Android tidak menampilkan banner. Aplikasi dengan pengaturan “Selalu” dikecualikan.",
+  "High importance · Android only": "Prioritas tinggi · Hanya Android"
 }

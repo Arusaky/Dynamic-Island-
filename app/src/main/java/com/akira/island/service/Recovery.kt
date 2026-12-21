@@ -15,3 +15,9 @@ internal fun windowRetryDelayMs(attempt: Int): Long = when (attempt) {
     4 -> 15_000L
     else -> 60_000L
 }
+
+/** Opt in only to seamless rates of the current display mode. Zero returns control to Android. */
+internal fun transitionRate(current: Float, alternatives: FloatArray): Float {
+    val fastest = alternatives.filter { it > 60.5f && it <= 120.5f }.maxOrNull() ?: return 0f
+    return fastest.takeIf { current.isFinite() && current > 0f && it > current + .5f } ?: 0f
+}

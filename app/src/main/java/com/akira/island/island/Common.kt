@@ -232,7 +232,9 @@ fun rememberHaptic(): () -> Unit {
                             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                         }
                         if (vibrator?.hasVibrator() == true) {
-                            val click = VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                            val click = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                                VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+                            else VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
                             if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(click,
                                 android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
                             else vibrator.vibrate(click, android.media.AudioAttributes.Builder()
