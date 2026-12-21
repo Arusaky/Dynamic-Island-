@@ -14,6 +14,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
@@ -86,6 +88,30 @@ class NotificationLayoutDeviceTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun narrowHistoryKeepsItsHeadingAndProtectsOpenConversationsOnLock() {
+        val lines = listOf("First message", "Last message")
+        val item = InboxItem("chat", "sample.chat", "Chat", "Alice", lines.last(), null, null, null,
+            System.currentTimeMillis(), true, clearable = true, conversation = lines)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                IslandTheme {
+                    ExpandedContent(Act.InboxA(listOf(item)), SettingsRepo.current, null, BatteryInfo(), 280.dp)
+                }
+            }
+        }
+        val text = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText("Уведомления", useUnmergedTree = true)
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(text) }
+        assertEquals(1, text.single().lineCount)
+        assertFalse(text.single().isLineEllipsized(0))
+        compose.onNodeWithContentDescription("Очистить историю", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText(lines.first()).assertIsDisplayed()
+        compose.runOnUiThread { IslandBus.locked.value = true }
+        compose.onNodeWithText(lines.first()).assertDoesNotExist()
+        compose.onNodeWithText("Alice").assertDoesNotExist()
     }
 
     @Test fun centeredAvatarStaysBelowTheCameraAndHonorsAvatarAppAndNone() {

@@ -249,60 +249,71 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
         }
         return
     }
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(tr("Уведомления", "Notifications"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island,
-                modifier = Modifier.weight(1f))
-            if (!restricted) PillButton(Ios.close,
-                if (badgesOnly) tr("Убрать из острова", "Clear island") else tr("Очистить историю", "Clear history")) {
-                Inbox.clearVisible(items)
-                Controls.collapse()
-            }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val narrow = maxWidth < 318.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val clearWidth = maxWidth * .6f
+        val clearLabel = if (badgesOnly) tr("Убрать из острова", "Clear island") else tr("Очистить историю", "Clear history")
+        val clear = {
+            Inbox.clearVisible(items)
+            Controls.collapse()
         }
-        Spacer(Modifier.height(8.dp))
-        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
-            items.asReversed().forEach { item ->
-                val hidden = (locked || keyguard) && item.sensitive
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !restricted) {
-                            if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
-                                if (!badgesOnly) Inbox.remove(item.key)
-                                Controls.collapse()
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FitText(tr("Уведомления", "Notifications"), Color.White, 17.sp, 13.sp, FontWeight.SemiBold.island,
+                    Modifier.weight(1f))
+                if (!restricted) {
+                    Spacer(Modifier.width(6.dp))
+                    if (narrow) RoundButton(Ios.close, size = 40.dp, label = clearLabel, onClick = clear)
+                    else PillButton(Ios.close, clearLabel, Modifier.widthIn(max = clearWidth), onClick = clear)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                items.asReversed().forEach { item ->
+                    val hidden = (locked || keyguard) && item.sensitive
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(enabled = !restricted) {
+                                if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
+                                    if (!badgesOnly) Inbox.remove(item.key)
+                                    Controls.collapse()
+                                }
+                            }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
+                        if (face != null) {
+                            Image(if (face === item.avatar) face else forShape(face, shape), null, Modifier.size(38.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
+                                contentScale = if (face === item.avatar) ContentScale.Crop else ContentScale.Fit)
+                        } else {
+                            Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
+                                Icon(Ios.chatbubble, null, tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
-                        .padding(vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val face = if (hidden) item.appIcon else item.avatar ?: item.appIcon
-                    if (face != null) {
-                        Image(if (face === item.avatar) face else forShape(face, shape), null, Modifier.size(38.dp).clip(if (face === item.avatar) CircleShape else notificationShape(shape)),
-                            contentScale = if (face === item.avatar) ContentScale.Crop else ContentScale.Fit)
-                    } else {
-                        Box(Modifier.size(36.dp).clip(CircleShape).background(Color(0xFF2C2C2E)), contentAlignment = Alignment.Center) {
-                            Icon(Ios.chatbubble, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                if (!narrow || restricted || item.conversation.size < 2) {
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(ago(now - item.time), color = Dim, fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                            val text = if (hidden) tr("Содержимое скрыто", "Content hidden") else item.text
+                            if (text.isNotEmpty()) {
+                                Text(text, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (hidden) item.appName else item.title, color = Color.White, fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            Spacer(Modifier.width(6.dp))
-                            Text(ago(now - item.time), color = Dim, fontSize = 12.sp, maxLines = 1)
+                        if (!restricted && item.conversation.size > 1) {
+                            PillButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, item.conversation.size.toString(), compact = narrow) { selected = item.key }
                         }
-                        val text = if (hidden) tr("Содержимое скрыто", "Content hidden") else item.text
-                        if (text.isNotEmpty()) {
-                            Text(text, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!restricted && item.clearable) {
+                            RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                         }
-                    }
-                    if (!restricted && item.conversation.size > 1) {
-                        PillButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, item.conversation.size.toString()) { selected = item.key }
-                    }
-                    if (!restricted && item.clearable) {
-                        RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                     }
                 }
             }
