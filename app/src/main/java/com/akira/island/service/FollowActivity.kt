@@ -1,6 +1,8 @@
 package com.akira.island.service
 
 import android.app.Notification
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.service.notification.StatusBarNotification
 import com.akira.island.core.*
 import com.akira.island.data.*
@@ -65,4 +67,21 @@ internal fun followActivity(sbn: StatusBarNotification, ongoing: Boolean, value:
         is Followed.Flight -> posted + 24 * 3600000L
     }
     return LiveInfo(sbn.key, pkg, kind, "", "", "", null, null, posted, null, expiresAt = expires, followed = card)
+}
+
+
+/** Do not reuse the app badge or an arbitrary notification photo as a team logo. */
+internal fun LiveInfo.teamLogos(context: android.content.Context, n: Notification): LiveInfo {
+    val game = followed as? Followed.Game ?: return this
+    if (android.os.Build.VERSION.SDK_INT < 28) return this
+    return runCatching {
+        @Suppress("DEPRECATION")
+        val participants = n.extras.getParcelableArrayList<android.app.Person>(Notification.EXTRA_PEOPLE_LIST)
+            ?.take(16) ?: return this
+        fun logo(team: String) = participants.singleOrNull { it.name?.toString()?.trim().equals(team, true) }
+            ?.icon?.takeIf { it.type == android.graphics.drawable.Icon.TYPE_BITMAP ||
+                it.type == android.graphics.drawable.Icon.TYPE_ADAPTIVE_BITMAP }
+            ?.loadDrawable(context)?.toBitmap(72, 72)?.asImageBitmap()
+        copy(homeLogo = logo(game.home), awayLogo = logo(game.away))
+    }.getOrDefault(this)
 }

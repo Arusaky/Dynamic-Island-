@@ -938,7 +938,32 @@ class IslandService : AccessibilityService() {
      * Best effort from the accessible SystemUI tree. Never mistake the lock screen, keyboard or a
      * generic full-screen system window for the shade; OEMs without exposed panel IDs stay unchanged.
      */
-    private fun updateShadeState(openWindows: List<AccessibilityWindowInfo>, collapseOnShade: Boolean) {
+    private var shadeScanPending = false
+    private var lastShadeScan = -80L
+    private val trailingShadeScan = Runnable {
+        shadeScanPending = false
+        if (connected && IslandBus.screenOn.value) {
+            val s = SettingsRepo.current
+            if (s.collapseOnShade || s.faceUnlockOnly) withWindowSnapshot {
+                updateShadeState(it, s.collapseOnShade, trailing = true)
+            }
+        }
+    }
+
+    private fun updateShadeState(openWindows: List<AccessibilityWindowInfo>, collapseOnShade: Boolean, trailing: Boolean = false) {
+        val now = SystemClock.uptimeMillis()
+        // Window position changes may arrive every frame during a shade drag. Bound
+        // SystemUI tree walks, always sampling the final state even on a short drag.
+        if (!trailing && now - lastShadeScan < 80L) {
+            if (!shadeScanPending) {
+                shadeScanPending = true
+                handler.postAtTime(trailingShadeScan, lastShadeScan + 80L)
+            }
+            return
+        }
+        handler.removeCallbacks(trailingShadeScan)
+        shadeScanPending = false
+        lastShadeScan = now
         if (keyguard?.isKeyguardLocked == true) {
             IslandBus.shadeOpen.value = false
             return
@@ -1125,7 +1150,10 @@ class IslandService : AccessibilityService() {
     }
 
     override fun onDestroy() {
+        SettingsRepo.flush()
+        com.akira.island.data.ExtrasRepo.flush()
         connected = false
+        handler.removeCallbacks(trailingShadeScan)
         IslandBus.pinnedActivity.value = null
         faceUnlock?.stop(); faceUnlock = null
         IslandBus.overlayVisible.value = false

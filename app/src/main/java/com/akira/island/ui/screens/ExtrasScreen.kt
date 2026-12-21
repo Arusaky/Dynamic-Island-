@@ -83,6 +83,12 @@ fun ExtrasScreen(onBack: () -> Unit) {
                 if (s.vpnPackage.isBlank()) tr("Открыть выбранное приложение", "Open a chosen app")
                 else com.akira.island.island.rememberAppShortcut(s.vpnPackage).label,
                 color = Tile.Teal, onClick = { pickVpn = true })
+            if (s.vpnPackage.isNotBlank()) GroupToggle(Pos.Middle, Icons.Rounded.VpnKey,
+                tr("Управлять VPN", "Control VPN"),
+                tr("Использовать кнопку из уведомления VPN. Если её нет, откроется приложение.",
+                    "Use the VPN notification action when available, otherwise open its app."), s.vpnAction, color = Tile.Teal) {
+                ExtrasRepo.update { copy(vpnAction = it) }
+            }
             GroupItem(Pos.Middle, Icons.Rounded.PersonAdd, tr("Добавить контакт", "Add contact"), tr("Открывает карточку контакта; до шести", "Opens the contact card; up to six"), color = Tile.Green, onClick = { runCatching { contact.launch(null) }.onFailure { error = tr("Не удалось открыть контакты", "Could not open contacts") } })
             s.contacts.forEach { c ->
                 SelectedShortcutRow(c.name, null, c.name) { ExtrasRepo.update { copy(contacts = contacts - c) } }
@@ -99,6 +105,10 @@ fun ExtrasScreen(onBack: () -> Unit) {
             s.weatherCity.ifBlank { tr("Сначала выберите город", "Choose a city first") }, s.weatherEnabled, color = Tile.Teal) {
             ExtrasRepo.update { copy(weatherEnabled = it && weatherCity.isNotBlank()) }
         }
+        if (s.weatherEnabled) GroupToggle(Pos.Single, Icons.Rounded.Cloud,
+            tr("Температура в капсуле", "Temperature in the capsule"),
+            tr("Когда остров свободен. Скорость сети имеет приоритет.", "When idle. Network speed takes priority."),
+            s.compactWeather, color = Tile.Teal) { ExtrasRepo.update { copy(compactWeather = it) } }
         OutlinedTextField(query, { query = it.take(100) }, label = { Text(tr("Город", "City")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         TextButton(enabled = !busy && query.trim().length >= 2, onClick = {
             scope.launch {
@@ -127,7 +137,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
         tr("Приложение VPN", "VPN app"), setOf(s.vpnPackage).filter { it.isNotBlank() }.toSet(),
         onDismiss = { pickVpn = false },
         onApply = { packages ->
-            ExtrasRepo.update { copy(vpnPackage = packages.singleOrNull().orEmpty()) }
+            ExtrasRepo.update { copy(vpnPackage = packages.singleOrNull().orEmpty(), vpnAction = false) }
             pickVpn = false
         }, limit = 1,
     )

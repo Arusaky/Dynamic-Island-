@@ -118,7 +118,7 @@ import com.akira.island.update.UpdateChecker
 
 enum class Screen {
     CARDS, EVENTS, GESTURES, DIAGNOSTICS, SIZE, COLORS, PLAYER_LOOK, PLAYER_CAPSULE, INSTRUCTION, ABOUT, DIAG, LOOK, ANIM, EFFECTS, BANNERS,
-    PERMISSIONS, TESTS, NOTIFICATIONS, BEHAVIOR, PAYDIAG, KEEPALIVE, BANKS, NOTIF_APPS, NOTIF_DIAG, FONT, EXTRAS, SEARCH, LAUNCHER, SUPPORT,
+    PERMISSIONS, TESTS, NOTIFICATIONS, BEHAVIOR, PAYDIAG, KEEPALIVE, BANKS, NOTIF_APPS, NOTIF_DIAG, FONT, EXTRAS, SEARCH, LAUNCHER, SUPPORT, BACKUP,
 }
 
 class MainActivity : ComponentActivity() {
@@ -161,6 +161,12 @@ class MainActivity : ComponentActivity() {
         if (intent.action == TileService.ACTION_QS_TILE_PREFERENCES ||
             intent.action == Intent.ACTION_APPLICATION_PREFERENCES
         ) launcherSettingsRequest++
+    }
+
+    override fun onStop() {
+        SettingsRepo.flush()
+        com.akira.island.data.ExtrasRepo.flush()
+        super.onStop()
     }
 
     override fun onResume() {
@@ -215,6 +221,7 @@ private fun AppRoot(launcherSettingsRequest: Int) {
 
         Box(Modifier.fillMaxSize().background(Ui.Bg)) {
             val key = stack.lastOrNull()?.name ?: "tab$tab"
+            val screenState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
             AnimatedContent(
                 targetState = key,
                 transitionSpec = {
@@ -228,41 +235,44 @@ private fun AppRoot(launcherSettingsRequest: Int) {
                 },
                 label = "nav",
             ) { k ->
-                CompositionLocalProvider(LocalBottomBarHeight provides bottomBarHeight) {
-                    when (k) {
-                        Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
-                        "tab0" -> HomeScreen(open)
-                        "tab1" -> FeaturesScreen(open)
-                        "tab2" -> CapsuleScreen(open)
-                        "tab3" -> AppInfoScreen(open)
-                        Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
-                        Screen.CARDS.name -> CardsScreen(back, { open(Screen.INSTRUCTION) }, { open(Screen.TESTS) })
-                        Screen.EVENTS.name -> EventsScreen(back)
-                        Screen.GESTURES.name -> GesturesScreen(back)
-                        Screen.DIAGNOSTICS.name -> DiagnosticsScreen(back, open)
-                        Screen.SIZE.name -> SizeScreen(back)
-                        Screen.COLORS.name -> ColorsScreen(back)
-                        Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
-                        Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
-                        Screen.INSTRUCTION.name -> InstructionScreen(back)
-                        Screen.ABOUT.name -> IdeaScreen(back)
-                        Screen.SUPPORT.name -> SupportScreen(back)
-                        Screen.DIAG.name -> DiagScreen(back)
-                        Screen.PAYDIAG.name -> PayDiagScreen(back)
-                        Screen.KEEPALIVE.name -> KeepAliveScreen(back)
-                        Screen.LAUNCHER.name -> LauncherScreen(back)
-                        Screen.BANKS.name -> BanksScreen(back)
-                        Screen.LOOK.name -> LookScreen(back)
-                        Screen.ANIM.name -> AnimScreen(back)
-                        Screen.EFFECTS.name -> EffectsScreen(back)
-                        Screen.BANNERS.name -> BannersScreen(back)
-                        Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
-                        Screen.TESTS.name -> TestsScreen(back, open)
-                        Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
-                        Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
-                        Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
-                        Screen.FONT.name -> FontScreen(back)
-                        Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                screenState.SaveableStateProvider(k) {
+                    CompositionLocalProvider(LocalBottomBarHeight provides bottomBarHeight) {
+                        when (k) {
+                            Screen.BACKUP.name -> com.akira.island.ui.screens.BackupScreen(back)
+                            Screen.SEARCH.name -> SearchScreen(searchQuery, { searchQuery = it }, back, open)
+                            "tab0" -> HomeScreen(open)
+                            "tab1" -> FeaturesScreen(open)
+                            "tab2" -> CapsuleScreen(open)
+                            "tab3" -> AppInfoScreen(open)
+                            Screen.EXTRAS.name -> com.akira.island.ui.screens.ExtrasScreen(back)
+                            Screen.CARDS.name -> CardsScreen(back, { open(Screen.INSTRUCTION) }, { open(Screen.TESTS) })
+                            Screen.EVENTS.name -> EventsScreen(back)
+                            Screen.GESTURES.name -> GesturesScreen(back)
+                            Screen.DIAGNOSTICS.name -> DiagnosticsScreen(back, open)
+                            Screen.SIZE.name -> SizeScreen(back)
+                            Screen.COLORS.name -> ColorsScreen(back)
+                            Screen.PLAYER_LOOK.name -> PlayerAppearanceScreen(back)
+                            Screen.PLAYER_CAPSULE.name -> PlayerAppearanceScreen(back, initiallyExpanded = false)
+                            Screen.INSTRUCTION.name -> InstructionScreen(back)
+                            Screen.ABOUT.name -> IdeaScreen(back)
+                            Screen.SUPPORT.name -> SupportScreen(back)
+                            Screen.DIAG.name -> DiagScreen(back)
+                            Screen.PAYDIAG.name -> PayDiagScreen(back)
+                            Screen.KEEPALIVE.name -> KeepAliveScreen(back)
+                            Screen.LAUNCHER.name -> LauncherScreen(back)
+                            Screen.BANKS.name -> BanksScreen(back)
+                            Screen.LOOK.name -> LookScreen(back)
+                            Screen.ANIM.name -> AnimScreen(back)
+                            Screen.EFFECTS.name -> EffectsScreen(back)
+                            Screen.BANNERS.name -> BannersScreen(back)
+                            Screen.PERMISSIONS.name -> PermissionsScreen(back, open)
+                            Screen.TESTS.name -> TestsScreen(back, open)
+                            Screen.NOTIFICATIONS.name -> NotificationsScreen(back, open)
+                            Screen.NOTIF_APPS.name -> NotifAppsScreen(back)
+                            Screen.NOTIF_DIAG.name -> NotifDiagScreen(back)
+                            Screen.FONT.name -> FontScreen(back)
+                            Screen.BEHAVIOR.name -> BehaviorScreen(back)
+                        }
                     }
                 }
             }

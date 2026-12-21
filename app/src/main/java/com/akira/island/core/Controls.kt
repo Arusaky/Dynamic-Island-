@@ -32,6 +32,7 @@ internal fun dispatchMediaCommand(preferTransport: Boolean, transport: () -> Uni
 object Controls {
     @Volatile
     var mediaController: MediaController? = null
+    internal var switchPlayer: ((MediaSession.Token) -> Unit)? = null
 
     // Подставляет IslandService, пока он запущен
     var torchOn: () -> Unit = {}

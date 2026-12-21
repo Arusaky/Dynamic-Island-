@@ -32,6 +32,7 @@ data class MediaInfo(
     val sessionToken: MediaSession.Token? = null,
     val instance: Long = 0L,
     val hasTrackTitle: Boolean = true,
+    val sourceCount: Int = 1,
 ) {
     val activityId get() = if (instance == 0L) "media" else "media:$instance"
     internal fun focused(id: String?) = id == activityId || id == "media"
@@ -187,6 +188,8 @@ data class LiveInfo(
     /** До какого времени (System.currentTimeMillis) показывать; 0 — пока живо само уведомление. Нужно пробной активности. */
     val expiresAt: Long = 0,
     val followed: Followed? = null,
+    val homeLogo: ImageBitmap? = null,
+    val awayLogo: ImageBitmap? = null,
     val instance: Long = 0L,
     val source: SourceAction? = null,
     val experimentalOnly: Boolean = false,
@@ -325,6 +328,7 @@ data class InboxItem(
     /** Когда пришло, System.currentTimeMillis */
     val time: Long,
     val sensitive: Boolean,
+    val conversation: List<String> = emptyList(),
     /** Snapshot for rendering only. Recheck Android's current entry before dismissing. */
     val clearable: Boolean = false,
 )
@@ -357,6 +361,7 @@ data class Notice(
     val openPkg: String? = null,
     /** Будильник для плашки NoticeStyle.ALARM */
     val alarm: AlarmInfo? = null,
+    val earbuds: com.akira.island.service.EarbudLevels? = null,
     /** Новая версия для плашки NoticeStyle.UPDATE; null — уже обновились */
     val update: com.akira.island.update.Release? = null,
     val id: Long = ids.incrementAndGet(),

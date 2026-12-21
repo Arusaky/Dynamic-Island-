@@ -34,7 +34,13 @@ internal fun PinnedShortcutRow() {
         listOf(extras.vpnPackage).filter { it.isNotBlank() } + extras.apps
     }
     ShortcutRow(shortcuts, extras.contacts,
-        onApp = { if (!preview) Controls.openApp(context, it) },
+        onApp = { pkg ->
+            if (!preview && !IslandBus.locked.value && !IslandBus.keyguard.value) {
+                if (pkg == extras.vpnPackage && extras.vpnAction && com.akira.island.service.NotifListener.toggleVpn(pkg))
+                    Controls.collapse()
+                else Controls.openApp(context, pkg)
+            }
+        },
         onContact = { contact -> if (!preview) {
             val uri = Uri.parse(contact.uri)
             if (uri.scheme == "content" && uri.authority == "com.android.contacts") {

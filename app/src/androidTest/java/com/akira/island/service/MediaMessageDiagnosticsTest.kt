@@ -60,6 +60,7 @@ class MediaMessageDiagnosticsTest {
         val previousLyrics = IslandBus.lyrics.value
         val previousStatus = IslandBus.lyricsStatus.value
         val previousController = Controls.mediaController
+        val previousSwitch = Controls.switchPlayer
         val first = Provider(MediaSession(context, "diagnostic-first"))
         val second = Provider(MediaSession(context, "diagnostic-second"))
         val monitor = MediaMonitor(context)
@@ -74,6 +75,7 @@ class MediaMessageDiagnosticsTest {
                 SettingsRepo.update { saved }; IslandBus.media.value = previousMedia
                 IslandBus.lyrics.value = previousLyrics; IslandBus.lyricsStatus.value = previousStatus
                 Controls.mediaController = previousController
+                Controls.switchPlayer = previousSwitch
             }
         }
     }
@@ -114,6 +116,31 @@ class MediaMessageDiagnosticsTest {
         main { Controls.playerAction(instrumentation.targetContext, like!!, track) }
         await("Custom action is delivered without an invented success state") { "custom:diagnostic.like" in first.commands }
         assertEquals(42_000L, IslandBus.media.value!!.positionMs)
+    }
+
+    @Test fun switchingToPausedPlayerKeepsTheCardAndRoutesCommandsUntilCollapse() = withPlayers { monitor, first, second ->
+        val activity = IslandBus.media.value!!.activityId
+        val expanded = IslandBus.expanded.value
+        val focus = IslandBus.focus.value
+        try {
+            main {
+                Controls.expand(activity)
+                second.configure("Diagnostic two")
+                second.state(PlaybackState.STATE_PAUSED)
+            }
+            publish(monitor, second, 702)
+            await("Both players available") { IslandBus.media.value?.sourceCount == 2 }
+            main { Controls.switchPlayer?.invoke(first.session.sessionToken) }
+            await("Paused source selected") { IslandBus.media.value?.sessionToken == second.session.sessionToken }
+            assertEquals(activity, IslandBus.media.value!!.activityId)
+            main { Controls.seekTo(12_000) }
+            await("Only selected session receives seek") { "seek:12000" in second.commands }
+            assertFalse("seek:12000" in first.commands)
+            main { Controls.collapse() }
+            await("Return to playing source") { IslandBus.media.value?.sessionToken == first.session.sessionToken }
+        } finally {
+            main { IslandBus.focus.value = focus; IslandBus.expanded.value = expanded }
+        }
     }
 
     @Test fun anOldPausedSessionNotificationDoesNotStealCommandsFromThePlayingSession() = withPlayers { monitor, first, second ->

@@ -39,6 +39,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material.icons.rounded.DirectionsCar
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.WifiTethering
@@ -160,7 +164,7 @@ val Digits: TextStyle
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
 internal fun miniDiameter(act: Act, s: IslandSettings): Dp =
-    compactCapsuleHeight(act, s).let { if (s.activityQueue) it.coerceAtMost(32.dp) else it }
+    compactCapsuleHeight(act, s)
 
 internal fun compactCapsuleHeight(act: Act, s: IslandSettings): Dp =
     if (act is Act.Idle) s.heightDp.dp else activeHeight(s)
@@ -214,7 +218,22 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             val keyguard = LocalPreviewKeyguard.current ?: realKeyguard
             val realBattery by IslandBus.battery.collectAsState()
             val battery = if (LocalIslandPreview.current) com.akira.island.core.BatteryInfo(72) else realBattery
-            if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value) {
+            val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
+            val weather = if (extras.compactWeather && extras.weatherEnabled && !keyguard && !s.idleNetworkRate)
+                com.akira.island.service.WeatherRepo.state.collectAsState().value?.takeIf { it.city == extras.weatherCity }
+                else null
+            if (weather != null) {
+                CompactRow(s, h, gap, side,
+                    left = {
+                        Icon(when (weather.code) {
+                            0 -> if (weather.isDay == false) Icons.Rounded.DarkMode else Icons.Rounded.WbSunny
+                            in 51..99 -> Icons.Rounded.WaterDrop
+                            else -> Icons.Rounded.Cloud
+                        }, weather.summary(), Modifier.size(h * .50f),
+                            tint = if (weather.code == 0 && weather.isDay != false) Color(0xFFFFD60A) else Color(0xFFA8DEFF))
+                    },
+                    right = { FitText(weather.formattedTemperature(extras.fahrenheit), Color.White, 14.sp, 10.sp, FontWeight.SemiBold.island, style = Digits) })
+            } else if (s.idleNetworkRate && !keyguard && !IslandBus.calibrating.collectAsState().value) {
                 val preview = LocalIslandPreview.current
                 val rate = if (preview) null else com.akira.island.service.NetworkRates.state.collectAsState().value
                 CompactRow(s, h, gap, side,
@@ -554,6 +573,7 @@ private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp, belowStat
         n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.ICON -> MessageIcon(n.message, s)
         n.style == NoticeStyle.MESSAGE && n.message != null && s.messageStyle == MessageStyle.PILL -> MessagePill(n, n.message, s, wideWidth)
         n.style == NoticeStyle.MESSAGE && n.message != null -> MessageCard(n, n.message, s, wideWidth, preview = preview, belowStatusBar = belowStatusBar)
+        n.earbuds != null -> EarbudBanner(n, n.earbuds, s, wideWidth)
         n.style == NoticeStyle.PAY_DONE -> PayDone(n, s, wideWidth)
         n.style == NoticeStyle.LIVE && n.live != null -> LiveBanner(n, n.live, s, wideWidth)
         n.style == NoticeStyle.ALARM && n.alarm != null -> AlarmBanner(n, n.alarm, s, wideWidth)
@@ -562,6 +582,29 @@ private fun NoticeCompact(n: Notice, s: IslandSettings, wideWidth: Dp, belowStat
         n.style == NoticeStyle.UPDATE -> UpdateCard(n, s, wideWidth)
         n.style == NoticeStyle.PILL || n.title.isBlank() && n.state == null -> PillNotice(n, s)
         else -> WideNotice(n, s, wideWidth)
+    }
+}
+
+@Composable
+private fun EarbudBanner(n: Notice, levels: com.akira.island.service.EarbudLevels, s: IslandSettings, width: Dp) {
+    val h = noticeHeight(s)
+    Row(Modifier.width(width).height(h).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Icon(n.icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            FitText("L ${levels.left}%  R ${levels.right}%", Color.White, 15.sp, 10.sp, FontWeight.SemiBold.island,
+                Modifier.weight(1f), style = Digits)
+        }
+        Spacer(Modifier.width(compactGap(s)))
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            levels.case?.let { value ->
+                val color = if (value <= 15) Tints.Red else Tints.Green
+                FitText(tr("Кейс ", "Case ") + value + "%", color, 15.sp, 10.sp, FontWeight.SemiBold.island,
+                    Modifier.weight(1f, fill = false))
+                Spacer(Modifier.width(6.dp))
+                ProgressRing(value / 100f, color, Modifier.size(20.dp), stroke = 2.5.dp)
+            } ?: FitText(n.title, Color.White, 15.sp, 10.sp, FontWeight.SemiBold.island)
+        }
     }
 }
 
@@ -1258,7 +1301,7 @@ fun LiveGlyph(l: LiveInfo, size: Dp, tint: Color) {
 /** Навигатор, такси или доставка в капсуле: значок приложения у левого края, главное — у правого. */
 @Composable
 private fun LiveCompact(l: LiveInfo, s: IslandSettings) {
-    if (l.followed != null) return FollowCompact(l.followed, s, liveTint(l.kind))
+    if (l.followed != null) return FollowCompact(l.followed, s, liveTint(l.kind), l)
     val h = activeHeight(s)
     val tint = liveTint(l.kind)
     CompactRow(s, h, compactGap(s), sideMax(s) * 1.5f,

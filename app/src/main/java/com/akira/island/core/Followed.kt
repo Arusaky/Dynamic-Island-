@@ -22,7 +22,7 @@ internal object FollowParser {
     private val scoreboard = Regex("""(?iu)\b([A-ZА-ЯЁІЇЄ]{2,5})\s+\d{1,3}\s*[:–—-]\s*\d{1,3}\s+([A-ZА-ЯЁІЇЄ]{2,5})\b""")
     private val separator = Regex("""[·•|,;\n]+""")
     private val gameStage = Regex("""(?iu)\b(full time|ft|final|завершён|завершен|кінець матчу|live|ht|half[- ]time|перерыв|перерва|\d{1,3}(?:\+\d{1,2})?['’′])(?=\W|$)""")
-    private val matchEvent = Regex("""(?iu)\b(goal disallowed|goal|red card|penalty|гол отменён|гол|красная карточка|пенальти|червона картка)\b""")
+    private val matchEvent = Regex("""(?iu)\b(goal disallowed|goal|red card|yellow card|penalty|гол отменён|гол|красная карточка|ж[ёе]лтая карточка|пенальти|червона картка|жовта картка)\b""")
     private val end = Regex("(?iu)full time|ft|final|завершён|завершен|кінець матчу")
     private val outgoing = Regex("""(?iu)\b(sending|отправка|отправляем|надсилання)\b""")
     private val incoming = Regex("""(?iu)\b(receiving|получение|приём|получаем|отримання)\b""")

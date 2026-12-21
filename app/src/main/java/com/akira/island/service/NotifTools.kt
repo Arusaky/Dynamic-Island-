@@ -78,6 +78,7 @@ object Inbox {
         val item = InboxItem(
             key = m.key, pkg = m.pkg, appName = m.appName, title = title, text = m.text, avatar = m.avatar,
             appIcon = m.appIcon, intent = m.intent, time = System.currentTimeMillis(), sensitive = m.sensitive, clearable = m.clearable,
+            conversation = m.history.takeLast(25).map { it.take(2048) },
         )
         IslandBus.inbox.value = (IslandBus.inbox.value.filter { it.key != m.key } + item).takeLast(LIMIT)
     }

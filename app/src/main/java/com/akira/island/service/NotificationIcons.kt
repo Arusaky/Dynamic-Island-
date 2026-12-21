@@ -13,6 +13,8 @@ internal object NotificationIcons {
     private val cache = android.util.LruCache<String, ImageBitmap>(48)
     private val squares = java.util.WeakHashMap<ImageBitmap, ImageBitmap>()
 
+    @Synchronized fun trim() = cache.evictAll()
+
     @Synchronized fun load(context: Context, pkg: String): ImageBitmap? {
         cache.get(pkg)?.let { return it }
         return runCatching {

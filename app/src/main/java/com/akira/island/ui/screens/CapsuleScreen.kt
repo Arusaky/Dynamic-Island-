@@ -226,6 +226,17 @@ fun AnimScreen(onBack: () -> Unit) {
         GroupToggle(Pos.Single, Icons.Rounded.Height, tr("Карточки под строкой состояния", "Cards below the status bar"),
             tr("В портретной ориентации опускает широкие карточки ниже выреза", "Move wide cards below the cutout in portrait"),
             s.expandBelowStatusBar, color = Tile.Blue) { SettingsRepo.update { copy(expandBelowStatusBar = it) } }
+        SectionHeader(tr("Состояние камеры и звука", "Camera and audio status"))
+        Group {
+            GroupToggle(if (s.sensorStatus) Pos.First else Pos.Single, Icons.Rounded.BlurCircular,
+                tr("Точка в капсуле", "Indicator in the capsule"),
+                tr("Оранжевая при записи звука. Зелёная, когда камера стала недоступна, в том числе по системным причинам.",
+                    "Orange during audio capture. Green when a camera becomes unavailable, including for system reasons."),
+                s.sensorStatus, color = Tile.Green) { v -> SettingsRepo.update { copy(sensorStatus = v) } }
+            if (s.sensorStatus) GroupToggle(Pos.Last, Icons.Rounded.BlurCircular, tr("Слева от камеры", "Left of the camera"),
+                null, s.sensorStatusLeft, color = Tile.Teal) { v -> SettingsRepo.update { copy(sensorStatusLeft = v) } }
+        }
+
         SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
@@ -365,6 +376,15 @@ private enum class GlowColorMode {
 
 @Composable
 private fun ArtworkGlowSettings(s: IslandSettings) {
+    var pickGlowApps by remember { mutableStateOf(false) }
+    var order by remember { mutableStateOf(false) }
+    val names = mapOf("torch" to tr("Фонарик", "Flashlight"), "download" to tr("Загрузка", "Download"),
+        "charging" to tr("Зарядка", "Charging"), "vpn" to "VPN", "app" to tr("Приложения", "Apps"))
+    if (pickGlowApps) com.akira.island.ui.AppPicker(tr("Свечение в приложениях", "App glow"), s.glowApps,
+        onDismiss = { pickGlowApps = false },
+        onApply = { packages -> SettingsRepo.update { copy(glowApps = packages) }; pickGlowApps = false })
+    if (order) ChoiceDialog(tr("Вывести на первое место", "Move to first place"), s.glowPriority, s.glowPriority.first(),
+        { names[it].orEmpty() }, { k -> SettingsRepo.update { copy(glowPriority = listOf(k) + (glowPriority - k)) } }) { order = false }
     var showDetails by rememberSaveable { mutableStateOf(false) }
     var pickColorMode by rememberSaveable { mutableStateOf(false) }
     val chevron by animateFloatAsState(
@@ -413,8 +433,7 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
     Group {
         GroupToggle(if (s.stateGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
             tr("Свечение событий", "Activity glow"),
-            tr("Приоритет сверху вниз. Цвет события заменяет цвет обложки.",
-                "Top to bottom priority. Activity color overrides artwork."),
+            tr("Цвет события заменяет цвет обложки.", "Activity color overrides artwork."),
             s.stateGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlow = v) } }
         SettingsDisclosure(s.stateGlow, s.reduceEffects) {
             val palette = listOf(0xFF30D158, 0xFFFFD60A, 0xFF64D2FF, 0xFFBF5AF2, 0xFFFF375F, 0xFFFFFFFF)
@@ -424,6 +443,18 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
             Swatches(palette, s.downloadGlowColor) { v -> SettingsRepo.update { copy(downloadGlowColor = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Зарядка", "Charging"), color = Color(s.chargingGlowColor))
             Swatches(palette, s.chargingGlowColor) { v -> SettingsRepo.update { copy(chargingGlowColor = v) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.Flare, "VPN", null, s.vpnGlow, color = Tile.Teal) { v ->
+                SettingsRepo.update { copy(vpnGlow = v) }
+            }
+            if (s.vpnGlow) Swatches(palette, s.vpnGlowColor) { v -> SettingsRepo.update { copy(vpnGlowColor = v) } }
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Свечение в приложениях", "App glow"),
+                s.glowApps.size.toString(), color = Color(s.appGlowColor), onClick = { pickGlowApps = true }) { Arrow() }
+            if (s.glowApps.isNotEmpty()) Swatches(palette, s.appGlowColor) { v -> SettingsRepo.update { copy(appGlowColor = v) } }
+            GroupItem(Pos.Middle, Icons.Rounded.Flare, tr("Приоритет", "Priority"),
+                s.glowPriority.joinToString(" › ") { names[it].orEmpty() }, color = Tile.Purple, onClick = { order = true }) { Arrow() }
+            GroupToggle(Pos.Middle, Icons.Rounded.Palette, tr("Градиент", "Gradient"), null, s.gradientGlow, color = Tile.Teal) { v ->
+                SettingsRepo.update { copy(gradientGlow = v) }
+            }
             GroupToggle(Pos.Last, Icons.Rounded.Waves, tr("Пульсация", "Pulse"),
                 null, s.stateGlowPulse, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlowPulse = v) } }
         }

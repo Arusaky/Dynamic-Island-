@@ -81,6 +81,17 @@ class MediaMonitor(private val context: Context) {
 
     private val bound = ArrayList<Pair<MediaController, MediaController.Callback>>()
     private var current: MediaController? = null
+    private var selection: MediaSession.Token? = null
+    private var sources = emptyList<MediaSession.Token>()
+
+    private fun switchSource(expected: MediaSession.Token) {
+        if (!started || !IslandBus.expanded.value || current?.sessionToken != expected || sources.size < 2 ||
+            IslandBus.locked.value || IslandBus.keyguard.value) return
+        val index = sources.indexOf(expected)
+        if (index < 0) return
+        selection = sources[(index + 1) % sources.size]
+        refresh()
+    }
     private var started = false
     private val notificationSessions = LinkedHashMap<String, MediaController>()
     private val spotifyNotices = LinkedHashMap<String, SpotifyNotice>()
@@ -119,7 +130,16 @@ class MediaMonitor(private val context: Context) {
     fun start() {
         if (started) return
         started = true
+        Controls.switchPlayer = ::switchSource
         scope.launch { loadArtwork() }
+        scope.launch {
+            IslandBus.expanded.collect { open ->
+                if (!open && selection != null) {
+                    selection = null
+                    refresh()
+                }
+            }
+        }
         scope.launch { TrackRhythm.monitor() }
         try {
             manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
@@ -162,6 +182,9 @@ class MediaMonitor(private val context: Context) {
 
     fun stop() {
         started = false
+        Controls.switchPlayer = null
+        selection = null
+        sources = emptyList()
         cancelRefresh()
         notificationSessions.clear()
         spotifyNotices.clear()
@@ -270,9 +293,21 @@ class MediaMonitor(private val context: Context) {
             val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
                 st == PlaybackState.STATE_PAUSED, true)
             Triple(controller, playback, rank)
-        }.sortedWith(compareByDescending<Triple<MediaController, PlaybackState?, Int>> { it.third }
+        }
+        // Keep a stable order across play/pause. A manual selection only lives in this open player.
+        sources = candidates.mapNotNull { (controller, _, rank) ->
+            // A paused session with no title cannot be presented as a new player.
+            val token = controller.sessionToken
+            token.takeIf {
+                rank > 2 || rank == 2 && (token == current?.sessionToken ||
+                    runCatching { controller.metadata?.trackMetadata() != null }.getOrDefault(false))
+            }
+        }
+        if (!IslandBus.expanded.value || selection !in sources) selection = null
+        val ranked = candidates.sortedWith(compareByDescending<Triple<MediaController, PlaybackState?, Int>> { it.third }
             .thenByDescending { it.first.sessionToken == current?.sessionToken })
-        for ((controller, playback, maxRank) in candidates) {
+        for ((controller, playback, maxRank) in ranked) {
+            if (selection != null && controller.sessionToken != selection) continue
             if (maxRank <= best) break
             val raw = runCatching { controller.metadata }.getOrNull()
             val candidate = runCatching { raw?.trackMetadata() }.getOrNull()
@@ -361,6 +396,7 @@ class MediaMonitor(private val context: Context) {
             positionTime = positionedAt,
             speed = speed,
             hasTrackTitle = metadata != null,
+            sourceCount = sources.size,
             playing = playing,
             canSeek = (state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L,
             like = like,
@@ -368,7 +404,7 @@ class MediaMonitor(private val context: Context) {
             artworkSecondaryAccent = previousArtwork?.artworkSecondaryAccent,
             loading = loading,
             sessionToken = chosen.sessionToken,
-            instance = prev?.takeIf { it.sessionToken == chosen.sessionToken }?.instance
+            instance = prev?.takeIf { it.sessionToken == chosen.sessionToken || selection != null && it.focused(IslandBus.focus.value) }?.instance
                 ?: com.akira.island.core.nextInstance(),
         )
 

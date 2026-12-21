@@ -1,5 +1,10 @@
 ## New in this test build
 
+• Tap … in the player for quick actions. A switch button appears when multiple players are available.
+• Tap a message count in notification history to read the conversation in the island.
+• Added idle weather, VPN notification controls, adjustable glow priorities and optional camera and microphone status dots.
+• See separate earbud and case levels when the source reports them. Match scores highlight goals and cards.
+• Settings remember your scroll position. Export or restore preferences under Features. Added Simplified Chinese.
 • Playback controls stay available while track titles are missing. Progress no longer resets on duplicate samples without timestamps.
 • Clearing history also clears matching island badges and leaves system notifications intact.
 • Improved overlay and notification listener recovery. Touch bounds follow the expanding island more closely.

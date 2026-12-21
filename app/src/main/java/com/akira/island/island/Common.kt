@@ -215,7 +215,10 @@ fun rememberHaptic(): () -> Unit {
     return remember(view, context, preview) {
         {
             if (!preview && SettingsRepo.current.haptics) {
-                val performed = view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                val performed = runCatching {
+                    view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                        HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                }.getOrDefault(false)
                 val systemHaptics = !performed && runCatching {
                     Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
                 }.getOrDefault(false)
@@ -229,9 +232,11 @@ fun rememberHaptic(): () -> Unit {
                             context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                         }
                         if (vibrator?.hasVibrator() == true) {
-                            vibrator.vibrate(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                                VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-                            else VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE))
+                            val click = VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                            if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(click,
+                                android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+                            else vibrator.vibrate(click, android.media.AudioAttributes.Builder()
+                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
                         }
                     }
                 }

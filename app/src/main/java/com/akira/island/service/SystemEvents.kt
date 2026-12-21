@@ -221,8 +221,8 @@ class SystemEvents(private val context: Context) {
 
         // Some devices silently miss callbacks even after successful registration.
         connectionJob = IslandBus.scope.launch {
-            combine(SettingsRepo.state, IslandBus.screenOn, IslandBus.powerSave) { settings, screen, saving ->
-                settings.enabled to connectionWatch(settings.enabled && screen, settings.evVpn,
+            combine(SettingsRepo.state, IslandBus.screenOn, IslandBus.powerSave, com.akira.island.data.ExtrasRepo.state) { settings, screen, saving, extras ->
+                settings.enabled to connectionWatch(settings.enabled && screen, settings.evVpn || (settings.stateGlow && settings.vpnGlow) || extras.vpnAction,
                     settings.evDebugging, saving && settings.batterySaver)
             }.distinctUntilChanged().collectLatest { (enabled, watch) ->
                 if (!enabled) {

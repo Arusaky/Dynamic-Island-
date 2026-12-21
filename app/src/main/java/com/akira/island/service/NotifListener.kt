@@ -42,6 +42,7 @@ class NotifListener : NotificationListenerService() {
     private var watch: Job? = null
     private var media: MediaMonitor? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var lastEarbuds: Pair<String, EarbudLevels>? = null
     private var reconnectAttempts = 0
     private val reconnect = Runnable {
         if (!isConnected && SettingsRepo.current.enabled) {
@@ -204,6 +205,23 @@ class NotifListener : NotificationListenerService() {
         fun dismiss(key: String): Boolean = actions.dismiss(key)
 
         fun dismissAll(keys: List<String>): Int = actions.dismissAll(keys)
+
+        // Only a deliberate tap can invoke the selected client's own explicit control.
+        internal fun toggleVpn(pkg: String): Boolean = runCatching {
+            val service = connected ?: return false
+            val extras = com.akira.island.data.ExtrasRepo.state.value
+            if (IslandBus.locked.value || IslandBus.keyguard.value || !extras.vpnAction ||
+                pkg.isBlank() || extras.vpnPackage != pkg) return false
+            val active = SystemEventObservation.state.value.vpn ?: return false
+            val action = service.activeNotifications.asSequence()
+                .filter { it.packageName == pkg && it.user == android.os.Process.myUserHandle() }
+                .flatMap { it.notification.actions.orEmpty().asSequence() }
+                .filter { it.remoteInputs.isNullOrEmpty() && vpnCommandMatches(it.title?.toString(), active) }
+                .mapNotNull { it.actionIntent }.filter { it.creatorPackage == pkg &&
+                    it.creatorUserHandle == android.os.Process.myUserHandle() }.distinct().singleOrNull() ?: return false
+            action.send()
+            true
+        }.getOrDefault(false)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
@@ -223,6 +241,23 @@ class NotifListener : NotificationListenerService() {
 
     private fun postSafely(sbn: StatusBarNotification, initial: Boolean = false) {
         runCatching { HotspotMonitor.onPosted(this, sbn) }
+        val s = SettingsRepo.current
+        if (s.evHeadset && s.enabled && s.earbudApp == sbn.packageName &&
+            s.msgAppRules[sbn.packageName] != com.akira.island.data.AppRule.NEVER &&
+            sbn.user == android.os.Process.myUserHandle() && sbn.notification.category != Notification.CATEGORY_MESSAGE) {
+            val levels = runCatching {
+                val extras = sbn.notification.extras
+                earbudLevels(listOf(Notification.EXTRA_TITLE, Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT)
+                    .mapNotNull { extras.getCharSequence(it)?.take(256) }.distinct().joinToString(" "))
+            }.getOrNull()
+            if (levels != null) {
+                val snapshot = sbn.key to levels
+                if (!initial && snapshot != lastEarbuds)
+                    IslandBus.post(SystemEventNotices(this).headset(true).copy(earbuds = levels))
+                lastEarbuds = snapshot
+                return
+            }
+        }
         // Third-party extras/icons can be malformed. One bad notification must not take down
         // the notification listener and the accessibility overlay sharing this process.
         val acceptMedia = runCatching { NotificationParser.onPosted(this, sbn, initial) }.getOrElse {
@@ -235,6 +270,7 @@ class NotifListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         if (connected !== this) return
         IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == sbn.key }
+        if (lastEarbuds?.first == sbn.key) lastEarbuds = null
         HotspotMonitor.onRemoved(sbn.key)
         runCatching { media?.onNotificationRemoved(sbn.key) }
         runCatching { NotificationParser.onRemoved(sbn.key) }
@@ -242,7 +278,11 @@ class NotifListener : NotificationListenerService() {
 }
 
 object NotificationParser {
-    private val icons = HashMap<String, ImageBitmap?>()
+    private val icons = object : LinkedHashMap<String, ImageBitmap?>(48, .75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap?>?) = size > 48
+    }
+
+    @Synchronized internal fun releaseIcons() = icons.clear()
     private val elapsedLabel = Regex("""^(?:elapsed(?: time)?|duration|recording time|время записи|длительность|тривалість|dauer|durée|duración|duração)\s*[:·]\s*""",
         RegexOption.IGNORE_CASE)
     private data class RecorderLayout(val status: String?, val elapsedMs: Long?)
@@ -409,7 +449,7 @@ object NotificationParser {
 
         val live = if (safe && call == null && !isMedia && !recorder) {
             followActivity(sbn, ongoing, value.takeIf { ex.containsKey(Notification.EXTRA_PROGRESS) },
-                max, indeterminate) ?: LiveParser.parse(context, sbn, title) ?: if (experimental && ongoing &&
+                max, indeterminate)?.teamLogos(context, n) ?: LiveParser.parse(context, sbn, title) ?: if (experimental && ongoing &&
                 n.category == Notification.CATEGORY_NAVIGATION) {
                 com.akira.island.core.LiveInfo(sbn.key, sbn.packageName, com.akira.island.core.LiveKind.NAV,
                     title.take(160), ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().take(240),
@@ -593,7 +633,7 @@ object NotificationParser {
         if (key in IslandBus.ringingAlarms.value) IslandBus.ringingAlarms.value = IslandBus.ringingAlarms.value - key
     }
 
-    fun icon(context: Context, pkg: String): ImageBitmap? = icons.getOrPut(pkg) {
+    @Synchronized fun icon(context: Context, pkg: String): ImageBitmap? = icons.getOrPut(pkg) {
         runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
     }
 

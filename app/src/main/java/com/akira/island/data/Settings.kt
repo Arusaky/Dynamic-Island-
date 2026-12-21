@@ -224,7 +224,7 @@ enum class MessageIconPosition(private val ru: String, private val en: String) {
  */
 @Serializable
 enum class AppLanguage(val code: String) {
-    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es"), TR("tr"), UK("uk"), HU("hu");
+    SYSTEM(""), RU("ru"), EN("en"), ID("id"), PT("pt"), KK("kk"), FR("fr"), ES("es"), TR("tr"), UK("uk"), HU("hu"), ZH("zh");
 
     val title: String
         get() = when (this) {
@@ -239,6 +239,7 @@ enum class AppLanguage(val code: String) {
             TR -> "Türkçe"
             UK -> "Українська"
             HU -> "Magyar"
+            ZH -> "简体中文"
         }
 }
 
@@ -290,6 +291,7 @@ data class IslandSettings(
     val evLowBattery: Boolean = true,
     val evWifi: Boolean = true,
     val evHeadset: Boolean = true,
+    val earbudApp: String = "",
     val evAirplane: Boolean = true,
     val evRinger: Boolean = true,
     val evBrightness: Boolean = true,
@@ -308,6 +310,7 @@ data class IslandSettings(
     val evPaySuccess: Boolean = true,
     /** Поставили будильник — плашка со временем подъёма */
     val evAlarmSet: Boolean = true,
+    val alarmBannerSeconds: Int = 0,
 
     // В покое и с одной активностью капсула держит одну высоту у камеры.
     val width: Int = 126,
@@ -458,6 +461,14 @@ data class IslandSettings(
     val thirdActivity: Boolean = false,
     val stateGlow: Boolean = false,
     val stateGlowPulse: Boolean = true,
+    val sensorStatus: Boolean = false,
+    val sensorStatusLeft: Boolean = false,
+    val vpnGlowColor: Long = 0xFF30D1F0,
+    val appGlowColor: Long = 0xFFBF5AF2,
+    val glowApps: Set<String> = emptySet(),
+    val glowPriority: List<String> = listOf("torch", "download", "charging", "vpn", "app"),
+    val vpnGlow: Boolean = false,
+    val gradientGlow: Boolean = false,
     val chargingGlowColor: Long = 0xFF30D158,
     val torchGlowColor: Long = 0xFFFFD60A,
     val downloadGlowColor: Long = 0xFF64D2FF,
@@ -711,7 +722,13 @@ object SettingsRepo {
         if (current.layoutVersion < 6) update { migrateCapsuleSize() }
     }
 
-    fun finishSetup(version: String) {
+    private val writer = PreferenceWriter<IslandSettings>({ json.encodeToString(it) }) { text ->
+        prefs?.edit()?.putString(KEY, text)?.apply()
+    }
+    fun flush() = writer.flush()
+
+    @Synchronized fun finishSetup(version: String) {
+        flush()
         val completed = current.copy(lastSeenVersion = version)
         prefs?.edit()?.putString(KEY, json.encodeToString(completed))?.remove(SETUP_PENDING)?.apply()
         _state.value = completed
@@ -726,11 +743,11 @@ object SettingsRepo {
         update { copy(landscape = if (hideInLandscape) LandscapeMode.HIDE else LandscapeMode.TOP, layoutVersion = 5) }
     }
 
-    fun update(block: IslandSettings.() -> IslandSettings) {
+    @Synchronized fun update(block: IslandSettings.() -> IslandSettings) {
         val next = _state.value.block()
         if (next == _state.value) return
+        writer.submit(next)
         _state.value = next
-        prefs?.edit()?.putString(KEY, json.encodeToString(next))?.apply()
     }
 
     fun reset() = update { IslandSettings() }
@@ -756,6 +773,9 @@ object SettingsRepo {
             glowBalance = d.glowBalance, glowColor = d.glowColor,
             stateGlow = d.stateGlow, stateGlowPulse = d.stateGlowPulse, chargingGlowColor = d.chargingGlowColor,
             torchGlowColor = d.torchGlowColor, downloadGlowColor = d.downloadGlowColor,
+            sensorStatus = d.sensorStatus, sensorStatusLeft = d.sensorStatusLeft,
+            vpnGlowColor = d.vpnGlowColor, appGlowColor = d.appGlowColor, glowApps = d.glowApps,
+            vpnGlow = d.vpnGlow, gradientGlow = d.gradientGlow, glowPriority = d.glowPriority,
         )
     }
 }

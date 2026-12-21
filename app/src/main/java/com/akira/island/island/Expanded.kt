@@ -65,6 +65,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HeartBroken
@@ -218,26 +222,52 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
     val context = LocalContext.current
     val locked by IslandBus.locked.collectAsState()
     val now = rememberWallNow(30_000)
+    val keyguard by IslandBus.keyguard.collectAsState()
+    val restricted = locked || keyguard || LocalIslandPreview.current
+    var selected by remember(restricted) { mutableStateOf<String?>(null) }
+    val thread = items.firstOrNull { !restricted && it.key == selected && it.conversation.size > 1 }
+    val scroll = rememberScrollState()
+    if (thread != null) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                PillButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr("Все", "All")) { selected = null }
+                Spacer(Modifier.width(10.dp))
+                Text(thread.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold.island,
+                    modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(thread.conversation.size.toString(), color = Dim, fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.weight(1f, fill = false).fillMaxWidth()
+                .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                thread.conversation.forEach { line ->
+                    Text(line, color = Color.White, fontSize = 15.sp, lineHeight = 19.sp,
+                        modifier = Modifier.clip(RoundedCornerShape(17.dp)).background(Color.White.copy(alpha = .12f))
+                            .padding(horizontal = 12.dp, vertical = 7.dp))
+                }
+            }
+        }
+        return
+    }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(tr("Уведомления", "Notifications"), color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold.island,
                 modifier = Modifier.weight(1f))
-            if (!locked && !LocalIslandPreview.current) PillButton(Ios.close,
+            if (!restricted) PillButton(Ios.close,
                 if (badgesOnly) tr("Убрать из острова", "Clear island") else tr("Очистить историю", "Clear history")) {
                 Inbox.clearVisible(items)
                 Controls.collapse()
             }
         }
         Spacer(Modifier.height(8.dp))
-        val scroll = rememberScrollState()
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
             items.asReversed().forEach { item ->
-                val hidden = locked && item.sensitive
+                val hidden = (locked || keyguard) && item.sensitive
                 Row(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable(enabled = !locked && !LocalIslandPreview.current) {
+                        .clickable(enabled = !restricted) {
                             if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
                                 if (!badgesOnly) Inbox.remove(item.key)
                                 Controls.collapse()
@@ -268,7 +298,10 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                             Text(text, color = Dim, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    if (!locked && !LocalIslandPreview.current && item.clearable) {
+                    if (!restricted && item.conversation.size > 1) {
+                        PillButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, item.conversation.size.toString()) { selected = item.key }
+                    }
+                    if (!restricted && item.clearable) {
                         RoundButton(Ios.close, size = 32.dp, iconScale = 0.45f) { NotifListener.dismiss(item.key) }
                     }
                 }
@@ -294,6 +327,22 @@ private fun ago(ms: Long): String {
 @Composable
 private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, battery: BatteryInfo) {
     val context = LocalContext.current
+    val restricted = LocalIslandPreview.current || IslandBus.locked.collectAsState().value ||
+        IslandBus.keyguard.collectAsState().value
+    var tools by remember(m.instance, restricted) { mutableStateOf(false) }
+    if (tools) {
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PillButton(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, tr("Плеер", "Player")) { tools = false }
+                Spacer(Modifier.width(10.dp))
+                Text(m.title, Modifier.weight(1f), color = Dim, fontSize = 14.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Spacer(Modifier.height(8.dp))
+            IdleExpanded(s, battery)
+        }
+        return
+    }
     val secondaryText = if (s.playerGradient) Color.White.copy(alpha = 0.80f) else Tints.Gray
     Column {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -322,7 +371,21 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                         if (!narrow && s.showPlayerBattery && battery.level in 0..100) {
                             PlayerBattery(battery, percentOnly = false)
                         }
-                        PlayerIndicator(m, s, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!restricted && m.sourceCount > 1 && m.sessionToken != null) {
+                                RoundButton(Icons.Rounded.SwapHoriz, size = 32.dp, iconScale = .6f,
+                                    label = tr("Сменить плеер", "Switch player")) {
+                                    Controls.switchPlayer?.invoke(m.sessionToken)
+                                }
+                            } else if (!narrow || restricted) {
+                                PlayerIndicator(m, s, Modifier.size(if (narrow) 20.dp else 30.dp, 24.dp))
+                            }
+                            if (!restricted) {
+                                Spacer(Modifier.width(6.dp))
+                                RoundButton(Icons.Rounded.MoreHoriz, size = 32.dp, iconScale = .64f,
+                                    label = tr("Быстрые действия", "Quick actions")) { tools = true }
+                            }
+                        }
                     }
                 }
             }
@@ -936,6 +999,7 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     // «Пятница, 24 октября» или «Friday, October 24» — на языке острова
     val pattern = when (Lang.code) {
         "en" -> "EEEE, MMMM d"
+        "zh" -> "M月d日 EEEE"
         "pt" -> "EEEE, d 'de' MMMM"
         else -> "EEEE, d MMMM"
     }

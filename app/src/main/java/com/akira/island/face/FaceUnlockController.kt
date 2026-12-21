@@ -51,6 +51,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
     private var source: IFaceSource? = null
     private var timer: Job? = null
     private var bindingTimeout: Job? = null
+    private var presenceCheck: Job? = null
     private var generation = 0L
     private var started = false
     private var lastReconnect = FaceUnlockState.reconnectRequest.value
@@ -110,10 +111,21 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
 
     /** Both the keyguard window transition and USER_PRESENT can confirm that the device opened. */
     internal fun onDevicePresent() {
-        if (!started || !SettingsRepo.current.faceUnlockOnly || !SettingsRepo.current.enabled ||
-            power?.isInteractive != true || keyguard?.isKeyguardLocked != false || keyguard.isDeviceLocked) return
-        session.userPresent(SystemClock.elapsedRealtime(), unlocked = true)
-        publish()
+        if (!started || !SettingsRepo.current.faceUnlockOnly || !SettingsRepo.current.enabled) return
+        if (presenceCheck?.isActive == true) return
+        // Some ROMs deliver USER_PRESENT before both KeyguardManager flags have settled.
+        // Retry only the presence check. FaceSession still requires independent face evidence.
+        presenceCheck = scope.launch {
+            for (wait in listOf(0L, 60L, 120L, 240L)) {
+                if (wait > 0) delay(wait)
+                if (power?.isInteractive != true || !SettingsRepo.current.faceUnlockOnly || !SettingsRepo.current.enabled) return@launch
+                if (keyguard?.isKeyguardLocked == false && !keyguard.isDeviceLocked) {
+                    session.userPresent(SystemClock.elapsedRealtime(), unlocked = true)
+                    publish()
+                    return@launch
+                }
+            }
+        }
     }
 
     private fun beginLock() {
@@ -188,6 +200,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
         FaceUnlockState.availability.value = status
     }
     private fun disconnect() {
+        presenceCheck?.cancel()
         ++generation
         bindingTimeout?.cancel(); bindingTimeout = null
         val remote = source; source = null

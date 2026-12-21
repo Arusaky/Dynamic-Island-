@@ -134,7 +134,11 @@ object IslandBus {
                 noticeHold.value = false
                 notice.value = n
                 val message = n.style == NoticeStyle.MESSAGE
-                val duration = if (message && s.messageSeconds > 0) s.messageSeconds * 1000L else s.noticeDurationMs + n.extraMs
+                val duration = when {
+                    n.alarm != null && s.alarmBannerSeconds > 0 -> s.alarmBannerSeconds.coerceIn(5, 60) * 1000L
+                    message && s.messageSeconds > 0 -> s.messageSeconds * 1000L
+                    else -> s.noticeDurationMs + n.extraMs
+                }
                 // Уведомление уходит по времени или раньше, если его смахнули кликом
                 // Android can reuse the same notification id for another message.
                 // Give that message its own reading time, without restarting on metadata updates.

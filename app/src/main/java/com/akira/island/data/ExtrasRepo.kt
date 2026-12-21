@@ -30,6 +30,8 @@ data class ExtraSettings(
     val apps: List<String> = emptyList(),
     val contacts: List<ContactShortcut> = emptyList(),
     val weatherEnabled: Boolean = false,
+    val compactWeather: Boolean = false,
+    val vpnAction: Boolean = false,
     val weatherCity: String = "",
     val latitude: Double = 0.0,
     val longitude: Double = 0.0,
@@ -49,9 +51,14 @@ object ExtrasRepo {
             runCatching { json.decodeFromString<ExtraSettings>(raw) }.onSuccess { state.value = it }
         }
     }
-    fun update(block: ExtraSettings.() -> ExtraSettings) {
+    private val writer = PreferenceWriter<ExtraSettings>({ json.encodeToString(ExtraSettings.serializer(), it) }) { text ->
+        prefs?.edit()?.putString("settings", text)?.apply()
+    }
+    fun flush() = writer.flush()
+    @Synchronized fun update(block: ExtraSettings.() -> ExtraSettings) {
         val next = state.value.block()
-        prefs?.edit()?.putString("settings", json.encodeToString(ExtraSettings.serializer(), next))?.apply()
+        if (next == state.value) return
+        writer.submit(next)
         state.value = next
     }
 }

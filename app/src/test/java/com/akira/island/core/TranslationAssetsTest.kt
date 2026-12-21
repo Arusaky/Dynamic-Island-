@@ -33,7 +33,7 @@ class TranslationAssetsTest {
     @Test
     fun extendedTablesIncludeTheExistingCatalogAndPreservePlaceholders() {
         val baseline = Json.parseToJsonElement(File(assets, "fr.json").readText()).jsonObject.keys
-        for (language in listOf("tr", "uk")) {
+        for (language in listOf("tr", "uk", "zh")) {
             val table = Json.parseToJsonElement(File(assets, "$language.json").readText()).jsonObject
             assertTrue("$language must cover the baseline catalog", table.keys.containsAll(baseline))
             for ((key, value) in table) {

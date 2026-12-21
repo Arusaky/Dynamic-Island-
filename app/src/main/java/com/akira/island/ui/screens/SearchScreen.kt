@@ -91,6 +91,7 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Показ событий", "Event display"), features, Screen.EVENTS, "длительность задержка duration delay timeout"),
         SearchItem(tr("Поведение", "Behavior"), features, Screen.BEHAVIOR, "скрывать AOD блокировка расписание источник игры альбомная landscape games lockscreen schedule visibility source"),
         SearchItem(tr("Когда нет активностей", "When no activities are active"), features, Screen.BEHAVIOR, "пустая капсула часы заряд idle empty capsule clock battery"),
+        SearchItem(tr("Резервная копия", "Backup & restore"), features, Screen.BACKUP, "копия импорт экспорт восстановление backup restore import export json"),
         SearchItem(tr("Мои таймеры", "My timers"), features, Screen.BEHAVIOR, "пустой остров кнопки таймеры быстрые действия idle island buttons timers quick actions"),
         SearchItem(tr("Автоскрытие пустого острова", "Auto-hide the idle island"), features, Screen.BEHAVIOR, "таймер скрывать камера ожидание timer idle hide timeout camera"),
         SearchItem(tr("Вторая активность рядом", "Second activity alongside"), features, Screen.BEHAVIOR, "сторона пузырь слева справа bubble side left right"),

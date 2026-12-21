@@ -12,6 +12,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class IslandApp : Application() {
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            com.akira.island.service.NotificationIcons.trim()
+            com.akira.island.service.NotificationParser.releaseIcons()
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         SettingsRepo.init(this)

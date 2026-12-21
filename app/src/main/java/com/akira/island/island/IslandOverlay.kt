@@ -586,6 +586,10 @@ fun IslandOverlay(
                     onBody, onBubble, onBackdropShape, onBackdropSampler, rotation)
             }
         }
+        if (s.sensorStatus && s.enabled && screenOn && rotation == 0 && !LocalIslandPreview.current) {
+            SensorStatus(s.sensorStatusLeft, s.cameraGap,
+                !hidden && !showExpanded && !calibrating && !shadeOpen && !primary.transient && !eggOn) { body.value }
+        }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
             wakeBounds.value = r
             onBodyBounds(r)
@@ -718,11 +722,16 @@ internal fun shouldDropBelowStatusBar(primary: Act, showExpanded: Boolean, s: Is
 internal fun islandBodyWidthLimit(viewportWidth: Int, padding: Int, bubbleSpace: Int): Int =
     (viewportWidth - 2 * (padding + bubbleSpace)).coerceAtLeast(0)
 
-internal fun activityGlow(s: IslandSettings, torch: Boolean, download: Boolean, charging: Boolean): Long? = when {
-    torch -> s.torchGlowColor
-    download -> s.downloadGlowColor
-    charging -> s.chargingGlowColor
-    else -> null
+internal fun activityGlow(s: IslandSettings, torch: Boolean, download: Boolean, charging: Boolean,
+    vpn: Boolean = false, app: String? = null): Long? = s.glowPriority.firstNotNullOfOrNull {
+    when {
+        it == "torch" && torch -> s.torchGlowColor
+        it == "download" && download -> s.downloadGlowColor
+        it == "charging" && charging -> s.chargingGlowColor
+        it == "vpn" && vpn && s.vpnGlow -> s.vpnGlowColor
+        it == "app" && app in s.glowApps -> s.appGlowColor
+        else -> null
+    }
 }
 
 internal data class IslandPlacement(val bodyX: Int, val bubbleX: Int)
@@ -865,17 +874,20 @@ internal fun IslandBody(
             it.transferDetails?.direction == com.akira.island.core.TransferDirection.DOWN &&
                 (it.indeterminate || it.progress < it.max)
         }
-        activityGlow(s, torchOn, downloading, battery.charging)
+        val vpn = s.vpnGlow && !preview && com.akira.island.service.SystemEventObservation.state.collectAsState().value.vpn == true
+        val app = if (!preview && s.glowApps.isNotEmpty() && !IslandBus.keyguard.collectAsState().value)
+            IslandBus.foregroundPackage.collectAsState().value else null
+        activityGlow(s, torchOn, downloading, battery.charging, vpn, app)
     } else null
     val pulse = if (stateTint != null) s.stateGlowPulse else s.glowPulse
     val glowOn = !s.reduceEffects && !calibrating && (stateTint != null || s.fxGlow && playingMedia != null)
     val glowAlpha = animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
     val glowTint = animateColorAsState(stateTint?.let { Color(it) } ?: if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
     val glowClock = rememberFxClock(glowOn && pulse)
-    val ambientOn = glowOn && stateTint == null && s.glowAmbient && !s.glowCustomColor
+    val ambientOn = glowOn && (if (stateTint != null) s.gradientGlow else s.glowAmbient && !s.glowCustomColor)
     val ambient = if (ambientOn) remember { AmbientGlow() } else null
-    val ambientBitmap = playingMedia?.art
-    val ambientFallback = playingMedia?.accent
+    val ambientBitmap = if (stateTint == null) playingMedia?.art else null
+    val ambientFallback = stateTint?.let { Color(it) } ?: playingMedia?.accent
     LaunchedEffect(ambient, ambientBitmap, ambientFallback) {
         if (ambient == null || ambientFallback == null) return@LaunchedEffect
         val colors = ambientBitmap?.let { withContext(Dispatchers.Default) { ambientColors(it) } }

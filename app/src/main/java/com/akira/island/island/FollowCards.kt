@@ -3,6 +3,8 @@ package com.akira.island.island
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -46,14 +48,14 @@ internal fun FollowGlyph(card: Followed, size: Dp, tint: Color) {
 }
 
 @Composable
-internal fun FollowCompact(card: Followed, s: IslandSettings, tint: Color) {
+internal fun FollowCompact(card: Followed, s: IslandSettings, tint: Color, live: LiveInfo? = null) {
     val h = activeHeight(s)
     CompactRow(s, h, compactGap(s), sideMax(s), restrictWidth = true, left = {
-        if (card is Followed.Game) ScoreSide("${card.home}  ${card.left}", Color.White)
+        if (card is Followed.Game) TeamSide(card, live?.homeLogo, true, Color.White, s)
         else FollowGlyph(card, h * 0.58f, tint)
     }, right = {
         when {
-            card is Followed.Game -> ScoreSide("${card.right}  ${card.away}", tint)
+            card is Followed.Game -> TeamSide(card, live?.awayLogo, false, tint, s)
             card is Followed.Share && card.fraction != null -> {
                 val pct by animateFloatAsState(card.fraction.toFloat(), tween(if (s.reduceEffects) 0 else 210), label = "Share")
                 Canvas(Modifier.size(h * 0.53f)) {
@@ -65,6 +67,45 @@ internal fun FollowCompact(card: Followed, s: IslandSettings, tint: Color) {
             else -> ScoreSide(followLabel(card), tint)
         }
     })
+}
+
+internal fun matchAccent(event: String?) = when (event?.lowercase()) {
+    "yellow card", "жёлтая карточка", "желтая карточка", "жовта картка" -> Color(0xFFFFD60A)
+    "red card", "красная карточка", "червона картка" -> Tints.Red
+    "goal", "гол" -> Tints.Green
+    else -> null
+}
+
+@Composable
+private fun TeamSide(game: Followed.Game, logo: androidx.compose.ui.graphics.ImageBitmap?,
+    home: Boolean, tint: Color, s: IslandSettings) {
+    val team = if (home) game.home else game.away
+    val score = if (home) game.left else game.right
+    val accent = matchAccent(game.event)
+    val pulse = remember(team) { androidx.compose.animation.core.Animatable(0f) }
+    var previous by remember(team) { mutableIntStateOf(score) }
+    LaunchedEffect(score, game.event, s.reduceEffects) {
+        val increased = score > previous
+        previous = score
+        if (!s.reduceEffects && (increased || accent != null)) {
+            pulse.snapTo(1f)
+            pulse.animateTo(0f, tween(850))
+        } else pulse.snapTo(0f)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable fun badge() {
+            if (logo != null) Image(logo, team, Modifier.size(activeHeight(s) * .52f))
+            else FitText(team, tint, 13.sp, 9.sp, FontWeight.SemiBold.island, Modifier.weight(1f, fill = false))
+        }
+        if (home) badge()
+        Text(score.toString(), color = androidx.compose.ui.graphics.lerp(tint, accent ?: Tints.Green, pulse.value),
+            style = Digits, fontWeight = FontWeight.Bold.island, fontSize = 16.sp,
+            modifier = Modifier.graphicsLayer {
+                scaleX = 1f + .12f * pulse.value
+                scaleY = scaleX
+            })
+        if (!home) badge()
+    }
 }
 
 @Composable
@@ -92,7 +133,12 @@ internal fun FollowExpanded(l: LiveInfo, card: Followed, reduce: Boolean) {
                 is Followed.Game -> card.stage
             }, fontSize = 15.sp, fontWeight = FontWeight.SemiBold.island, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        FitText(followLabel(card), Color.White, 28.sp, 15.sp, FontWeight.SemiBold.island, style = Digits)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            l.homeLogo?.let { Image(it, null, Modifier.size(26.dp)) }
+            FitText(followLabel(card), Color.White, 28.sp, 15.sp, FontWeight.SemiBold.island,
+                Modifier.weight(1f, fill = false), style = Digits)
+            l.awayLogo?.let { Image(it, null, Modifier.size(26.dp)) }
+        }
         if (card is Followed.Share && !card.complete) {
             val p = card.fraction
             if (p != null) Text(java.text.NumberFormat.getPercentInstance().format(p),
@@ -105,7 +151,7 @@ internal fun FollowExpanded(l: LiveInfo, card: Followed, reduce: Boolean) {
             (card as? Followed.Flight)?.localTime,
             if (staleSample(l.postTime, now) && (card as? Followed.Game)?.finished != true)
                 tr("Данные устарели", "Out of date") else null).joinToString(" · ")
-        if (info.isNotEmpty()) Text(info, fontSize = 15.sp, lineHeight = 20.sp, color = Color(0xffc7c7cc),
+        if (info.isNotEmpty()) Text(info, fontSize = 15.sp, lineHeight = 20.sp, color = matchAccent(info) ?: Color(0xffc7c7cc),
             maxLines = 3, overflow = TextOverflow.Ellipsis)
         SourceButton(l.source, tint)
     }

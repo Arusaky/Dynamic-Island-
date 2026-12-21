@@ -72,6 +72,7 @@ fun EventsScreen(onBack: () -> Unit) {
     val notices = remember(context) { SystemEventNotices(context) }
     val s by SettingsRepo.state.collectAsState()
     var example by remember { mutableStateOf(EventExample(ConnectionEvent.VPN.notice(true))) }
+    var pickEarbuds by remember { mutableStateOf(false) }
     var playback by remember { mutableIntStateOf(0) }
     var pendingExample by remember { mutableStateOf<EventExample?>(null) }
     val previewRequester = remember { BringIntoViewRequester() }
@@ -149,6 +150,19 @@ fun EventsScreen(onBack: () -> Unit) {
                 s.evHotspot, color = Tile.Connection) { on -> set { copy(evHotspot = on) } }
         }
         HeadsetBatteryExamples(selectExample)
+        if (s.evHeadset) {
+            com.akira.island.ui.GroupItem(Pos.Single, Icons.Outlined.Headphones,
+                tr("Заряд наушников и кейса", "Earbuds and case"),
+                if (s.earbudApp.isBlank()) tr("Выберите приложение, которое показывает заряд в уведомлении", "Choose an app that reports levels in a notification")
+                else com.akira.island.island.rememberAppShortcut(s.earbudApp).label,
+                color = Tile.Connection, onClick = { pickEarbuds = true })
+            if (pickEarbuds) com.akira.island.ui.AppPicker(tr("Приложение наушников", "Headphone app"),
+                setOf(s.earbudApp).filter { it.isNotBlank() }.toSet(), onDismiss = { pickEarbuds = false },
+                onApply = { packages ->
+                    SettingsRepo.update { copy(earbudApp = packages.singleOrNull().orEmpty()) }
+                    pickEarbuds = false
+                }, limit = 1)
+        }
         EventSample(ConnectionEvent.VPN, selectExample)
         EventSample(ConnectionEvent.HOTSPOT, selectExample)
 
@@ -198,6 +212,10 @@ fun EventsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Alarm, strings.getString(R.string.events_alarm_set),
                 strings.getString(R.string.events_alarm_set_hint),
                 s.evAlarmSet, color = Tile.Orange) { set { copy(evAlarmSet = it) } }
+            if (s.evAlarmSet) GroupSlider(Pos.Middle, null, tr("После установки будильника", "After setting an alarm"),
+                s.alarmBannerSeconds.toFloat(), 0f..60f,
+                if (s.alarmBannerSeconds == 0) tr("Авто", "Auto") else s.alarmBannerSeconds.toString() + tr(" с", " s"),
+                steps = 11, color = Tile.Orange) { v -> set { copy(alarmBannerSeconds = v.roundToInt()) } }
             GroupToggle(if (s.faceUnlockOnly) Pos.Last else Pos.Middle, Icons.Rounded.Lock, strings.getString(R.string.events_lock),
                 strings.getString(R.string.events_lock_hint),
                 s.evLock, color = Tile.Indigo) { set { copy(evLock = it) } }
