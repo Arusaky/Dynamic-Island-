@@ -32,7 +32,7 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 
 ### [⬇️ Download the latest version](https://github.com/Akira9021/Dynamic-Island-/releases/latest)
 
-[What's new](#-whats-new-in-174) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#-settings) · [How it works](#-how-it-works)
+[What's new](#-whats-new-in-174) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#%EF%B8%8F-settings) · [How it works](#-how-it-works)
 
 </div>
 
