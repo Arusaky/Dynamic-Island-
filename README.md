@@ -1,3 +1,12 @@
+<!-- Aurora documentation design; images and links only -->
+<p align="center">
+  <img src="docs/readme-aurora/hero-ru.jpg" width="854" alt="Dynamic Island — Arusaky Studio">
+</p>
+<p align="center">
+  <a href="https://github.com/Arusaky/Dynamic-Island-/releases/latest/download/DynamicIsland.apk"><img src="docs/readme-aurora/download-ru.svg" height="43" alt="Скачать APK"></a>&nbsp;
+  <a href="https://github.com/Arusaky/Dynamic-Island-/releases"><img src="docs/readme-aurora/releases-ru.svg" height="43" alt="Релизы"></a>
+</p>
+
 <p align="center">
 <a href="README.md"><img src="docs/lang/ru-on.svg" height="46" alt="Русский"></a>&nbsp;&nbsp;<a href="README.en.md"><img src="docs/lang/en-off.svg" height="46" alt="English"></a>
 </p>
@@ -29,6 +38,20 @@
 
 ---
 
+<!-- Aurora preview -->
+### На горизонте: 1.7.5 · тестовые функции
+
+| Третья активность | Новые эффекты | Управление плеером |
+| --- | --- | --- |
+| Если хватает места на экране | Цвет свечения при зарядке, загрузке и фонарике | Настройка времени скрытия |
+| **Непрочитанные** | **Ярлык VPN** | **Будильник** |
+| Значок счётчика уведомлений | Быстрый доступ к приложению VPN | Настройка времени появления |
+
+> В разработке. Финальный состав обновления уточняется перед релизом.
+
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## ✨ Что нового в 1.7.4
 
 - При первом запуске можно сразу выдать разрешения, выбрать материал острова и включить нужные активности. Добавлен украинский интерфейс.
@@ -45,6 +68,8 @@
 > При обновлении с 1.6.1–1.6.5 удалять приложение не требуется: подпись совместима. Android может запросить повторное разрешение ограниченных настроек и включение специальных возможностей. Финальный сценарий на физическом устройстве ещё требует проверки.
 
 ---
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 📱 Возможности
 
@@ -81,6 +106,8 @@
 | 🔆 Адаптивная яркость | 🔌 USB-устройство | 🔓 Разблокировка |
 | 🌙 Не беспокоить | 💳 Приложите к терминалу | ✅ Оплачено |
 
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## 📥 Установка
 
 1. Скачайте **`DynamicIsland.apk`** со страницы [последнего релиза](https://github.com/Akira9021/Dynamic-Island-/releases/latest) и установите.
@@ -109,6 +136,8 @@
 > [!TIP]
 > Обновлять можно прямо в острове, а можно через [Obtainium](https://github.com/ImranR98/Obtainium): добавьте ссылку `https://github.com/Akira9021/Dynamic-Island-` — APK в релизах всегда называется `DynamicIsland.apk`.
 
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## 👆 Жесты
 
 | Действие | Результат |
@@ -119,6 +148,8 @@
 | Потянуть вверх, нажатие или касание мимо | Свернуть |
 | Толкнуть влево / вправо | Следующий / предыдущий трек |
 | Нажатие на звонящий таймер | Выключить звонок |
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## ⚙️ Настройки
 
@@ -139,6 +170,8 @@
   - **Раскрытие острова** — стиль («Как Фрукт» с эффектом желе, «Пружина», «Плавно», «Без анимации»), длительность, упругость, «Уменьшить эффекты».
   - **Эффекты** — размытие, живой эквалайзер, вздрагивание, волны оплаты, свечение обложки и экономия заряда.
 - **О приложении** — версия и обновления (автопроверка раз в 3 часа, «Проверить сейчас», «Что нового»), инструкция, диагностика навигации и «Страница GitHub» — ссылка сюда.
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 🧩 Как устроено
 
@@ -173,6 +206,8 @@ Kotlin, Jetpack Compose, Material 3. Нужны JDK 17 и Android SDK 35.
 Ключ подписи в репозитории не хранится: Gradle собирает APK без подписи, а подписывает его CI ключом из секретов GitHub (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`) и сверяет отпечаток сертификата. Локальная отладочная сборка подписывается обычным отладочным ключом.
 
 </details>
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 💜 Благодарности
 

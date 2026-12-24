@@ -1,3 +1,12 @@
+<!-- Aurora documentation design; images and links only -->
+<p align="center">
+  <img src="docs/readme-aurora/hero-en.jpg" width="854" alt="Dynamic Island — Arusaky Studio">
+</p>
+<p align="center">
+  <a href="https://github.com/Arusaky/Dynamic-Island-/releases/latest/download/DynamicIsland.apk"><img src="docs/readme-aurora/download-en.svg" height="43" alt="Download APK"></a>&nbsp;
+  <a href="https://github.com/Arusaky/Dynamic-Island-/releases"><img src="docs/readme-aurora/releases-en.svg" height="43" alt="Releases"></a>
+</p>
+
 <p align="center">
 <a href="README.md"><img src="docs/lang/ru-off.svg" height="46" alt="Русский"></a>&nbsp;&nbsp;<a href="README.en.md"><img src="docs/lang/en-on.svg" height="46" alt="English"></a>
 </p>
@@ -32,6 +41,20 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 
 ---
 
+<!-- Aurora preview -->
+### Coming next: 1.7.5 · test features
+
+| Third activity | New glow effects | Player controls |
+| --- | --- | --- |
+| When screen space permits | Choose glow colors for charging, downloads and flashlight | Adjust the paused player timeout |
+| **Unread indicators** | **VPN shortcut** | **Alarm** |
+| Notification count badge | Quick access to a VPN app | Adjust the alarm lead time |
+
+> In development. The final update contents will be confirmed before release.
+
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## ✨ What's new in 1.7.4
 
 - On first launch, grant permissions, choose an island material and select your activities. Ukrainian is now available throughout setup and the app.
@@ -48,6 +71,8 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 > Updates from 1.6.1–1.6.5 use a compatible signing certificate and do not require uninstalling. Android may require you to allow restricted settings and re-enable Accessibility. The final upgrade flow on a physical device still needs verification.
 
 ---
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 📱 Features
 
@@ -84,6 +109,8 @@ Short notices in the capsule, each can be turned on separately:
 | 🔆 Adaptive brightness | 🔌 USB device | 🔓 Unlock |
 | 🌙 Do Not Disturb | 💳 Hold near reader | ✅ Paid |
 
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## 📥 Installation
 
 1. Download **`DynamicIsland.apk`** from the [latest release](https://github.com/Akira9021/Dynamic-Island-/releases/latest) page and install it.
@@ -112,6 +139,8 @@ New versions install over old ones; your settings are kept (from 1.6.0 or older 
 > [!TIP]
 > You can update right in the island, or with [Obtainium](https://github.com/ImranR98/Obtainium): add `https://github.com/Akira9021/Dynamic-Island-` — the APK in releases is always called `DynamicIsland.apk`.
 
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
+
 ## 👆 Gestures
 
 | Action | Result |
@@ -122,6 +151,8 @@ New versions install over old ones; your settings are kept (from 1.6.0 or older 
 | Pull up, tap or touch outside | Collapse |
 | Push left / right | Next / previous track |
 | Tap a ringing timer | Stop the alarm |
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## ⚙️ Settings
 
@@ -142,6 +173,8 @@ Four tabs:
   - **Island expansion** — style ("Like a Fruit" with a jelly effect, "Spring", "Smooth", "No animation"), duration, elasticity, Reduce effects.
   - **Effects** — blur, live equalizer, shake, payment waves, artwork glow and battery saving.
 - **About** («О приложении») — version and updates (an auto-check every 3 hours, Check now, What's new), instructions, navigation diagnostics and the GitHub page button («Страница GitHub») that leads here.
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 🧩 How it works
 
@@ -176,6 +209,8 @@ Why two windows: if a window is resized during an animation, Android shows the o
 The signing key isn't stored in the repository: Gradle builds an unsigned APK, CI signs it with the key from GitHub secrets (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`) and checks the certificate fingerprint. A local debug build is signed with the usual debug key.
 
 </details>
+
+<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 💜 Credits
 
