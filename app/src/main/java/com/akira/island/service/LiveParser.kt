@@ -26,7 +26,9 @@ import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Разбор постоянных уведомлений навигаторов, такси и доставки. Кроме обычных полей берётся то, что
@@ -40,6 +42,7 @@ object LiveParser {
     private val distance = Regex("""(\d{1,3}(?:[.,]\d{1,2})?)\s?(км|метров|метра|м|km|mi|ft|m)\.?(?!\p{L})""", RegexOption.IGNORE_CASE)
     private val clock = Regex("""\b\d{1,2}:\d{2}\b""")
     private val minutes = Regex("""\b\d{1,3}\s?(мин|ч|min|h)\b""", RegexOption.IGNORE_CASE)
+    private val whitespace = Regex("""\s+""")
 
     fun parse(context: Context, sbn: StatusBarNotification, fallbackTitle: String): LiveInfo? {
         val n = sbn.notification
@@ -91,7 +94,7 @@ object LiveParser {
         )
     }
 
-    private val lastBanner = HashMap<String, Long>()
+    private val lastBanner = ConcurrentHashMap<String, Long>()
 
     /** Показать широкую плашку, но не чаще раза в минуту для одного приложения. */
     fun postBanner(context: Context, l: LiveInfo) {
@@ -132,7 +135,7 @@ object LiveParser {
         return null
     }
 
-    private fun normalize(s: String) = units(s.trim().trimEnd('.').replace(Regex("""\s+"""), " "))
+    private fun normalize(s: String) = units(s.trim().trimEnd('.').replace(whitespace, " "))
 
     private val ruUnit = Regex("""(\d+)(?:,(\d+))?\s?(км|метров|метра|мин|м|ч)\.?(?!\p{L})""")
 
@@ -161,7 +164,7 @@ object LiveParser {
         val joined = texts.joinToString(" ")
         val time = clock.find(joined)?.value
         val min = minutes.find(joined)?.value
-        return listOfNotNull(time?.let { trf("Прибытие в {0}", "Arrive {0}", it) }, min?.replace(Regex("""\s+"""), " ")?.let(::units))
+        return listOfNotNull(time?.let { trf("Прибытие в {0}", "Arrive {0}", it) }, min?.replace(whitespace, " ")?.let(::units))
             .takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
@@ -192,7 +195,7 @@ object LiveParser {
     /** Раскладка, которую приложение рисует само: достаём тексты и описания картинок по порядку. */
     @Suppress("DEPRECATION")
     /** Последняя разобранная раскладка по ключу уведомления и когда её разобрали */
-    private val remoteCache = HashMap<String, Pair<Long, Remote>>()
+    private val remoteCache = ConcurrentHashMap<String, Pair<Long, Remote>>()
 
     /**
      * Навигатор обновляет уведомление каждую секунду, а собрать его раскладку — это создать целое дерево
@@ -270,13 +273,15 @@ object LiveDebug {
 
     /** Уведомление убрали — его разбор больше не нужен. */
     fun forget(key: String) {
-        if (key in dumps.value) dumps.value = dumps.value - key
+        dumps.update { if (key in it) it - key else it }
     }
 
     /** Храним только последние записи: приложения доставки присылают много обычных уведомлений. */
     private fun put(key: String, body: String) {
-        val next = (dumps.value - key) + (key to body)
-        dumps.value = if (next.size > MAX_DUMPS) next.entries.drop(next.size - MAX_DUMPS).associate { it.toPair() } else next
+        dumps.update { cur ->
+            val next = (cur - key) + (key to body)
+            if (next.size > MAX_DUMPS) next.entries.drop(next.size - MAX_DUMPS).associate { it.toPair() } else next
+        }
     }
 
     private const val MAX_DUMPS = 20

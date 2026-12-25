@@ -22,11 +22,14 @@ import com.akira.island.island.glassSurface
 import com.akira.island.island.Text
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -59,41 +62,44 @@ fun FaceGlyph(phase: FacePhase, reduced: Boolean, modifier: Modifier = Modifier)
             }
         }
     }
-    Canvas(modifier) {
-        if (phase == FacePhase.HIDDEN) return@Canvas
-        val tint = when (phase) {
-            FacePhase.SUCCESS -> Color(0xFF56DB91)
-            FacePhase.FAILURE -> Color(0xFFD0C7F5)
-            else -> Color.White
-        }.copy(alpha=glyphAlpha.value)
+    Spacer(modifier.drawWithCache {
         val u = size.minDimension / 40f
         val stroke = Stroke(2.1f * u, cap = StrokeCap.Round)
-        drawRoundRect(Color.Black.copy(alpha = .82f*glyphAlpha.value), cornerRadius = androidx.compose.ui.geometry.CornerRadius(11*u))
-        val l=7*u; val r=size.width-l; val t=7*u; val b=size.height-t; val c=6*u
+        val bgRadius = CornerRadius(11 * u)
+        val l = 7 * u; val r = size.width - l; val t = 7 * u; val b = size.height - t; val c = 6 * u
         val corners = Path().apply {
-            moveTo(l,t+c); lineTo(l,t+2*u); quadraticBezierTo(l,t,l+2*u,t); lineTo(l+c,t)
-            moveTo(r-c,t); lineTo(r-2*u,t); quadraticBezierTo(r,t,r,t+2*u); lineTo(r,t+c)
-            moveTo(l,b-c); lineTo(l,b-2*u); quadraticBezierTo(l,b,l+2*u,b); lineTo(l+c,b)
-            moveTo(r-c,b); lineTo(r-2*u,b); quadraticBezierTo(r,b,r,b-2*u); lineTo(r,b-c)
+            moveTo(l, t + c); lineTo(l, t + 2 * u); quadraticBezierTo(l, t, l + 2 * u, t); lineTo(l + c, t)
+            moveTo(r - c, t); lineTo(r - 2 * u, t); quadraticBezierTo(r, t, r, t + 2 * u); lineTo(r, t + c)
+            moveTo(l, b - c); lineTo(l, b - 2 * u); quadraticBezierTo(l, b, l + 2 * u, b); lineTo(l + c, b)
+            moveTo(r - c, b); lineTo(r - 2 * u, b); quadraticBezierTo(r, b, r, b - 2 * u); lineTo(r, b - c)
         }
-        drawPath(corners,tint,style=stroke)
-        if (phase == FacePhase.SUCCESS) {
-            val check=Path().apply { moveTo(13*u,20*u); lineTo(18*u,25*u); lineTo(28*u,14*u) }
-            drawPath(check,tint.copy(alpha=(if(reduced) 1f else sweep.value.coerceAtLeast(.15f))*glyphAlpha.value),style=stroke)
-        } else {
-            drawLine(tint,Offset(14*u,15*u),Offset(14*u,18*u),2*u,StrokeCap.Round)
-            drawLine(tint,Offset(26*u,15*u),Offset(26*u,18*u),2*u,StrokeCap.Round)
-            val face=Path().apply {
-                moveTo(20*u,17*u); lineTo(20*u,23*u); lineTo(18*u,23*u)
-                moveTo(14*u,27*u); quadraticBezierTo(20*u,31*u,26*u,27*u)
-            }
-            drawPath(face,tint,style=stroke)
-            if (!reduced && phase == FacePhase.SCANNING) {
-                val y=(10+20*sweep.value)*u
-                drawLine(tint.copy(alpha=.35f),Offset(10*u,y),Offset(30*u,y),2*u,StrokeCap.Round)
+        val check = Path().apply { moveTo(13 * u, 20 * u); lineTo(18 * u, 25 * u); lineTo(28 * u, 14 * u) }
+        val face = Path().apply {
+            moveTo(20 * u, 17 * u); lineTo(20 * u, 23 * u); lineTo(18 * u, 23 * u)
+            moveTo(14 * u, 27 * u); quadraticBezierTo(20 * u, 31 * u, 26 * u, 27 * u)
+        }
+        onDrawBehind {
+            if (phase == FacePhase.HIDDEN) return@onDrawBehind
+            val tint = when (phase) {
+                FacePhase.SUCCESS -> Color(0xFF56DB91)
+                FacePhase.FAILURE -> Color(0xFFD0C7F5)
+                else -> Color.White
+            }.copy(alpha = glyphAlpha.value)
+            drawRoundRect(Color.Black.copy(alpha = .82f * glyphAlpha.value), cornerRadius = bgRadius)
+            drawPath(corners, tint, style = stroke)
+            if (phase == FacePhase.SUCCESS) {
+                drawPath(check, tint.copy(alpha = (if (reduced) 1f else sweep.value.coerceAtLeast(.15f)) * glyphAlpha.value), style = stroke)
+            } else {
+                drawLine(tint, Offset(14 * u, 15 * u), Offset(14 * u, 18 * u), 2 * u, StrokeCap.Round)
+                drawLine(tint, Offset(26 * u, 15 * u), Offset(26 * u, 18 * u), 2 * u, StrokeCap.Round)
+                drawPath(face, tint, style = stroke)
+                if (!reduced && phase == FacePhase.SCANNING) {
+                    val y = (10 + 20 * sweep.value) * u
+                    drawLine(tint.copy(alpha = .35f), Offset(10 * u, y), Offset(30 * u, y), 2 * u, StrokeCap.Round)
+                }
             }
         }
-    }
+    })
 }
 
 /** Fixed-size face card: state changes never move its frame or the underlying activity. */

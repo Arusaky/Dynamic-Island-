@@ -8,9 +8,12 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import com.akira.island.data.ExtrasRepo
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -28,8 +31,18 @@ internal class DailySteps(var day: String = "", var previous: Long = -1, var cou
         return count
     }
 }
+internal fun shouldPersistSteps(
+    nowMs: Long,
+    lastPersistMs: Long,
+    dayChanged: Boolean,
+    minIntervalMs: Long = 30_000L,
+): Boolean = dayChanged || lastPersistMs == 0L || nowMs - lastPersistMs >= minIntervalMs || nowMs < lastPersistMs
+
 object StepRepo {
     val count = MutableStateFlow<Long?>(null)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val io = Dispatchers.IO.limitedParallelism(1)
+
     fun start(context: Context, scope: CoroutineScope) {
         scope.launch {
             ExtrasRepo.state.map { it.steps }.distinctUntilChanged().collectLatest { enabled ->
@@ -39,22 +52,46 @@ object StepRepo {
                 val sensor = manager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) ?: return@collectLatest
                 val prefs = context.getSharedPreferences("island_steps", Context.MODE_PRIVATE)
                 val tracker = DailySteps(prefs.getString("day", "").orEmpty(), prefs.getLong("last", -1), prefs.getLong("count", 0))
+                var lastPersistMs = 0L
+                var savedDay = tracker.day
+                var savedCount = tracker.count
+                var savedPrev = tracker.previous
+                fun persistAsync(day: String, prev: Long, totalCount: Long) {
+                    scope.launch(io) {
+                        prefs.edit().putString("day", day).putLong("last", prev).putLong("count", totalCount).apply()
+                    }
+                }
                 val listener = object : SensorEventListener {
                     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
                     override fun onSensorChanged(event: SensorEvent) {
                         val total = event.values.firstOrNull()?.takeIf { it.isFinite() && it >= 0 }?.toLong() ?: return
-                        count.value = tracker.sample(LocalDate.now().toString(), total)
-                        prefs.edit().putString("day", tracker.day).putLong("last", tracker.previous).putLong("count", tracker.count).apply()
+                        val today = LocalDate.now().toString()
+                        val dayChanged = today != tracker.day
+                        val updated = tracker.sample(today, total)
+                        count.value = updated
+                        val now = SystemClock.elapsedRealtime()
+                        if (shouldPersistSteps(now, lastPersistMs, dayChanged)) {
+                            lastPersistMs = now
+                            savedDay = tracker.day
+                            savedCount = tracker.count
+                            savedPrev = tracker.previous
+                            persistAsync(savedDay, savedPrev, savedCount)
+                        }
                     }
                 }
                 try {
-                    if (manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL)) awaitCancellation()
+                    if (manager.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL, 5_000_000)) awaitCancellation()
                 } catch (_: SecurityException) {
                     // Access can be revoked after the permission check; keep the rest of the island alive.
                     count.value = null
                 } catch (_: IllegalStateException) {
                     count.value = null
-                } finally { manager.unregisterListener(listener) }
+                } finally {
+                    manager.unregisterListener(listener)
+                    if (tracker.day != savedDay || tracker.count != savedCount || tracker.previous != savedPrev) {
+                        prefs.edit().putString("day", tracker.day).putLong("last", tracker.previous).putLong("count", tracker.count).apply()
+                    }
+                }
             }
         }
     }

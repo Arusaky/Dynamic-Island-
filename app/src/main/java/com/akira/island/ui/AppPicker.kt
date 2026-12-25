@@ -64,8 +64,10 @@ internal fun AppPicker(
                     Text(tr("Загрузка…", "Loading…"))
                 } else {
                     val search = query.trim()
-                    val matches = apps.entries.filter { (pkg, label) ->
-                        label.contains(search, ignoreCase = true) || pkg.contains(search, ignoreCase = true)
+                    val matches = remember(apps, search) {
+                        apps.entries.filter { (pkg, label) ->
+                            label.contains(search, ignoreCase = true) || pkg.contains(search, ignoreCase = true)
+                        }
                     }
                     if (matches.isEmpty()) Text(tr("Приложения не найдены", "No matching apps"))
                     LazyColumn(Modifier.heightIn(max = 300.dp)) {

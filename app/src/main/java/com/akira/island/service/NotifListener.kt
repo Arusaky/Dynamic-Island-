@@ -7,6 +7,7 @@ import android.os.Build
 import android.content.Context
 import android.content.ComponentName
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
@@ -24,6 +25,9 @@ import com.akira.island.core.IslandBus
 import com.akira.island.core.LiveKind
 import com.akira.island.core.ProgressInfo
 import com.akira.island.data.SettingsRepo
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * Доступ к уведомлениям даёт две вещи: медиасессии всех плееров
@@ -32,9 +36,20 @@ import com.akira.island.data.SettingsRepo
 class NotifListener : NotificationListenerService() {
     private var media: MediaMonitor? = null
     private val handler = Handler(Looper.getMainLooper())
+    private var workerThread: HandlerThread? = null
+    private var workerHandler: Handler? = null
     private var reconnectAttempts = 0
     private val reconnect = Runnable {
         requestReconnect(this)
+    }
+
+    @Synchronized
+    private fun ensureWorker(): Handler {
+        val existing = workerHandler
+        if (existing != null && workerThread?.isAlive == true) return existing
+        val thread = HandlerThread("island-notif").apply { start() }
+        workerThread = thread
+        return Handler(thread.looper).also { workerHandler = it }
     }
 
     override fun onListenerConnected() {
@@ -44,18 +59,25 @@ class NotifListener : NotificationListenerService() {
         connected = this
         media?.stop()
         media = MediaMonitor(applicationContext).also { it.start() }
-        // Уже висящие уведомления разбираем без показа сообщений — они не новые
-        val existing = runCatching { activeNotifications }.getOrNull()
-        runCatching {
-            if (existing != null) HotspotMonitor.rescan(this, existing.toList())
-            else HotspotMonitor.notificationsUnavailable()
+        // Уже висящие уведомления разбираем в фоне без показа сообщений — они не новые
+        ensureWorker().post {
+            val existing = runCatching { activeNotifications }.getOrNull()
+            clearableKeys.clear()
+            existing?.forEach { clearableKeys[it.key] = it.isClearable }
+            runCatching {
+                if (existing != null) HotspotMonitor.rescan(this, existing.toList())
+                else HotspotMonitor.notificationsUnavailable()
+            }
+            existing?.forEach { postSafely(it, initial = true) }
         }
-        existing?.forEach { postSafely(it, initial = true) }
     }
 
     override fun onListenerDisconnected() {
-        if (connected === this) HotspotMonitor.notificationsUnavailable()
-        if (connected === this) connected = null
+        if (connected === this) {
+            HotspotMonitor.notificationsUnavailable()
+            clearableKeys.clear()
+            connected = null
+        }
         media?.stop()
         media = null
         IslandBus.progress.value = emptyMap()
@@ -72,9 +94,16 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
-        if (connected === this) HotspotMonitor.notificationsUnavailable()
-        if (connected === this) connected = null
+        if (connected === this) {
+            HotspotMonitor.notificationsUnavailable()
+            clearableKeys.clear()
+            connected = null
+        }
         handler.removeCallbacksAndMessages(null)
+        workerHandler?.removeCallbacksAndMessages(null)
+        workerThread?.quitSafely()
+        workerHandler = null
+        workerThread = null
         media?.stop()
         media = null
         super.onDestroy()
@@ -82,6 +111,7 @@ class NotifListener : NotificationListenerService() {
 
     companion object {
         @Volatile private var connected: NotifListener? = null
+        private val clearableKeys = ConcurrentHashMap<String, Boolean>()
         private var lastReconnectAt = -30_000L
 
         val isConnected: Boolean get() = connected != null
@@ -99,13 +129,16 @@ class NotifListener : NotificationListenerService() {
             }.getOrDefault(false)
         }
 
+        /** O(1) lock-free check for UI; never hits Binder during Compose. */
+        fun canDismiss(key: String): Boolean = connected != null && clearableKeys[key] == true
+
         /** Never offer cancellation for foreground services, calls, or other non-clearable entries. */
-        fun canDismiss(key: String): Boolean = runCatching {
+        private fun isLiveClearable(key: String): Boolean = runCatching {
             connected?.getActiveNotifications(arrayOf(key))?.any { it.key == key && it.isClearable } == true
         }.getOrDefault(false)
 
         private val actions = NotificationActions(
-            isClearable = ::canDismiss,
+            isClearable = ::isLiveClearable,
             cancel = { key ->
                 val service = connected ?: error("Notification listener is disconnected")
                 service.cancelNotification(key)
@@ -121,7 +154,8 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        postSafely(sbn)
+        clearableKeys[sbn.key] = sbn.isClearable
+        ensureWorker().post { postSafely(sbn) }
     }
 
     private fun postSafely(sbn: StatusBarNotification, initial: Boolean = false) {
@@ -132,18 +166,35 @@ class NotifListener : NotificationListenerService() {
             NotifDebug.add(sbn.packageName, com.akira.island.core.tr("Не удалось прочитать уведомление", "Could not read notification"))
             true
         }
-        runCatching { media?.onNotificationPosted(sbn, excludedCapture = !acceptMedia) }
+        handler.post { runCatching { media?.onNotificationPosted(sbn, excludedCapture = !acceptMedia) } }
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        HotspotMonitor.onRemoved(sbn.key)
-        runCatching { media?.onNotificationRemoved(sbn.key) }
-        runCatching { NotificationParser.onRemoved(sbn.key) }
+        clearableKeys.remove(sbn.key)
+        val key = sbn.key
+        ensureWorker().post {
+            HotspotMonitor.onRemoved(key)
+            runCatching { NotificationParser.onRemoved(key) }
+        }
+        handler.post { runCatching { media?.onNotificationRemoved(key) } }
     }
 }
 
 object NotificationParser {
-    private val icons = HashMap<String, ImageBitmap?>()
+    private class CachedIcon(val bitmap: ImageBitmap?)
+    private val icons = object : LinkedHashMap<String, CachedIcon>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedIcon>?) = size > 64
+    }
+    private val labelCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128
+    }
+    fun clearIconCache() = synchronized(icons) { icons.clear() }
+    private fun <V> MutableStateFlow<Map<String, V>>.updateKey(key: String, value: V?) {
+        update { cur ->
+            if (value == null) if (key !in cur) cur else cur - key
+            else if (cur[key] == value) cur else cur + (key to value)
+        }
+    }
     private val elapsedLabel = Regex("""^(?:elapsed(?: time)?|duration|recording time|время записи|длительность|тривалість|dauer|durée|duración|duração)\s*[:·]\s*""",
         RegexOption.IGNORE_CASE)
     private data class RecorderLayout(val status: String?, val elapsedMs: Long?)
@@ -214,29 +265,24 @@ object NotificationParser {
         }
 
         val recorder = call == null && recording.recording
-        IslandBus.progress.value = IslandBus.progress.value.toMutableMap().apply {
-            if (hasProgress && !recorder) {
-                val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
-                    .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
-                    .distinct().joinToString("\n")
-                put(sbn.key, ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
-                    sbn.postTime, TransferDetailsParser.parse(detailText)))
-            } else {
-                remove(sbn.key)
-            }
-        }
+        val nextProgress = if (hasProgress && !recorder) {
+            val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
+                .mapNotNull { key -> ex.getCharSequence(key)?.takeIf { it.length <= 1024 }?.toString() }
+                .distinct().joinToString("\n")
+            ProgressInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), value, max, indeterminate,
+                sbn.postTime, TransferDetailsParser.parse(detailText))
+        } else null
+        IslandBus.progress.updateKey(sbn.key, nextProgress)
 
         // Какой канал присылает всплывающую плашку звонка или будильника — для экрана «Системные плашки»
         SystemBanners.onPosted(sbn, incomingCall = call?.incoming == true)
         // Звонящий будильник или таймер «Часов» — у него полноэкранный сигнал; остров включит экран сам,
         // даже если всплывающие плашки «Часов» выключены
         val ringing = n.category == Notification.CATEGORY_ALARM && n.fullScreenIntent != null
-        if (ringing != (sbn.key in IslandBus.ringingAlarms.value)) {
-            IslandBus.ringingAlarms.value = if (ringing) IslandBus.ringingAlarms.value + sbn.key else IslandBus.ringingAlarms.value - sbn.key
+        IslandBus.ringingAlarms.update { cur ->
+            if (ringing == (sbn.key in cur)) cur else if (ringing) cur + sbn.key else cur - sbn.key
         }
-        IslandBus.calls.value = IslandBus.calls.value.toMutableMap().apply {
-            if (call != null) put(sbn.key, call) else remove(sbn.key)
-        }
+        IslandBus.calls.updateKey(sbn.key, call)
 
         // Кнопки «Часов» (пауза, продолжить, сброс) — их нажимают кнопки острова
         val clock = ClockApps.isClock(context, sbn.packageName)
@@ -262,54 +308,49 @@ object NotificationParser {
             !ClockControl.wasDismissed(sbn.key, pausedMs)
         if (clock && chrono) ClockControl.reader?.onNotificationChrono(sbn.packageName)
         if (pausedMs != null && chrono) ClockControl.dropPausedLater(sbn.key)
-        IslandBus.chrono.value = IslandBus.chrono.value.toMutableMap().apply {
-            if (chrono) {
-                val down = when {
-                    recorder -> false
-                    pausedMs != null || runningMs != null -> looksLikeTimer(n, title)
-                    else -> ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
-                }
-                val stop = if (recorder) recordingStop ?: n.contentIntent.takeIf { recording.stopOnTap } else n.actions?.firstOrNull { a ->
-                    val t = a.title?.toString()?.lowercase().orEmpty()
-                    isStopRecordingAction(t)
-                }?.actionIntent
-                val now = System.currentTimeMillis()
-                // Отсчёт: системный — от Notification.when; из текста — от прочитанного времени; у записи без
-                // отсчёта — от времени в тексте или с момента, как появилось уведомление
-                val base = when {
-                    runningMs != null -> if (down) now + runningMs else now - runningMs
-                    recorder -> n.`when`.takeIf { ticking && it in 1..now }
-                        ?: recordingElapsed?.let { now - it }
-                        ?: IslandBus.chrono.value[sbn.key]?.takeIf { it.recordingKind == recording.kind }?.let { previous ->
-                            if (!recording.paused && previous.pausedMs != null) now - previous.pausedMs else previous.base
-                        }
-                        ?: n.`when`.takeIf { it in 1..now } ?: sbn.postTime
-                    else -> n.`when`
-                }
-                put(sbn.key, ChronoInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), base, down, sbn.postTime, stop,
-                    pausedMs = if (recorder && recording.paused) recordingElapsed
-                        ?: IslandBus.chrono.value[sbn.key]?.elapsed(now) ?: (now - base).coerceAtLeast(0) else pausedMs,
-                    pause = if (recorder) recordingPause else buttons[ClockAction.PAUSE],
-                    resume = if (recorder) recordingResume else buttons[ClockAction.START],
-                    reset = buttons[ClockAction.RESET], recordingKind = recording.kind.takeIf { recorder }, open = n.contentIntent))
-            } else {
-                remove(sbn.key)
+        val nextChrono = if (chrono) {
+            val down = when {
+                recorder -> false
+                pausedMs != null || runningMs != null -> looksLikeTimer(n, title)
+                else -> ex.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false)
             }
-        }
+            val stop = if (recorder) recordingStop ?: n.contentIntent.takeIf { recording.stopOnTap } else n.actions?.firstOrNull { a ->
+                val t = a.title?.toString()?.lowercase().orEmpty()
+                isStopRecordingAction(t)
+            }?.actionIntent
+            val now = System.currentTimeMillis()
+            // Отсчёт: системный — от Notification.when; из текста — от прочитанного времени; у записи без
+            // отсчёта — от времени в тексте или с момента, как появилось уведомление
+            val base = when {
+                runningMs != null -> if (down) now + runningMs else now - runningMs
+                recorder -> n.`when`.takeIf { ticking && it in 1..now }
+                    ?: recordingElapsed?.let { now - it }
+                    ?: IslandBus.chrono.value[sbn.key]?.takeIf { it.recordingKind == recording.kind }?.let { previous ->
+                        if (!recording.paused && previous.pausedMs != null) now - previous.pausedMs else previous.base
+                    }
+                    ?: n.`when`.takeIf { it in 1..now } ?: sbn.postTime
+                else -> n.`when`
+            }
+            ChronoInfo(sbn.key, sbn.packageName, title, icon(context, sbn.packageName), base, down, sbn.postTime, stop,
+                pausedMs = if (recorder && recording.paused) recordingElapsed
+                    ?: IslandBus.chrono.value[sbn.key]?.elapsed(now) ?: (now - base).coerceAtLeast(0) else pausedMs,
+                pause = if (recorder) recordingPause else buttons[ClockAction.PAUSE],
+                resume = if (recorder) recordingResume else buttons[ClockAction.START],
+                reset = buttons[ClockAction.RESET], recordingKind = recording.kind.takeIf { recorder }, open = n.contentIntent)
+        } else null
+        IslandBus.chrono.updateKey(sbn.key, nextChrono)
 
         val live = if (call == null && !isMedia && !recorder) LiveParser.parse(context, sbn, title) else null
         val liveWasKnown = sbn.key in IslandBus.live.value
-        IslandBus.live.value = IslandBus.live.value.toMutableMap().apply {
-            if (live != null) put(sbn.key, live) else remove(sbn.key)
-        }
+        IslandBus.live.updateKey(sbn.key, live)
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
         if (live != null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
             LiveParser.postBannerLater(context, sbn.key)
         }
         // Навигатор и такси показываются своей карточкой, а не полоской прогресса или таймером
         if (live != null) {
-            IslandBus.progress.value = IslandBus.progress.value - sbn.key
-            IslandBus.chrono.value = IslandBus.chrono.value - sbn.key
+            IslandBus.progress.updateKey(sbn.key, null)
+            IslandBus.chrono.updateKey(sbn.key, null)
         }
 
         val service = context as? NotificationListenerService
@@ -461,21 +502,36 @@ object NotificationParser {
         LiveParser.forget(key)
         ClockControl.forget(key)
         LiveDebug.forget(key)
-        if (key in IslandBus.calls.value) IslandBus.calls.value = IslandBus.calls.value - key
-        if (key in IslandBus.progress.value) IslandBus.progress.value = IslandBus.progress.value - key
-        if (key in IslandBus.chrono.value) IslandBus.chrono.value = IslandBus.chrono.value - key
-        if (key in IslandBus.live.value) IslandBus.live.value = IslandBus.live.value - key
-        if (key in IslandBus.ringingAlarms.value) IslandBus.ringingAlarms.value = IslandBus.ringingAlarms.value - key
+        IslandBus.calls.updateKey(key, null)
+        IslandBus.progress.updateKey(key, null)
+        IslandBus.chrono.updateKey(key, null)
+        IslandBus.live.updateKey(key, null)
+        IslandBus.ringingAlarms.update { if (key in it) it - key else it }
     }
 
-    fun icon(context: Context, pkg: String): ImageBitmap? = icons.getOrPut(pkg) {
-        runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+    fun icon(context: Context, pkg: String): ImageBitmap? {
+        synchronized(icons) {
+            icons[pkg]?.let { return it.bitmap }
+        }
+        val decoded = runCatching { context.packageManager.getApplicationIcon(pkg).toBitmap(96, 96).asImageBitmap() }.getOrNull()
+        synchronized(icons) {
+            return icons.getOrPut(pkg) { CachedIcon(decoded) }.bitmap
+        }
     }
 
-    fun appLabel(context: Context, pkg: String): String = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-    }.getOrDefault(pkg)
+    fun appLabel(context: Context, pkg: String): String {
+        synchronized(labelCache) {
+            labelCache[pkg]?.let { return it }
+        }
+        val label = runCatching {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+        synchronized(labelCache) {
+            labelCache[pkg] = label
+        }
+        return label
+    }
 }
 
 /** Приложения звонков без «звонковой» категории уведомлений: звонок узнаётся по кнопкам. */

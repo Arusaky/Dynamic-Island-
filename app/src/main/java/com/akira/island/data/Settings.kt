@@ -2,10 +2,18 @@ package com.akira.island.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import com.akira.island.core.tr
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -239,6 +247,7 @@ enum class AppLanguage(val code: String) {
         }
 }
 
+@Immutable
 @Serializable
 data class IslandSettings(
     val enabled: Boolean = true,
@@ -396,6 +405,7 @@ data class IslandSettings(
     // Текст песен
     val lyricsEnabled: Boolean = true,
     val lyricsScroll: Boolean = false,
+    val lyricsHideNotFound: Boolean = false,
 
     // Поведение
     val hideIdle: Boolean = false,
@@ -616,12 +626,18 @@ internal fun Json.decodeIslandSettings(raw: String): IslandSettings {
 object SettingsRepo {
     private const val KEY = "settings_v1"
     private const val SETUP_PENDING = "setup_pending"
+    private const val PERSIST_DEBOUNCE_MS = 250L
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
         coerceInputValues = true
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val persistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val writeLock = Any()
+    private var persistJob: Job? = null
+    @Volatile private var dirtySnapshot: IslandSettings? = null
     private var prefs: SharedPreferences? = null
 
     /** Настройки уже были сохранены до этого запуска: значит, это обновление, а не первая установка. */
@@ -676,9 +692,15 @@ object SettingsRepo {
     }
 
     fun finishSetup(version: String) {
-        val completed = current.copy(lastSeenVersion = version)
+        val completed: IslandSettings
+        synchronized(writeLock) {
+            persistJob?.cancel()
+            persistJob = null
+            dirtySnapshot = null
+            completed = current.copy(lastSeenVersion = version)
+            _state.value = completed
+        }
         prefs?.edit()?.putString(KEY, json.encodeToString(completed))?.remove(SETUP_PENDING)?.apply()
-        _state.value = completed
     }
 
     /**
@@ -691,10 +713,51 @@ object SettingsRepo {
     }
 
     fun update(block: IslandSettings.() -> IslandSettings) {
-        val next = _state.value.block()
-        if (next == _state.value) return
-        _state.value = next
-        prefs?.edit()?.putString(KEY, json.encodeToString(next))?.apply()
+        val shouldPersist = synchronized(writeLock) {
+            val prev = _state.value
+            val next = prev.block()
+            if (next == prev) return
+            _state.value = next
+            if (prefs != null) {
+                dirtySnapshot = next
+                true
+            } else false
+        }
+        if (shouldPersist) schedulePersist()
+    }
+
+    private fun schedulePersist() {
+        synchronized(writeLock) {
+            persistJob?.cancel()
+            persistJob = persistScope.launch {
+                delay(PERSIST_DEBOUNCE_MS)
+                writePending()
+            }
+        }
+    }
+
+    private fun writePending() {
+        val snapshot: IslandSettings
+        val target: SharedPreferences
+        synchronized(writeLock) {
+            snapshot = dirtySnapshot ?: return
+            target = prefs ?: return
+            dirtySnapshot = null
+        }
+        target.edit().putString(KEY, json.encodeToString(snapshot)).apply()
+    }
+
+    fun flush() {
+        val snapshot: IslandSettings
+        val target: SharedPreferences
+        synchronized(writeLock) {
+            persistJob?.cancel()
+            persistJob = null
+            snapshot = dirtySnapshot ?: return
+            target = prefs ?: return
+            dirtySnapshot = null
+        }
+        target.edit().putString(KEY, json.encodeToString(snapshot)).apply()
     }
 
     fun reset() = update { IslandSettings() }

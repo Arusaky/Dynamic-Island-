@@ -1,6 +1,9 @@
 package com.akira.island.service
 
+import androidx.compose.runtime.Immutable
+
 /** No client identifiers are retained. null is an unavailable reading, never a guessed zero. */
+@Immutable
 data class HotspotStatus(val enabled: Boolean? = null, val clients: Int? = null) {
     init { require(clients == null || enabled == true && clients in 0..999) }
 }

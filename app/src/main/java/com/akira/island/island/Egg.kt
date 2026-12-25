@@ -28,8 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -351,6 +353,7 @@ private fun step(dt: Float, px: Float) {
 /** Радужное свечение за островом: ореол вспыхивает и расходится на каждую долю. */
 @Composable
 fun EggGlow(body: () -> Rect) {
+    val scratchPath = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
         Egg.frame.longValue
         val raw = body()
@@ -362,18 +365,24 @@ fun EggGlow(body: () -> Rect) {
         val corner = cornerOf(b)
         // Кольца вдвое шире шага и перекрывают друг друга — свечение ровное, без полос
         val gap = 2.2.dp.toPx() * (1f + 0.8f * e)
-        val width = gap * 2f
+        val ringStroke = Stroke(gap * 2f)
+        val notch = SettingsRepo.current.notch
         for (k in 1..10) {
             val grow = k * gap
             val fade = 1f - k / 11f
-            drawIslandRect(
-                rainbow(hue + k * 10f).copy(alpha = (i * (0.08f + 0.3f * e) * fade * fade).coerceIn(0f, 1f)),
-                topLeft = Offset(b.left - grow, b.top - grow),
-                size = Size(b.width + grow * 2, b.height + grow * 2),
-                corner = corner + grow,
-                notch = SettingsRepo.current.notch,
-                style = Stroke(width),
-            )
+            val color = rainbow(hue + k * 10f).copy(alpha = (i * (0.08f + 0.3f * e) * fade * fade).coerceIn(0f, 1f))
+            val l = b.left - grow
+            val t = b.top - grow
+            val w = b.width + grow * 2
+            val h = b.height + grow * 2
+            val r = (corner + grow).coerceIn(0f, minOf(w, h) * 0.5f)
+            if (!notch) {
+                drawRoundRect(color, Offset(l, t), Size(w, h), CornerRadius(r, r), style = ringStroke)
+            } else {
+                scratchPath.rewind()
+                scratchPath.addRoundRect(RoundRect(l, t, l + w, t + h, CornerRadius.Zero, CornerRadius.Zero, CornerRadius(r, r), CornerRadius(r, r)))
+                drawPath(scratchPath, color, style = ringStroke)
+            }
         }
     }
 }
@@ -381,6 +390,7 @@ fun EggGlow(body: () -> Rect) {
 /** Поверх острова: вспышка новой фразы и разлетающиеся звёзды. */
 @Composable
 fun EggSparks(body: () -> Rect) {
+    val scratchPath = remember { Path() }
     Canvas(Modifier.fillMaxSize()) {
         Egg.frame.longValue
         val raw = body()
@@ -392,23 +402,29 @@ fun EggSparks(body: () -> Rect) {
             val b = Egg.scaled(raw)
             val corner = cornerOf(b)
             val width = 4.dp.toPx() * (1f - f) + 1.5f
+            val waveStroke = Stroke(width)
+            val notch = SettingsRepo.current.notch
             val wave = Brush.sweepGradient(List(7) { rainbow(Egg.hue.floatValue + 180f + it * 60f) }, b.center)
             for (k in 0..2) {
                 val grow = f * 46.dp.toPx() + k * width
-                drawIslandRect(
-                    wave,
-                    topLeft = Offset(b.left - grow, b.top - grow),
-                    size = Size(b.width + grow * 2, b.height + grow * 2),
-                    corner = corner + grow,
-                    notch = SettingsRepo.current.notch,
-                    style = Stroke(width),
-                    alpha = ((1f - f) * 0.9f * i / (k + 1)).coerceIn(0f, 1f),
-                )
+                val l = b.left - grow
+                val t = b.top - grow
+                val w = b.width + grow * 2
+                val h = b.height + grow * 2
+                val r = (corner + grow).coerceIn(0f, minOf(w, h) * 0.5f)
+                val alpha = ((1f - f) * 0.9f * i / (k + 1)).coerceIn(0f, 1f)
+                if (!notch) {
+                    drawRoundRect(wave, Offset(l, t), Size(w, h), CornerRadius(r, r), alpha = alpha, style = waveStroke)
+                } else {
+                    scratchPath.rewind()
+                    scratchPath.addRoundRect(RoundRect(l, t, l + w, t + h, CornerRadius.Zero, CornerRadius.Zero, CornerRadius(r, r), CornerRadius(r, r)))
+                    drawPath(scratchPath, wave, alpha = alpha, style = waveStroke)
+                }
             }
         }
         for (p in Egg.sparks) {
             val t = p.age / p.life
-            star(Offset(p.x, p.y), p.size * (1f - 0.4f * t), p.spin, p.color.copy(alpha = ((1f - t) * i).coerceIn(0f, 1f)))
+            star(Offset(p.x, p.y), p.size * (1f - 0.4f * t), p.spin, p.color.copy(alpha = ((1f - t) * i).coerceIn(0f, 1f)), scratchPath)
         }
     }
 }
@@ -435,8 +451,8 @@ fun DrawScope.eggRim(corner: Float, notch: Boolean) {
 }
 
 /** Четырёхлучевая звезда, как у точки сохранения. */
-private fun DrawScope.star(c: Offset, r: Float, rotation: Float, color: Color) {
-    val path = Path()
+private fun DrawScope.star(c: Offset, r: Float, rotation: Float, color: Color, path: Path) {
+    path.rewind()
     for (k in 0 until 8) {
         val angle = rotation + k * PI.toFloat() / 4f
         val rr = if (k % 2 == 0) r else r * 0.36f

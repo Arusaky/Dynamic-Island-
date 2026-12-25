@@ -5,11 +5,15 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.Person
 import android.content.Context
+import android.database.ContentObserver
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.Parcelable
 import android.os.SystemClock
 import android.provider.Settings
+import java.util.concurrent.atomic.AtomicBoolean
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.annotation.RequiresApi
@@ -262,15 +266,42 @@ object Messages {
 
 /** Настройки экрана блокировки, как их понимает шторка. */
 private object Lockscreen {
+    private const val SHOW_NOTIFS = "lock_screen_show_notifications"
+    private const val ALLOW_PRIVATE = "lock_screen_allow_private_notifications"
+    private val registered = AtomicBoolean(false)
+    @Volatile private var showNotificationsCached: Boolean? = null
+    @Volatile private var showPrivateCached: Boolean? = null
+
+    private fun ensureObserver(context: Context) {
+        if (!registered.compareAndSet(false, true)) return
+        val appContext = context.applicationContext
+        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
+            override fun onChange(selfChange: Boolean) {
+                showNotificationsCached = secureInt(appContext, SHOW_NOTIFS, 1) != 0
+                showPrivateCached = secureInt(appContext, ALLOW_PRIVATE, 0) != 0
+            }
+        }
+        runCatching {
+            appContext.contentResolver.registerContentObserver(Settings.Secure.getUriFor(SHOW_NOTIFS), false, observer)
+            appContext.contentResolver.registerContentObserver(Settings.Secure.getUriFor(ALLOW_PRIVATE), false, observer)
+        }
+    }
+
     /** Есть ли PIN-код, графический ключ или пароль: без них система содержимое не прячет. */
     fun isSecure(context: Context): Boolean =
         context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     /** «Уведомления на заблокированном экране» не выключены. */
-    fun showsNotifications(context: Context): Boolean = secureInt(context, "lock_screen_show_notifications", 1) != 0
+    fun showsNotifications(context: Context): Boolean {
+        ensureObserver(context)
+        return showNotificationsCached ?: (secureInt(context, SHOW_NOTIFS, 1) != 0).also { showNotificationsCached = it }
+    }
 
     /** Разрешено показывать содержимое уведомлений; если настройку не прочитать — считаем, что нет. */
-    fun showsPrivate(context: Context): Boolean = secureInt(context, "lock_screen_allow_private_notifications", 0) != 0
+    fun showsPrivate(context: Context): Boolean {
+        ensureObserver(context)
+        return showPrivateCached ?: (secureInt(context, ALLOW_PRIVATE, 0) != 0).also { showPrivateCached = it }
+    }
 
     /** Настройку ни разу не меняли — у системы она включена; прочитать нельзя — [unreadable]. */
     private fun secureInt(context: Context, name: String, unreadable: Int): Int = try {

@@ -3,13 +3,8 @@ package com.akira.island.island
 import android.content.Context
 import android.text.format.DateFormat
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +22,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -58,8 +54,9 @@ import com.akira.island.core.Tints
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.IslandSettings
-import java.text.SimpleDateFormat
-import java.util.Calendar
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import kotlin.math.cos
 import kotlin.math.roundToLong
@@ -74,9 +71,14 @@ private const val DAY = 86_400_000L
 /** За сколько до будильника он появляется в острове. */
 const val ALARM_LEAD_MS = 12 * 3_600_000L
 
+private val ClockDigitsRegex = Regex("""\d{1,2}[:.]\d{2}""")
+private val LowercaseDayLangs = setOf("ru", "kk", "pt")
+private val DialTickCos = FloatArray(24) { i -> cos(Math.toRadians(i * 15.0 - 90.0)).toFloat() }
+private val DialTickSin = FloatArray(24) { i -> sin(Math.toRadians(i * 15.0 - 90.0)).toFloat() }
+
 /** Утренний будильник (с 3 до 12) — это подъём: тогда остров говорит «сон», а не «через». */
 fun isWakeUp(triggerAt: Long): Boolean =
-    Calendar.getInstance().apply { timeInMillis = triggerAt }.get(Calendar.HOUR_OF_DAY) in 3..11
+    Instant.ofEpochMilli(triggerAt).atZone(ZoneId.systemDefault()).hour in 3..11
 
 fun wakeTime(context: Context, triggerAt: Long): String = DateFormat.getTimeFormat(context).format(Date(triggerAt))
 
@@ -85,7 +87,7 @@ fun wakeTime(context: Context, triggerAt: Long): String = DateFormat.getTimeForm
  * капсулу и не лезет к камере. В 24-часовом формате текст не меняется.
  */
 fun clockText(time: String, size: TextUnit): AnnotatedString {
-    val digits = Regex("""\d{1,2}[:.]\d{2}""").find(time) ?: return AnnotatedString(time)
+    val digits = ClockDigitsRegex.find(time) ?: return AnnotatedString(time)
     val before = time.substring(0, digits.range.first)
     val after = time.substring(digits.range.last + 1)
     if (before.isEmpty() && after.isEmpty()) return AnnotatedString(time)
@@ -118,24 +120,21 @@ fun alarmDay(triggerAt: Long, now: Long): String {
         1L -> tr("завтра", "tomorrow")
         // По-русски, по-казахски и по-португальски день недели строчными («пятница», «sexta-feira»),
         // по-английски и по-индонезийски — с большой («Friday», «Jumat»)
-        else -> SimpleDateFormat("EEEE", Lang.locale).format(Date(triggerAt)).let {
-            if (Lang.code in setOf("ru", "kk", "pt")) it.lowercase(Lang.locale) else it
-        }
+        else -> DateTimeFormatter.ofPattern("EEEE", Lang.locale)
+            .format(Instant.ofEpochMilli(triggerAt).atZone(ZoneId.systemDefault()))
+            .let { if (Lang.code in LowercaseDayLangs) it.lowercase(Lang.locale) else it }
     }
 }
 
-private fun midnight(t: Long): Long = Calendar.getInstance().apply {
-    timeInMillis = t
-    set(Calendar.HOUR_OF_DAY, 0)
-    set(Calendar.MINUTE, 0)
-    set(Calendar.SECOND, 0)
-    set(Calendar.MILLISECOND, 0)
-}.timeInMillis
+private fun midnight(t: Long): Long {
+    val zone = ZoneId.systemDefault()
+    return Instant.ofEpochMilli(t).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+}
 
 /** Угол времени суток на 24-часовом циферблате: полночь сверху, полдень снизу. */
 private fun dayAngle(t: Long): Float {
-    val c = Calendar.getInstance().apply { timeInMillis = t }
-    val minutes = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE) + c.get(Calendar.SECOND) / 60f
+    val z = Instant.ofEpochMilli(t).atZone(ZoneId.systemDefault())
+    val minutes = z.hour * 60 + z.minute + z.second / 60f
     return minutes / 1440f * 360f - 90f
 }
 
@@ -161,58 +160,72 @@ fun SleepDial(now: Long, triggerAt: Long, modifier: Modifier = Modifier, compact
     LaunchedEffect(target) {
         if (animate) sweep.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 90f)) else sweep.snapTo(target)
     }
-    // В капсуле циферблат висит часами — там свечение ровное, чтобы не перерисовывать остров каждый кадр
-    val transition = rememberInfiniteTransition(label = "dial")
-    val glow = if (animate && !compact) {
-        transition.animateFloat(0.25f, 0.75f, infiniteRepeatable(tween(1500), RepeatMode.Reverse), label = "glow")
-    } else {
-        null
-    }
+    val glowClock = rememberFxClock(animate && !compact)
     val moon = rememberVectorPainter(Ios.moon)
     val bell = rememberVectorPainter(Ios.alarm)
     val start = dayAngle(now)
 
     Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
+        Spacer(Modifier.fillMaxSize().drawWithCache {
             val stroke = size.minDimension * if (compact) 0.16f else 0.115f
             val r = size.minDimension / 2 - stroke / 2 - 1f
-            val c = center
-            drawCircle(Color.White.copy(alpha = 0.1f), radius = r, style = Stroke(stroke))
-            if (!compact) {
-                // 24 риски внутри кольца; полночь, 6, 12 и 18 — длиннее и ярче
-                for (i in 0 until 24) {
-                    val a = Math.toRadians(i * 15.0 - 90.0)
-                    val major = i % 6 == 0
-                    val outer = r - stroke * 0.75f
-                    val inner = outer - if (major) stroke * 0.7f else stroke * 0.35f
-                    drawLine(
-                        Color.White.copy(alpha = if (major) 0.5f else 0.2f),
-                        Offset(c.x + cos(a).toFloat() * inner, c.y + sin(a).toFloat() * inner),
-                        Offset(c.x + cos(a).toFloat() * outer, c.y + sin(a).toFloat() * outer),
-                        strokeWidth = if (major) 1.6.dp.toPx() else 1.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-            val s = sweep.value
-            if (s > 0.5f) {
-                rotate(start, c) {
-                    drawArc(
-                        brush = Brush.sweepGradient(0f to NightTint, (s / 360f).coerceIn(0.02f, 1f) to AlarmTint, center = c),
-                        startAngle = 0f, sweepAngle = s, useCenter = false,
-                        topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2, r * 2),
-                        style = Stroke(stroke, cap = StrokeCap.Round),
-                    )
-                }
-            }
-            val startPos = pointAt(c, r, start)
-            val endPos = pointAt(c, r, start + s)
-            // Мягкое свечение вокруг будильника
-            drawCircle(AlarmTint.copy(alpha = (glow?.value ?: 0.5f) * 0.4f), radius = stroke * 1.2f, center = endPos)
+            val c = Offset(size.width / 2f, size.height / 2f)
+            val ringStroke = Stroke(stroke)
+            val arcStroke = Stroke(stroke, cap = StrokeCap.Round)
+            val majorW = 1.6.dp.toPx()
+            val minorW = 1.dp.toPx()
+            val outer = r - stroke * 0.75f
+            val majorInner = outer - stroke * 0.7f
+            val minorInner = outer - stroke * 0.35f
+            val arcTopLeft = Offset(c.x - r, c.y - r)
+            val arcSize = Size(r * 2, r * 2)
             val knob = stroke * 0.62f
-            handle(startPos, NightTint, if (compact) null else moon, knob)
-            handle(endPos, AlarmTint, if (compact) null else bell, knob)
-        }
+            var cachedBucket = -1
+            var cachedArcBrush: Brush? = null
+
+            onDrawBehind {
+                drawCircle(Color.White.copy(alpha = 0.1f), radius = r, style = ringStroke)
+                if (!compact) {
+                    for (i in 0 until 24) {
+                        val major = i % 6 == 0
+                        val inner = if (major) majorInner else minorInner
+                        val cx = DialTickCos[i]
+                        val sy = DialTickSin[i]
+                        drawLine(
+                            Color.White.copy(alpha = if (major) 0.5f else 0.2f),
+                            Offset(c.x + cx * inner, c.y + sy * inner),
+                            Offset(c.x + cx * outer, c.y + sy * outer),
+                            strokeWidth = if (major) majorW else minorW,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+                val s = sweep.value
+                if (s > 0.5f) {
+                    val bucket = (s * 4f).toInt()
+                    val brush = if (bucket == cachedBucket && cachedArcBrush != null) cachedArcBrush!! else {
+                        Brush.sweepGradient(0f to NightTint, (s / 360f).coerceIn(0.02f, 1f) to AlarmTint, center = c).also {
+                            cachedBucket = bucket
+                            cachedArcBrush = it
+                        }
+                    }
+                    rotate(start, c) {
+                        drawArc(
+                            brush = brush,
+                            startAngle = 0f, sweepAngle = s, useCenter = false,
+                            topLeft = arcTopLeft, size = arcSize,
+                            style = arcStroke,
+                        )
+                    }
+                }
+                val startPos = pointAt(c, r, start)
+                val endPos = pointAt(c, r, start + s)
+                val glowAlpha = if (animate && !compact) 0.25f + 0.5f * pingPong(glowClock.value, 1500) else 0.5f
+                drawCircle(AlarmTint.copy(alpha = glowAlpha * 0.4f), radius = stroke * 1.2f, center = endPos)
+                handle(startPos, NightTint, if (compact) null else moon, knob)
+                handle(endPos, AlarmTint, if (compact) null else bell, knob)
+            }
+        })
         if (!compact) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
@@ -256,6 +269,7 @@ fun AlarmCompact(a: AlarmInfo, s: IslandSettings) {
             Text(clockText(wakeTime(context, a.triggerAt), 16.sp), color = AlarmTint, fontSize = 16.sp, style = Digits, maxLines = 1,
                 softWrap = false)
         },
+        baseWidth = s.widthDp.dp + s.activeWidth.dp,
     )
 }
 

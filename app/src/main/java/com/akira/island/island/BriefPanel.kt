@@ -49,7 +49,9 @@ import com.akira.island.service.StepRepo
 import com.akira.island.service.WeatherRepo
 import kotlinx.coroutines.launch
 import java.text.NumberFormat
-import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 
 /** A bounded horizontal pager; the expanded island remains the only vertical scroll container. */
@@ -144,8 +146,15 @@ private fun ColumnScope.BriefClockPage(
         BriefClockStyle.DIGITAL -> FitText(time, Color.White, 38.sp, 10.sp, FontWeight.Normal.island,
             Modifier.fillMaxWidth().testTag("brief-clock"), Digits)
         BriefClockStyle.SPLIT -> {
-            val hour = SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH" else "h", Lang.locale).format(Date(now))
-            val minute = SimpleDateFormat("mm", Lang.locale).format(Date(now))
+            val is24h = remember(context) { DateFormat.is24HourFormat(context) }
+            val locale = Lang.locale
+            val hourFmt = remember(is24h, locale) { DateTimeFormatter.ofPattern(if (is24h) "HH" else "h", locale) }
+            val minFmt = remember(locale) { DateTimeFormatter.ofPattern("mm", locale) }
+            val amPmFmt = remember(locale) { DateTimeFormatter.ofPattern("a", locale) }
+            val (hour, minute, amPm) = remember(now / 60_000L, hourFmt, minFmt, amPmFmt, is24h) {
+                val z = Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())
+                Triple(hourFmt.format(z), minFmt.format(z), if (is24h) "" else amPmFmt.format(z))
+            }
             Row(Modifier.fillMaxWidth().testTag("brief-clock").clearAndSetSemantics { contentDescription = time },
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 listOf(hour, minute).forEach { part ->
@@ -154,8 +163,8 @@ private fun ColumnScope.BriefClockPage(
                     }
                 }
             }
-            if (!DateFormat.is24HourFormat(context)) {
-                FitText(SimpleDateFormat("a", Lang.locale).format(Date(now)), Tints.Lavender, 12.sp, 9.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
+            if (!is24h) {
+                FitText(amPm, Tints.Lavender, 12.sp, 9.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
             }
         }
         BriefClockStyle.ANALOG -> {

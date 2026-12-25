@@ -8,7 +8,10 @@ import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,8 +111,14 @@ object PayScreenParser {
  *    (заплатили, не открывая его), нужно ещё «Оплачено» на экране.
  * Изменения экрана приходят, только пока такое приложение открыто; разбирается он не чаще раза в 0,4 с.
  */
-class PayScreenReader(private val service: AccessibilityService, private val scope: CoroutineScope) {
-    val active: Boolean get() = current != null
+@OptIn(ExperimentalCoroutinesApi::class)
+class PayScreenReader(
+    private val service: AccessibilityService,
+    private val scope: CoroutineScope,
+    private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+) {
+    @Volatile var active: Boolean = false
+        private set
 
     private var current: String? = null
     private var since = 0L
@@ -124,54 +133,82 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
 
     /** Новое окно: другое приложение — начинаем заново; окно оплаты в том же — экран оплаты. */
     fun onForeground(pkg: String, cls: String) {
-        // Системное окно поверх приложения оплаты — читаем дальше, когда оно уйдёт
-        if (current != null && PayMonitor.overlay(pkg)) return
-        if (pkg == current) {
-            if (pkg == PayMonitor.GMS) return
-            if (done && payWindow(cls)) {
-                done = false
-                readyAt = 0L
-                baseline = null
-                lastFresh = null
-            }
-            if (payWindow(cls)) markReady(pkg)
-            schedule(150)
-            return
+        val keepOverlay = active && PayMonitor.overlay(pkg)
+        val payApp = !keepOverlay && pkg != PayMonitor.GMS && PayMonitor.isPayApp(service, pkg)
+        if (!keepOverlay) {
+            val s = SettingsRepo.current
+            active = payApp && s.enabled && (s.evPayReady || s.evPaySuccess)
         }
-        stop()
-        if (pkg == PayMonitor.GMS || !PayMonitor.isPayApp(service, pkg)) return
-        start(pkg)
-        if (payWindow(cls)) markReady(pkg)
+        scope.launch(worker) {
+            // Системное окно поверх приложения оплаты — читаем дальше, когда оно уйдёт
+            if (current != null && PayMonitor.overlay(pkg)) return@launch
+            if (pkg == current) {
+                if (pkg == PayMonitor.GMS) return@launch
+                if (done && payWindow(cls)) {
+                    done = false
+                    readyAt = 0L
+                    baseline = null
+                    lastFresh = null
+                }
+                if (payWindow(cls)) markReady(pkg)
+                schedule(150)
+                return@launch
+            }
+            stopOnWorker()
+            if (pkg == PayMonitor.GMS || !PayMonitor.isPayApp(service, pkg)) return@launch
+            start(pkg)
+            if (payWindow(cls)) markReady(pkg)
+        }
     }
 
     /** Окно «Оплата» сервисов Google поверх любого приложения: читаем его минуту, пока оно на экране. */
     fun onTapAndPay() {
-        if (current != PayMonitor.GMS) {
-            stop()
-            start(PayMonitor.GMS)
-        }
-        if (current != PayMonitor.GMS) return
-        schedule(150)
-        stopJob?.cancel()
-        stopJob = scope.launch {
-            delay(60_000)
-            if (current == PayMonitor.GMS) stop()
+        val s = SettingsRepo.current
+        if (s.enabled && (s.evPayReady || s.evPaySuccess)) active = true
+        scope.launch(worker) {
+            if (current != PayMonitor.GMS) {
+                stopOnWorker()
+                start(PayMonitor.GMS)
+            }
+            if (current != PayMonitor.GMS) return@launch
+            schedule(150)
+            stopJob?.cancel()
+            stopJob = scope.launch(worker) {
+                delay(60_000)
+                if (current == PayMonitor.GMS) {
+                    active = false
+                    stopOnWorker()
+                }
+            }
         }
     }
 
     fun onContentChanged(event: AccessibilityEvent) {
-        if (event.packageName?.toString() != current) return
-        schedule(if (readyAt != 0L) 150 else 400)
+        if (!active) return
+        val pkg = event.packageName?.toString() ?: return
+        scope.launch(worker) {
+            if (pkg != current) return@launch
+            schedule(if (readyAt != 0L) 150 else 400)
+        }
     }
 
     fun pauseScan() {
-        scanJob?.cancel()
-        scanJob = null
+        scope.launch(worker) {
+            scanJob?.cancel()
+            scanJob = null
+        }
     }
 
     fun stop() {
-        pauseScan()
+        active = false
+        scope.launch(worker) { stopOnWorker() }
+    }
+
+    private fun stopOnWorker() {
+        scanJob?.cancel()
+        scanJob = null
         stopJob?.cancel()
+        stopJob = null
         current = null
         baseline = null
     }
@@ -205,7 +242,7 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         if (!IslandBus.screenOn.value || scanJob?.isActive == true) return
         // Не чаще раза в 0,4 с, пока ждём экран оплаты, — банк листают долго, а батарею жалко
         val gap = if (readyAt != 0L) 0L else (400 - (SystemClock.elapsedRealtime() - lastScan)).coerceAtLeast(0)
-        scanJob = scope.launch {
+        scanJob = scope.launch(worker) {
             delay(maxOf(wait, gap))
             runCatching { scan() }
         }
@@ -223,7 +260,13 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         }
         val root = rootFor(pkg) ?: return
         val texts = LinkedHashSet<String>()
-        if (!collect(root, texts)) return
+        val complete = try {
+            collect(root, texts)
+        } finally {
+            @Suppress("DEPRECATION")
+            root.recycle()
+        }
+        if (!complete) return
         if (done) {
             // A second payment in the same wallet must not require closing/reopening the app.
             if (texts.any { PayScreenParser.ready(it) } && texts.none { PayScreenParser.paid(it) || PayScreenParser.failure(it) }) {
@@ -296,28 +339,59 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
         PayMonitor.onScreenPaid(service, pkg, sum)
     }
 
-    private fun rootFor(pkg: String): AccessibilityNodeInfo? =
-        service.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }
-            ?: runCatching { service.windows.firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg } } }.getOrNull()
+    @Suppress("DEPRECATION")
+    private fun rootFor(pkg: String): AccessibilityNodeInfo? {
+        val activeRoot = service.rootInActiveWindow
+        if (activeRoot != null) {
+            if (activeRoot.packageName?.toString() == pkg) return activeRoot
+            activeRoot.recycle()
+        }
+        return runCatching {
+            val list = service.windows.orEmpty()
+            var found: AccessibilityNodeInfo? = null
+            try {
+                for (w in list) {
+                    if (found == null) {
+                        val root = w.root
+                        if (root?.packageName?.toString() == pkg) found = root else root?.recycle()
+                    }
+                }
+                found
+            } finally {
+                list.forEach { it.recycle() }
+            }
+        }.getOrNull()
+    }
 
+    @Suppress("DEPRECATION")
     private fun collect(root: AccessibilityNodeInfo, out: MutableSet<String>): Boolean {
         val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
         pending.add(root)
         var visited = 0
-        while (pending.isNotEmpty() && visited++ < 512 && out.size < 300) {
-            val node = pending.removeFirst()
-            if (node.isVisibleToUser) {
-                node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length < 200 }?.let { out += it }
-                node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length < 200 }?.let { out += it }
+        try {
+            while (pending.isNotEmpty() && visited++ < 512 && out.size < 300) {
+                val node = pending.removeFirst()
+                try {
+                    if (node.isVisibleToUser) {
+                        node.text?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length < 200 }?.let { out += it }
+                        node.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() && it.length < 200 }?.let { out += it }
+                    }
+                    val children = node.childCount
+                    for (i in 0 until children) {
+                        // A partial tree could omit a second amount or a payment failure.
+                        if (visited + pending.size >= 512) return false
+                        node.getChild(i)?.let(pending::addLast)
+                    }
+                } finally {
+                    if (node !== root) node.recycle()
+                }
             }
-            val children = node.childCount
-            for (i in 0 until children) {
-                // A partial tree could omit a second amount or a payment failure.
-                if (visited + pending.size >= 512) return false
-                node.getChild(i)?.let(pending::addLast)
+            return pending.isEmpty()
+        } finally {
+            for (node in pending) {
+                if (node !== root) node.recycle()
             }
         }
-        return pending.isEmpty()
     }
 
     private companion object {

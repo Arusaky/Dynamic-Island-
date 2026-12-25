@@ -1,6 +1,7 @@
 package com.akira.island.service
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.data.ExtrasRepo
@@ -27,6 +28,7 @@ import com.akira.island.security.openTrustedHttps
 import com.akira.island.security.readUtf8Bounded
 
 /** No location permission: users select the city sent to Open-Meteo. */
+@Immutable
 data class WeatherInfo(
     val city: String,
     val temperature: Double,
@@ -44,6 +46,7 @@ data class WeatherInfo(
         else -> tr("Погода", "Weather")
     }
 }
+@Immutable
 data class WeatherCity(val name: String, val latitude: Double, val longitude: Double)
 
 internal const val WEATHER_REFRESH_MS = 900_000L

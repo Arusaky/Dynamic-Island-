@@ -13,13 +13,19 @@ import com.akira.island.core.Controls
 import com.akira.island.core.IslandBus
 import com.akira.island.core.trf
 import com.akira.island.data.SettingsRepo
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 /** Приложения «Часы»: те, что умеют ставить таймер, плюс известные по пакету. */
@@ -34,7 +40,7 @@ object ClockApps {
         "com.huawei.deskclock",
         "com.motorola.timeweatherwidget",
     )
-    private var found: Set<String>? = null
+    @Volatile private var found: Set<String>? = null
 
     fun packages(context: Context): Set<String> = found ?: (known + runCatching {
         @Suppress("DEPRECATION")
@@ -43,7 +49,7 @@ object ClockApps {
 
     fun isClock(context: Context, pkg: String) = pkg in packages(context)
 
-    private var alarmApps: Set<String>? = null
+    @Volatile private var alarmApps: Set<String>? = null
 
     /** «Часы» и будильники (Alarmy, Sleep as Android…) — те, кто ставит будильники или показывает их список */
     fun isAlarmApp(context: Context, pkg: String): Boolean = pkg in (alarmApps ?: (packages(context) +
@@ -124,7 +130,12 @@ object ClockScreenParser {
  * Без нажатия таймер узнаётся по тому, что время идёт: убывает — таймер, растёт — секундомер.
  * Когда приложение закрывают, остров ведёт отсчёт сам. Другие приложения так не читаются.
  */
-class ClockScreenReader(private val service: AccessibilityService, private val scope: CoroutineScope) {
+@OptIn(ExperimentalCoroutinesApi::class)
+class ClockScreenReader(
+    private val service: AccessibilityService,
+    private val scope: CoroutineScope,
+    private val worker: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1),
+) {
     private enum class Kind { TIMER, STOPWATCH }
 
     /** Надпись со временем на экране; [key] — id вида или место, [height] — главная надпись крупнее */
@@ -141,7 +152,8 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
 
     private fun pausedTrack(t: Track, value: Long) = Track(t.key, t.base, value, SystemClock.elapsedRealtime())
 
-    val active: Boolean get() = current != null
+    @Volatile var active: Boolean = false
+        private set
 
     private var current: String? = null
     private var loop: Job? = null
@@ -151,6 +163,8 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     private var scannedAt = 0L
     private var lastTick = 0L
     private var needRescan = true
+    private val contentPending = AtomicBoolean(false)
+    private val contentSubtree = AtomicBoolean(false)
     private val seen = HashMap<String, Seen>()
     private var hint: ClockAction? = null
     /** К чему относится нажатие: открытая вкладка или то, на что нажал сам остров */
@@ -172,62 +186,81 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     private var cleanupJob: Job? = null
 
     fun onForeground(pkg: String) {
-        if (!ClockApps.isClock(service, pkg)) {
-            // Уходя из «Часов», читаем их в последний раз: окно ещё на экране, и таймер, запущенный
-            // перед самым уходом, не потеряется
-            val left = current
-            if (left != null && SettingsRepo.current.cardTimer) {
-                runCatching { tick() }
-                // Ушли с вкладки, где его больше нет (сбросили или удалили), — плашка не нужна
-                if (tab == Kind.TIMER && displays.none { it.key == timer?.key }) timer = null
-                if (tab == Kind.STOPWATCH && displays.none { it.key == stopwatch?.key }) stopwatch = null
-                publish(left)
+        val isClock = ClockApps.isClock(service, pkg)
+        active = isClock
+        scope.launch(worker) {
+            if (!isClock) {
+                // Уходя из «Часов», читаем их в последний раз: окно ещё на экране, и таймер, запущенный
+                // перед самым уходом, не потеряется
+                val left = current
+                if (left != null && SettingsRepo.current.cardTimer) {
+                    runCatching { tick() }
+                    // Ушли с вкладки, где его больше нет (сбросили или удалили), — плашка не нужна
+                    if (tab == Kind.TIMER && displays.none { it.key == timer?.key }) timer = null
+                    if (tab == Kind.STOPWATCH && displays.none { it.key == stopwatch?.key }) stopwatch = null
+                    publish(left)
+                }
+                stopReadingOnWorker()
+                return@launch
             }
-            stopReading()
-            return
-        }
-        if (pkg == current) return
-        stopReading()
-        current = pkg
-        openedAt = SystemClock.elapsedRealtime()
-        loop = scope.launch {
-            visiblePolling(IslandBus.screenOn, SettingsRepo.state.map { it.cardTimer }.distinctUntilChanged(), 250, { tick() })
+            if (pkg == current) return@launch
+            stopReadingOnWorker()
+            current = pkg
+            openedAt = SystemClock.elapsedRealtime()
+            loop = scope.launch(worker) {
+                visiblePolling(IslandBus.screenOn, SettingsRepo.state.map { it.cardTimer }.distinctUntilChanged(), 250, { tick() })
+            }
         }
     }
 
     /** Экран «Часов» изменился — читаем сразу, не дожидаясь следующей четверти секунды. */
     fun onContentChanged(event: AccessibilityEvent) {
-        if (event.packageName?.toString() != current) return
-        if (event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE != 0) needRescan = true
-        if (SystemClock.elapsedRealtime() - lastTick >= 80) runCatching { tick() }
+        if (!active) return
+        val pkg = event.packageName?.toString() ?: return
+        if (event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE != 0) {
+            contentSubtree.set(true)
+        }
+        if (!contentPending.compareAndSet(false, true)) return
+        scope.launch(worker) {
+            contentPending.set(false)
+            if (pkg != current) return@launch
+            if (contentSubtree.getAndSet(false)) needRescan = true
+            if (SystemClock.elapsedRealtime() - lastTick >= 80) runCatching { tick() }
+        }
     }
 
     /** Нажали кнопку в «Часах»: «Старт», «Пауза», «Сброс» — экран вот-вот поменяется, читаем его несколько раз. */
     fun onClicked(event: AccessibilityEvent) {
-        if (event.packageName?.toString() != current) return
-        // Это эхо нажатия самого острова — что нажато, он уже знает (подпись в эхе бывает пустой)
-        if (SystemClock.elapsedRealtime() - ownClickAt < 1_500) return
+        if (!active) return
+        val pkg = event.packageName?.toString() ?: return
         val label = event.text.joinToString(" ") + " " + (event.contentDescription ?: "")
-        // Подпись не узнали — смотрим на id кнопки; круглая кнопка Google Часов то запускает, то ставит на паузу
-        val id = runCatching { event.source?.viewIdResourceName }.getOrNull().orEmpty().lowercase()
-        val running = if (tab == Kind.STOPWATCH) stopwatch?.pausedMs == null && stopwatch != null else timer?.pausedMs == null && timer != null
-        val action = ClockWords.action(label) ?: when {
-            "reset" in id || "delete" in id -> ClockAction.RESET
-            "pause" in id || ("stop" in id && "stopwatch" !in id) -> ClockAction.PAUSE
-            "start" in id || "resume" in id || "play" in id -> ClockAction.START
-            "fab" in id -> if (running) ClockAction.PAUSE else ClockAction.START
-            else -> null
-        }
-        // Нажали что-то другое (вкладку, «Круг») — то, что известно о прошлом нажатии, не трогаем
-        if (action != null) {
-            hintKind = tab
-            hint = action
-            hintAt = SystemClock.elapsedRealtime()
-        }
-        // После нажатия экран меняется — перечитываем его сразу, без ожидания
-        needRescan = true
-        scannedAt = 0L
-        scope.launch {
+        @Suppress("DEPRECATION")
+        val id = runCatching {
+            event.source?.let { src ->
+                try { src.viewIdResourceName } finally { src.recycle() }
+            }
+        }.getOrNull().orEmpty().lowercase()
+        scope.launch(worker) {
+            if (pkg != current) return@launch
+            // Это эхо нажатия самого острова — что нажато, он уже знает (подпись в эхе бывает пустой)
+            if (SystemClock.elapsedRealtime() - ownClickAt < 1_500) return@launch
+            val running = if (tab == Kind.STOPWATCH) stopwatch?.pausedMs == null && stopwatch != null else timer?.pausedMs == null && timer != null
+            val action = ClockWords.action(label) ?: when {
+                "reset" in id || "delete" in id -> ClockAction.RESET
+                "pause" in id || ("stop" in id && "stopwatch" !in id) -> ClockAction.PAUSE
+                "start" in id || "resume" in id || "play" in id -> ClockAction.START
+                "fab" in id -> if (running) ClockAction.PAUSE else ClockAction.START
+                else -> null
+            }
+            // Нажали что-то другое (вкладку, «Круг») — то, что известно о прошлом нажатии, не трогаем
+            if (action != null) {
+                hintKind = tab
+                hint = action
+                hintAt = SystemClock.elapsedRealtime()
+            }
+            // После нажатия экран меняется — перечитываем его сразу, без ожидания
+            needRescan = true
+            scannedAt = 0L
             for (wait in longArrayOf(60, 140, 250, 350)) {
                 delay(wait)
                 runCatching { tick() }
@@ -241,29 +274,29 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
      * открывал их сам, возвращает вас обратно. [own] — таймер прочитан с экрана, его ведёт этот класс.
      */
     fun control(pkg: String, isTimer: Boolean, action: ClockAction, own: Boolean) {
-        if (own) {
-            val wall = System.currentTimeMillis()
-            val next = (if (isTimer) timer else stopwatch)?.let { apply(it, isTimer, action, wall) }
-            if (isTimer) timer = next else stopwatch = next
-            publish(pkg)
-        }
-        val opened = current != pkg
-        pending = Pending(action, isTimer, SystemClock.elapsedRealtime() + 4_000, opened)
-        if (!opened) {
-            scope.launch {
+        scope.launch(worker) {
+            if (own) {
+                val wall = System.currentTimeMillis()
+                val next = (if (isTimer) timer else stopwatch)?.let { apply(it, isTimer, action, wall) }
+                if (isTimer) timer = next else stopwatch = next
+                publish(pkg)
+            }
+            val opened = current != pkg
+            pending = Pending(action, isTimer, SystemClock.elapsedRealtime() + 4_000, opened)
+            if (!opened) {
                 delay(60)
                 runCatching { tick() }
+                return@launch
             }
-            return
+            val intents = listOfNotNull(
+                if (isTimer) Intent(AlarmClock.ACTION_SHOW_TIMERS).setPackage(pkg) else null,
+                service.packageManager.getLaunchIntentForPackage(pkg),
+            )
+            val started = intents.any { intent ->
+                runCatching { service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+            }
+            if (!started) pending = null
         }
-        val intents = listOfNotNull(
-            if (isTimer) Intent(AlarmClock.ACTION_SHOW_TIMERS).setPackage(pkg) else null,
-            service.packageManager.getLaunchIntentForPackage(pkg),
-        )
-        val started = intents.any { intent ->
-            runCatching { service.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
-        }
-        if (!started) pending = null
     }
 
     private fun apply(t: Track, isTimer: Boolean, action: ClockAction, wall: Long): Track? {
@@ -288,49 +321,70 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
             return
         }
         val root = service.rootInActiveWindow ?: return
-        if (root.packageName?.toString() != current) return
-        val want = if (p.timer) Kind.TIMER else Kind.STOPWATCH
-        if (tab != null && tab != want) {
-            if (clickTab(root, if (p.timer) TIMER_TABS else STOPWATCH_TABS)) needRescan = true
-            return
-        }
-        val main = displays.maxByOrNull { it.height }
-        val s = main?.let { seen[it.key] }
-        val running = s != null && s.kind != null && now - s.changedAt < 1_200
-        val known = running || now - openedAt > 1_300
-        when (p.action) {
-            ClockAction.PAUSE, ClockAction.START -> {
-                val button = findButton(root, p.action) ?: return
-                if (button.toggle) {
-                    if (!known) return
-                    val needed = if (p.action == ClockAction.PAUSE) running else !running
-                    if (needed && !click(button.node)) return
-                } else if (!click(button.node)) {
-                    return
+        try {
+            if (root.packageName?.toString() != current) return
+            val want = if (p.timer) Kind.TIMER else Kind.STOPWATCH
+            if (tab != null && tab != want) {
+                if (clickTab(root, if (p.timer) TIMER_TABS else STOPWATCH_TABS)) needRescan = true
+                return
+            }
+            val main = displays.maxByOrNull { it.height }
+            val s = main?.let { seen[it.key] }
+            val running = s != null && s.kind != null && now - s.changedAt < 1_200
+            val known = running || now - openedAt > 1_300
+            when (p.action) {
+                ClockAction.PAUSE, ClockAction.START -> {
+                    val button = findButton(root, p.action) ?: return
+                    try {
+                        if (button.toggle) {
+                            if (!known) return
+                            val needed = if (p.action == ClockAction.PAUSE) running else !running
+                            if (needed && !click(button.node)) return
+                        } else if (!click(button.node)) {
+                            return
+                        }
+                    } finally {
+                        @Suppress("DEPRECATION")
+                        if (button.node !== root) button.node.recycle()
+                    }
+                }
+                ClockAction.RESET -> {
+                    val button = findButton(root, ClockAction.RESET)
+                    if (button == null) {
+                        if (known && running) {
+                            findButton(root, ClockAction.PAUSE)?.let { pauseBtn ->
+                                try { click(pauseBtn.node) } finally {
+                                    @Suppress("DEPRECATION")
+                                    if (pauseBtn.node !== root) pauseBtn.node.recycle()
+                                }
+                            }
+                        }
+                        return
+                    }
+                    val clicked = try { click(button.node) } finally {
+                        @Suppress("DEPRECATION")
+                        if (button.node !== root) button.node.recycle()
+                    }
+                    if (!clicked) return
                 }
             }
-            ClockAction.RESET -> {
-                val button = findButton(root, ClockAction.RESET)
-                if (button == null) {
-                    if (known && running) findButton(root, ClockAction.PAUSE)?.let { click(it.node) }
-                    return
+            // Что нажали, знаем сами — не ждём, придёт ли от «Часов» сообщение о нажатии (Compose его не шлёт)
+            hint = p.action
+            hintKind = want
+            hintAt = now
+            ownClickAt = now
+            pending = null
+            if (p.opened) {
+                scope.launch(worker) {
+                    // Даём «Часам» встать и острову увидеть это, потом возвращаемся
+                    delay(600)
+                    runCatching { tick() }
+                    service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                 }
-                if (!click(button.node)) return
             }
-        }
-        // Что нажали, знаем сами — не ждём, придёт ли от «Часов» сообщение о нажатии (Compose его не шлёт)
-        hint = p.action
-        hintKind = want
-        hintAt = now
-        ownClickAt = now
-        pending = null
-        if (p.opened) {
-            scope.launch {
-                // Даём «Часам» встать и острову увидеть это, потом возвращаемся
-                delay(600)
-                runCatching { tick() }
-                service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-            }
+        } finally {
+            @Suppress("DEPRECATION")
+            root.recycle()
         }
     }
 
@@ -344,35 +398,48 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
         var byIdToggle = false
         fun walk(n: AccessibilityNodeInfo, depth: Int) {
             if (byLabel != null || depth > 40) return
+            var keep = false
             if (n.isVisibleToUser && !n.isSelected) {
                 val label = listOfNotNull(n.text, n.contentDescription).joinToString(" ").trim()
                 if (label.isNotEmpty() && label.length <= 40 && ClockScreenParser.parse(label) == null &&
                     ClockWords.action(label) == action
                 ) {
                     byLabel = n
-                    return
-                }
-                val id = n.viewIdResourceName.orEmpty().lowercase()
-                if (byId == null && id.isNotEmpty()) {
-                    val toggle = "fab" in id || ("play" in id && "pause" in id) || ("start" in id && "stop" in id)
-                    val match = when (action) {
-                        ClockAction.PAUSE -> toggle || "pause" in id || ("stop" in id && "stopwatch" !in id)
-                        ClockAction.START -> toggle || "start" in id || "resume" in id || "play" in id
-                        ClockAction.RESET -> "reset" in id || "delete" in id || "clear" in id
-                    }
-                    if (match) {
-                        byId = n
-                        byIdToggle = toggle
+                    keep = true
+                } else {
+                    val id = n.viewIdResourceName.orEmpty().lowercase()
+                    if (byId == null && id.isNotEmpty()) {
+                        val toggle = "fab" in id || ("play" in id && "pause" in id) || ("start" in id && "stop" in id)
+                        val match = when (action) {
+                            ClockAction.PAUSE -> toggle || "pause" in id || ("stop" in id && "stopwatch" !in id)
+                            ClockAction.START -> toggle || "start" in id || "resume" in id || "play" in id
+                            ClockAction.RESET -> "reset" in id || "delete" in id || "clear" in id
+                        }
+                        if (match) {
+                            byId = n
+                            byIdToggle = toggle
+                            keep = true
+                        }
                     }
                 }
             }
-            for (i in 0 until n.childCount) {
-                val child = n.getChild(i) ?: continue
-                walk(child, depth + 1)
+            if (byLabel == null) {
+                for (i in 0 until n.childCount) {
+                    val child = n.getChild(i) ?: continue
+                    walk(child, depth + 1)
+                }
+            }
+            if (!keep && depth > 0) {
+                @Suppress("DEPRECATION")
+                n.recycle()
             }
         }
         walk(root, 0)
-        byLabel?.let { return Button(it, false) }
+        byLabel?.let {
+            @Suppress("DEPRECATION")
+            if (byId != null && byId !== root) byId?.recycle()
+            return Button(it, false)
+        }
         return byId?.let { Button(it, byIdToggle) }
     }
 
@@ -390,20 +457,38 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
                 val child = n.getChild(i) ?: continue
                 walk(child, depth + 1)
             }
+            if (depth > 0) {
+                @Suppress("DEPRECATION")
+                n.recycle()
+            }
         }
         walk(root, 0)
-        return found?.let { click(it) } ?: false
+        val tabNode = found ?: return false
+        return try {
+            click(tabNode)
+        } finally {
+            @Suppress("DEPRECATION")
+            if (tabNode !== root) tabNode.recycle()
+        }
     }
 
     /** Нажать сам вид или ближайшего нажимаемого родителя. */
     private fun click(node: AccessibilityNodeInfo): Boolean {
         var target: AccessibilityNodeInfo? = node
         var up = 0
-        while (target != null && !target.isClickable && up < 4) {
-            target = target.parent
-            up++
+        try {
+            while (target != null && !target.isClickable && up < 4) {
+                val next = target.parent
+                @Suppress("DEPRECATION")
+                if (target !== node) target.recycle()
+                target = next
+                up++
+            }
+            return target != null && target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        } finally {
+            @Suppress("DEPRECATION")
+            if (target != null && target !== node) target.recycle()
         }
-        return target != null && target.isClickable && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     /** Таймер или секундомер дольше [INACTIVE_MS] на паузе — неактивен, плашка убирается. */
@@ -414,17 +499,26 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
 
     /** Уведомление «Часов» снова приходит — остров берёт таймер из него, прочитанный с экрана больше не нужен. */
     fun onNotificationChrono(pkg: String) {
-        if (timer == null && stopwatch == null) return
-        timer = null
-        stopwatch = null
-        publish(pkg)
+        scope.launch(worker) {
+            if (timer == null && stopwatch == null) return@launch
+            timer = null
+            stopwatch = null
+            publish(pkg)
+        }
     }
 
     /** Ушли из «Часов»: читать перестаём, но таймер и секундомер остров ведёт дальше сам. */
     fun stopReading() {
+        active = false
+        scope.launch(worker) { stopReadingOnWorker() }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun stopReadingOnWorker() {
         loop?.cancel()
         loop = null
         current = null
+        displays.forEach { runCatching { it.node.recycle() } }
         displays = emptyList()
         seen.clear()
         hint = null
@@ -433,11 +527,15 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     }
 
     fun stop() {
-        stopReading()
-        endJob?.cancel()
-        timer = null
-        stopwatch = null
-        IslandBus.chrono.value = IslandBus.chrono.value - TIMER_KEY - STOPWATCH_KEY
+        active = false
+        scope.launch(worker) {
+            stopReadingOnWorker()
+            endJob?.cancel()
+            cleanupJob?.cancel()
+            timer = null
+            stopwatch = null
+            IslandBus.chrono.update { it - TIMER_KEY - STOPWATCH_KEY }
+        }
     }
 
     private fun tick() {
@@ -569,17 +667,25 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     }
 
     /** Все надписи со временем на экране «Часов» и открытая вкладка. Дорого — только по необходимости. */
+    @Suppress("DEPRECATION")
     private fun rescan(pkg: String, now: Long) {
         scannedAt = now
         needRescan = false
-        val root = service.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg } ?: windowRoot(pkg) ?: return
+        val activeRoot = service.rootInActiveWindow
+        val root = if (activeRoot?.packageName?.toString() == pkg) activeRoot else {
+            activeRoot?.recycle()
+            windowRoot(pkg) ?: return
+        }
         val found = ArrayList<Display>()
         val tabs = arrayOfNulls<Kind>(1)
-        collect(root, found, tabs, 0, HashMap())
+        val scratch = Rect()
+        val rootKept = collect(root, found, tabs, 0, HashMap(), scratch)
+        if (!rootKept) root.recycle()
         tab = tabs[0]
-        @Suppress("DEPRECATION")
         displays.forEach { runCatching { it.node.recycle() } }
-        displays = found.sortedByDescending { it.height }.take(6)
+        val sorted = found.sortedByDescending { it.height }
+        displays = sorted.take(6)
+        for (i in 6 until sorted.size) runCatching { sorted[i].node.recycle() }
         // Пропал с открытой вкладки «Таймер»/«Секундомер» — его удалили
         timerMisses = if (tab == Kind.TIMER && timer != null && displays.none { it.key == timer?.key }) timerMisses + 1 else 0
         stopwatchMisses = if (tab == Kind.STOPWATCH && stopwatch != null && displays.none { it.key == stopwatch?.key }) stopwatchMisses + 1 else 0
@@ -588,23 +694,42 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     }
 
     /** Окно «Часов», даже если поверх уже открывается другое приложение. */
+    @Suppress("DEPRECATION")
     private fun windowRoot(pkg: String): AccessibilityNodeInfo? = runCatching {
-        service.windows.firstNotNullOfOrNull { w -> w.root?.takeIf { it.packageName?.toString() == pkg } }
+        val list = service.windows.orEmpty()
+        var found: AccessibilityNodeInfo? = null
+        try {
+            for (w in list) {
+                if (found == null) {
+                    val root = w.root
+                    if (root?.packageName?.toString() == pkg) found = root else root?.recycle()
+                }
+            }
+            found
+        } finally {
+            list.forEach { it.recycle() }
+        }
     }.getOrNull()
 
-    private fun collect(node: AccessibilityNodeInfo, out: MutableList<Display>, tabs: Array<Kind?>, depth: Int, ids: HashMap<String, Int>) {
-        if (out.size > 20 || depth > 40) return
+    private fun collect(
+        node: AccessibilityNodeInfo,
+        out: MutableList<Display>,
+        tabs: Array<Kind?>,
+        depth: Int,
+        ids: HashMap<String, Int>,
+        scratch: Rect,
+    ): Boolean {
+        if (out.size > 20 || depth > 40) return false
         val text = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
         var keep = false
         if (text.isNotEmpty() && node.isVisibleToUser) {
             if (ClockScreenParser.parse(text) != null) {
-                val b = Rect()
-                node.getBoundsInScreen(b)
+                node.getBoundsInScreen(scratch)
                 // У нескольких таймеров в списке id одинаковый — различаем по порядку
-                val id = node.viewIdResourceName?.takeIf { it.isNotEmpty() } ?: "@${b.left},${b.top}"
+                val id = node.viewIdResourceName?.takeIf { it.isNotEmpty() } ?: "@${scratch.left},${scratch.top}"
                 val n = (ids[id] ?: 0) + 1
                 ids[id] = n
-                out += Display("$id#$n", node, b.height())
+                out += Display("$id#$n", node, scratch.height())
                 keep = true
             }
             if (node.isSelected && tabs[0] == null) {
@@ -618,52 +743,57 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
-            collect(child, out, tabs, depth + 1, ids)
+            val childKept = collect(child, out, tabs, depth + 1, ids, scratch)
+            if (!childKept) {
+                @Suppress("DEPRECATION")
+                child.recycle()
+            }
         }
-        if (!keep && depth > 0) {
-            @Suppress("DEPRECATION")
-            node.recycle()
-        }
+        return keep
     }
 
     /** Время суток на вкладке «Часы» и в мировом времени тоже похоже на «ч:мм» — его не путаем с таймером. */
     private fun isTimeOfDay(text: String, wall: Long): Boolean {
         val t = text.filterNot { it.isWhitespace() }
+        if (t.length > 8 || !seenAsClock(t)) return false
+        val c = Calendar.getInstance()
         return (-1..1).any { m ->
-            val c = Calendar.getInstance().apply { timeInMillis = wall + m * 60_000L }
+            c.timeInMillis = wall + m * 60_000L
             val h24 = c.get(Calendar.HOUR_OF_DAY)
             val h12 = (h24 + 11) % 12 + 1
             val mm = "%02d".format(c.get(Calendar.MINUTE))
             t.startsWith("$h24:$mm") || t.startsWith("%02d:$mm".format(h24)) || t.startsWith("$h12:$mm") || t.startsWith("%02d:$mm".format(h12))
-        } && t.length <= 8 && seenAsClock(t)
+        }
     }
 
     /** «Ч:мм» без долей секунды — формат часов; у секундомера всегда есть доли или он ещё не дошёл до часа. */
     private fun seenAsClock(t: String): Boolean = !t.contains('.') && !t.contains(',')
 
     private fun publish(pkg: String) {
-        // Если уведомления «Часов» включены, остров берёт таймер из них — второй не нужен
-        val fromNotification = IslandBus.chrono.value.any { (k, v) -> v.pkg == pkg && k != TIMER_KEY && k != STOPWATCH_KEY }
-        val map = IslandBus.chrono.value.toMutableMap()
         val label = labels.getOrPut(pkg) { NotificationParser.appLabel(service, pkg) }
         val icon = NotificationParser.icon(service, pkg)
-        val t = timer?.takeUnless { fromNotification }
-        val w = stopwatch?.takeUnless { fromNotification }
-        if (t != null) {
-            val old = map[TIMER_KEY]
-            map[TIMER_KEY] = ChronoInfo(TIMER_KEY, pkg, trf("Таймер · {0}", "Timer · {0}", label), icon, t.base, true,
-                old?.postTime ?: System.currentTimeMillis(), pausedMs = t.pausedMs)
-        } else {
-            map.remove(TIMER_KEY)
+        IslandBus.chrono.update { cur ->
+            // Если уведомления «Часов» включены, остров берёт таймер из них — второй не нужен
+            val fromNotification = cur.any { (k, v) -> v.pkg == pkg && k != TIMER_KEY && k != STOPWATCH_KEY }
+            val t = timer?.takeUnless { fromNotification }
+            val w = stopwatch?.takeUnless { fromNotification }
+            val map = cur.toMutableMap()
+            if (t != null) {
+                val old = map[TIMER_KEY]
+                map[TIMER_KEY] = ChronoInfo(TIMER_KEY, pkg, trf("Таймер · {0}", "Timer · {0}", label), icon, t.base, true,
+                    old?.postTime ?: System.currentTimeMillis(), pausedMs = t.pausedMs)
+            } else {
+                map.remove(TIMER_KEY)
+            }
+            if (w != null) {
+                val old = map[STOPWATCH_KEY]
+                map[STOPWATCH_KEY] = ChronoInfo(STOPWATCH_KEY, pkg, trf("Секундомер · {0}", "Stopwatch · {0}", label), icon, w.base, false,
+                    old?.postTime ?: System.currentTimeMillis(), pausedMs = w.pausedMs)
+            } else {
+                map.remove(STOPWATCH_KEY)
+            }
+            if (map == cur) cur else map
         }
-        if (w != null) {
-            val old = map[STOPWATCH_KEY]
-            map[STOPWATCH_KEY] = ChronoInfo(STOPWATCH_KEY, pkg, trf("Секундомер · {0}", "Stopwatch · {0}", label), icon, w.base, false,
-                old?.postTime ?: System.currentTimeMillis(), pausedMs = w.pausedMs)
-        } else {
-            map.remove(STOPWATCH_KEY)
-        }
-        if (map != IslandBus.chrono.value) IslandBus.chrono.value = map
         scheduleEnd()
         scheduleCleanup(pkg)
     }
@@ -672,7 +802,7 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
     private fun scheduleCleanup(pkg: String) {
         cleanupJob?.cancel()
         val first = listOfNotNull(timer, stopwatch).filter { it.pausedMs != null }.minOfOrNull { it.pausedAt } ?: return
-        cleanupJob = scope.launch {
+        cleanupJob = scope.launch(worker) {
             delay((first + INACTIVE_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0) + 50)
             dropInactive(SystemClock.elapsedRealtime())
             publish(pkg)
@@ -684,11 +814,11 @@ class ClockScreenReader(private val service: AccessibilityService, private val s
         endJob?.cancel()
         val t = timer ?: return
         if (t.pausedMs != null) return
-        endJob = scope.launch {
+        endJob = scope.launch(worker) {
             delay((t.base - System.currentTimeMillis()).coerceAtLeast(0) + 1_500)
             if (timer === t) {
                 timer = null
-                IslandBus.chrono.value = IslandBus.chrono.value - TIMER_KEY
+                IslandBus.chrono.update { it - TIMER_KEY }
             }
         }
     }
@@ -749,12 +879,12 @@ object ClockControl {
             ClockAction.START -> c.copy(pausedMs = null, base = if (c.countDown) now + value else now - value)
             ClockAction.RESET -> null
         }
-        IslandBus.chrono.value = if (next == null) IslandBus.chrono.value - c.key else IslandBus.chrono.value + (c.key to next)
+        IslandBus.chrono.update { if (next == null) it - c.key else it + (c.key to next) }
         if (next?.pausedMs != null) dropPausedLater(c.key)
     }
 
     /** Уведомления «Часов» на паузе, которые остров уже убрал: ключ → застывшее время */
-    private val dismissed = HashMap<String, Long>()
+    private val dismissed = ConcurrentHashMap<String, Long>()
 
     /**
      * Таймер или секундомер из уведомления встал на паузу — через несколько секунд плашка убирается:
@@ -766,7 +896,7 @@ object ClockControl {
             val c = IslandBus.chrono.value[key] ?: return@launch
             val paused = c.pausedMs ?: return@launch
             dismissed[key] = paused
-            IslandBus.chrono.value = IslandBus.chrono.value - key
+            IslandBus.chrono.update { it - key }
         }
     }
 

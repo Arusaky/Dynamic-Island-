@@ -346,7 +346,9 @@ class MediaMonitor(private val context: Context) {
             }
         }
 
-        publish(info)
+        if (shouldPublishMediaUpdate(IslandBus.media.value, info, SystemClock.elapsedRealtime())) {
+            publish(info)
+        }
         requestArtwork(key, art)
         // Текст ищем один раз на трек, а не после каждого скрытия карточки на паузе
         if (key != lyricsKey) loadLyrics(info)
@@ -566,6 +568,20 @@ class MediaMonitor(private val context: Context) {
         val LikeWords = Regex("like|нрав|favou?rite|heart|thumbs?.?up|любим|избран")
         val UndoWords = Regex("unlike|un_like|undo|remove|убрать|удалить|отмен")
     }
+}
+
+internal fun shouldPublishMediaUpdate(prev: MediaInfo?, next: MediaInfo, now: Long): Boolean {
+    if (prev == null) return true
+    if (prev.key != next.key || prev.pkg != next.pkg || prev.title != next.title ||
+        prev.artist != next.artist || prev.album != next.album || prev.art != next.art ||
+        prev.accent != next.accent || prev.durationMs != next.durationMs ||
+        prev.speed != next.speed || prev.playing != next.playing ||
+        prev.canSeek != next.canSeek || prev.like != next.like ||
+        prev.dislike != next.dislike || prev.artworkSecondaryAccent != next.artworkSecondaryAccent ||
+        prev.loading != next.loading || prev.sessionToken != next.sessionToken
+    ) return true
+    if (!next.playing) return prev.positionMs != next.positionMs
+    return kotlin.math.abs(prev.positionAt(now) - next.positionAt(now)) >= 500L
 }
 
 /**

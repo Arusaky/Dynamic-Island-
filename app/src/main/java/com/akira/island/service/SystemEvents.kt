@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Системные события, которые остров показывает короткими уведомлениями. */
@@ -132,7 +133,7 @@ class SystemEvents(private val context: Context) {
         }.getOrNull()
         val previous = vpnState
         vpnState = next
-        SystemEventObservation.state.value = SystemEventObservation.state.value.copy(vpn = next)
+        SystemEventObservation.state.update { it.copy(vpn = next) }
         if (announce && eventChanged(previous, next)) connectionNotice(s.evVpn, ConnectionEvent.VPN.notice(next == true))
     }
 
@@ -156,7 +157,7 @@ class SystemEvents(private val context: Context) {
         if (active) return
         active = true
         headsetNoticeJob = IslandBus.scope.launch { IslandBus.notice.collect { updateVisibleHeadsetBattery() } }
-        SystemEventObservation.state.value = SystemEventReadings(observing = true)
+        SystemEventObservation.state.update { it.copy(observing = true) }
         HotspotMonitor.broadcastStarted()
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -240,7 +241,7 @@ class SystemEvents(private val context: Context) {
         main.removeCallbacks(chargeCue)
         IslandBus.chargingPulse.value = null
         HotspotMonitor.broadcastStopped()
-        SystemEventObservation.state.value = SystemEventObservation.state.value.copy(observing = false)
+        SystemEventObservation.state.update { it.copy(observing = false) }
         connectionJob?.cancel(); connectionJob = null
         headsetNoticeJob?.cancel(); headsetNoticeJob = null
         headsetBattery.clear()
@@ -442,7 +443,7 @@ class SystemEvents(private val context: Context) {
         val next = read(Settings.Global.ADB_ENABLED) to read(WIRELESS_DEBUGGING)
         val old = debugState
         debugState = next
-        SystemEventObservation.state.value = SystemEventObservation.state.value.copy(usbDebug = next.first, wirelessDebug = next.second)
+        SystemEventObservation.state.update { it.copy(usbDebug = next.first, wirelessDebug = next.second) }
         if (!announce || old == null) return
         if (eventChanged(old.first, next.first)) connectionNotice(s.evDebugging, ConnectionEvent.USB_DEBUG.notice(next.first == true))
         if (eventChanged(old.second, next.second)) connectionNotice(s.evDebugging, ConnectionEvent.WIRELESS_DEBUG.notice(next.second == true))

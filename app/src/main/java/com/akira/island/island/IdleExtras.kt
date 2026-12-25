@@ -17,7 +17,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,24 +103,35 @@ internal fun WeatherGlyph(weather: WeatherInfo, modifier: Modifier, announce: Bo
     Icon(icon, if (announce) weather.summary() else null, tint = tint, modifier = modifier)
 }
 
+private val HourDotCos = FloatArray(12) { i -> kotlin.math.cos(Math.toRadians((i * 30 - 90).toDouble())).toFloat() }
+private val HourDotSin = FloatArray(12) { i -> kotlin.math.sin(Math.toRadians((i * 30 - 90).toDouble())).toFloat() }
+
 @Composable
 internal fun AnalogClock(now: Long, modifier: Modifier) {
-    val calendar = java.util.Calendar.getInstance().apply { timeInMillis = now }
-    androidx.compose.foundation.Canvas(modifier) {
-        val radius = size.minDimension / 2 - 6.dp.toPx()
-        val middle = center
-        drawCircle(Color.White.copy(alpha = 0.15f), radius)
-        fun hand(degrees: Float, length: Float, width: Float) {
-            val angle = Math.toRadians((degrees - 90).toDouble())
-            drawLine(Color.White, middle, androidx.compose.ui.geometry.Offset(middle.x + kotlin.math.cos(angle).toFloat() * radius * length, middle.y + kotlin.math.sin(angle).toFloat() * radius * length), width.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    val z = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
+    val minute = z.minute
+    val hourAngle = (z.hour % 12) * 30f + minute / 2f
+    val minuteAngle = minute * 6f
+    Spacer(modifier.drawWithCache {
+        val radius = size.minDimension / 2f - 6.dp.toPx()
+        val middle = Offset(size.width / 2f, size.height / 2f)
+        val dotR = 1.5.dp.toPx()
+        val hubR = 3.dp.toPx()
+        val hourW = 3.dp.toPx()
+        val minW = 2.dp.toPx()
+        val dots = Array(12) { i ->
+            Offset(middle.x + HourDotCos[i] * radius * 0.85f, middle.y + HourDotSin[i] * radius * 0.85f)
         }
-        for (i in 0 until 12) {
-            val a = Math.toRadians((i * 30 - 90).toDouble())
-            drawCircle(Color.White, 1.5.dp.toPx(), androidx.compose.ui.geometry.Offset(middle.x + kotlin.math.cos(a).toFloat() * radius * 0.85f, middle.y + kotlin.math.sin(a).toFloat() * radius * 0.85f))
+        onDrawBehind {
+            drawCircle(Color.White.copy(alpha = 0.15f), radius)
+            for (i in 0 until 12) {
+                drawCircle(Color.White, dotR, dots[i])
+            }
+            val ha = Math.toRadians((hourAngle - 90f).toDouble())
+            drawLine(Color.White, middle, Offset(middle.x + kotlin.math.cos(ha).toFloat() * radius * 0.5f, middle.y + kotlin.math.sin(ha).toFloat() * radius * 0.5f), hourW, cap = StrokeCap.Round)
+            val ma = Math.toRadians((minuteAngle - 90f).toDouble())
+            drawLine(Color.White, middle, Offset(middle.x + kotlin.math.cos(ma).toFloat() * radius * 0.75f, middle.y + kotlin.math.sin(ma).toFloat() * radius * 0.75f), minW, cap = StrokeCap.Round)
+            drawCircle(Color.White, hubR)
         }
-        val minute = calendar.get(java.util.Calendar.MINUTE)
-        hand(calendar.get(java.util.Calendar.HOUR) * 30f + minute / 2f, 0.5f, 3f)
-        hand(minute * 6f, 0.75f, 2f)
-        drawCircle(Color.White, 3.dp.toPx())
-    }
+    })
 }

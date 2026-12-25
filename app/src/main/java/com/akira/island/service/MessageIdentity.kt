@@ -21,7 +21,7 @@ internal class MessageDeduplicator(private val limit: Int = 200) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, MessageIdentity>, Long>?) = size > limit
     }
 
-    fun shouldShow(key: String, pkg: String, identity: MessageIdentity, dedupe: Boolean, now: Long): Boolean {
+    @Synchronized fun shouldShow(key: String, pkg: String, identity: MessageIdentity, dedupe: Boolean, now: Long): Boolean {
         if (byKey[key] == identity) return false
         byKey[key] = identity
         if (!dedupe || identity.timestamp <= 0) return true
@@ -31,5 +31,5 @@ internal class MessageDeduplicator(private val limit: Int = 200) {
         return previous == null || now - previous >= 120_000
     }
 
-    fun forget(key: String) { byKey.remove(key) }
+    @Synchronized fun forget(key: String) { byKey.remove(key) }
 }
