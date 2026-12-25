@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Smartphone
@@ -135,6 +136,9 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
             // Значок глобуса и «Language» рядом — язык найдётся, даже если сейчас он непонятен
             GroupItem(Pos.First, Icons.Rounded.Language, languageTitle(), s.language.title,
                 color = Tile.Blue, newFeatures = setOf(NewFeature.TURKISH), onClick = { languageDialog = true }) { Arrow() }
+            GroupItem(Pos.Middle, Icons.Rounded.Save, tr("Резервная копия", "Backup & restore"),
+                tr("Сохранить настройки в файл или восстановить из него", "Save settings to a file or restore them from one"),
+                color = Tile.Green, onClick = { open(Screen.BACKUP) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.Restore, tr("Сбросить все настройки", "Reset all settings"),
                 tr("Вернуть всё как было после установки", "Back to how it was after installing"),
                 onClick = { confirmReset = true }, color = Tile.Gray)
@@ -340,6 +344,7 @@ private fun languageTitle(): String = when (Lang.code) {
     "pt" -> "Idioma · Language"
     "kk" -> "Тіл · Language"
     "uk" -> "Мова · Language"
+    "zh" -> "简体中文 · Language"
     else -> "Language"
 }
 
