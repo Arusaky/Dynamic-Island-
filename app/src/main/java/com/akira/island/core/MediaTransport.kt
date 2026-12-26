@@ -13,8 +13,8 @@ internal fun customTransportId(actions: Long, requested: Long, ids: List<String>
         when (requested) {
             PlaybackState.ACTION_PLAY -> name == "PLAY" || name == "PLAY_PAUSE"
             PlaybackState.ACTION_PAUSE -> name == "PAUSE" || name == "PLAY_PAUSE"
-            PlaybackState.ACTION_SKIP_TO_NEXT -> name == "SKIP_TO_NEXT" || name == "NEXT_TRACK"
-            PlaybackState.ACTION_SKIP_TO_PREVIOUS -> name == "SKIP_TO_PREVIOUS" || name == "PREVIOUS_TRACK"
+            PlaybackState.ACTION_SKIP_TO_NEXT -> name == "SKIP_TO_NEXT" || name == "NEXT_TRACK" || name == "NEXT"
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS -> name == "SKIP_TO_PREVIOUS" || name == "PREVIOUS_TRACK" || name == "PREVIOUS" || name == "PREV"
             else -> false
         }
     }

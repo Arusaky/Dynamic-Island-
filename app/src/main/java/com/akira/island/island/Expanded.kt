@@ -417,7 +417,7 @@ private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, seco
     val timedLyrics = s.lyricsEnabled && lyrics != null && lyrics.key == m.key && lyrics.lines.isNotEmpty()
     // Motion reduction should not quantize synchronized lyrics to whole seconds.
     val clock = rememberNowState(if (timedLyrics && lyrics?.synced == true) 80 else if (s.reduceEffects) 1_000 else 100,
-        active = m.playing && (m.durationMs > 0 || timedLyrics))
+        active = m.playing && m.hasPlaybackPosition && (m.durationMs > 0 || timedLyrics))
     MediaLyrics(m, s, lyrics, clock)
     if (m.durationMs > 0) androidx.compose.runtime.key(m.sessionToken, m.key) {
         MediaSeek(m, clock, secondaryText, s)

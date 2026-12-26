@@ -41,6 +41,55 @@ import com.akira.island.island.Ios
  */
 object Messages {
     private val deduplicator = MessageDeduplicator()
+    private data class Group(val pkg: String, val group: String, val user: android.os.UserHandle)
+    private val summaries = mutableMapOf<String, Group>()
+    // Only keep keys awaiting the first ranking, never message text or intents.
+    private val unranked = object : LinkedHashMap<String, String>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128
+    }
+
+    internal fun rankingChanged(map: NotificationListenerService.RankingMap) {
+        if (unranked.isEmpty()) return
+        val rank = NotificationListenerService.Ranking()
+        val s = SettingsRepo.current
+        unranked.entries.removeAll { (key, pkg) ->
+            if (!map.getRanking(key, rank)) return@removeAll false
+            if (useSystemBannerOnly(s.systemHighPriority, rank.importance, s.msgAppRules[pkg] == AppRule.ALWAYS))
+                withdrawBanner(key)
+            true
+        }
+    }
+
+    private fun withdrawBanner(key: String) {
+        if (IslandBus.notice.value?.message?.key == key &&
+            (IslandBus.noticeHold.value || IslandBus.messageDetail.value || IslandBus.reply.value != null)) return
+        IslandBus.removeMessage(key)
+    }
+
+    internal fun listenerGone() {
+        unranked.clear()
+        summaries.clear()
+    }
+
+    private fun rememberSummary(sbn: StatusBarNotification) {
+        summaries[sbn.key] = Group(sbn.packageName, sbn.groupKey, sbn.user)
+    }
+
+    // Children may arrive after the initial coalescing delay. Replace only this
+    // group's temporary island copy. Android's notification is left untouched.
+    internal fun replaceSummary(sbn: StatusBarNotification) {
+        if (summaries.isEmpty() || sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val group = Group(sbn.packageName, sbn.groupKey, sbn.user)
+        val keys = summaries.filterValues { it == group }.keys
+        for (key in keys) {
+            summaries.remove(key)
+            unranked.remove(key)
+            deduplicator.retireSummary(key, group.pkg)
+            IslandBus.removeMessage(key)
+            IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == key }
+            Inbox.remove(key)
+        }
+    }
 
     private val skipCategories = setOf(
         Notification.CATEGORY_TRANSPORT,
@@ -80,6 +129,7 @@ object Messages {
         val rank = NotificationListenerService.Ranking()
         if (service.currentRanking?.getRanking(sbn.key, rank) == true &&
             (!rank.matchesInterruptionFilter() || !allowsMessageImportance(rank.importance, s.msgQuiet, s.msgAppRules[pkg] == AppRule.ALWAYS))) return null
+        if (summary) rememberSummary(sbn)
         val app = NotificationParser.appLabel(service, pkg)
         return com.akira.island.core.InboxItem(sbn.key, pkg, app, app, "", null,
             NotificationIcons.load(service, pkg), n.contentIntent, sbn.postTime, true, clearable = !summary && sbn.isClearable)
@@ -105,7 +155,10 @@ object Messages {
         // «Всегда» для приложения). Заглушённые «Не беспокоить» не показываем никогда
         val ranking = NotificationListenerService.Ranking()
         val ranked = runCatching { service.currentRanking?.getRanking(sbn.key, ranking) == true }.getOrDefault(false)
+        val systemOnly = useSystemBannerOnly(s.systemHighPriority, if (ranked) ranking.importance else null, rule == AppRule.ALWAYS)
         if (ranked) {
+            unranked.remove(sbn.key)
+            if (systemOnly) withdrawBanner(sbn.key)
             if (!allowsMessageImportance(ranking.importance, s.msgQuiet, rule == AppRule.ALWAYS)) {
                 return NotifDebug.add(pkg, tr("Тихое уведомление — включите «Тихие уведомления» или «Всегда» для приложения",
                     "Silent notification — turn on Silent notifications or Always for this app"))
@@ -154,10 +207,13 @@ object Messages {
             last?.getLong("time", 0L)?.takeIf { it > 0 } ?: n.`when`.takeIf { it > 0 } ?: sbn.postTime,
             messages?.size ?: n.number,
         )
+        if (!standalone) replaceSummary(sbn)
         if (!deduplicator.shouldShow(sbn.key, pkg, identity, s.msgDedupe, SystemClock.elapsedRealtime())) {
             return NotifDebug.add(pkg, tr("Повтор", "Repeat"))
         }
 
+        if (standalone) rememberSummary(sbn)
+        if (!ranked && s.systemHighPriority && rule != AppRule.ALWAYS) unranked[sbn.key] = pkg
         val avatar = runCatching {
             n.getLargeIcon()?.loadDrawable(service)?.toBitmap(128, 128)?.asImageBitmap()
         }.getOrNull()
@@ -178,7 +234,7 @@ object Messages {
             sensitive = sensitive,
             clearable = !standalone && sbn.isClearable,
         )
-        if (useSystemBannerOnly(s.systemHighPriority, if (ranked) ranking.importance else null, rule == AppRule.ALWAYS)) {
+        if (systemOnly) {
             NotifDebug.add(pkg, tr("Высокая важность · только Android", "High importance · Android only"))
         } else {
             IslandBus.post(
@@ -303,7 +359,9 @@ object Messages {
     }
 
     fun forget(key: String) {
-        deduplicator.forget(key)
+        unranked.remove(key)
+        val summary = summaries.remove(key)
+        if (summary == null) deduplicator.forget(key) else deduplicator.retireSummary(key, summary.pkg)
     }
 
     /**

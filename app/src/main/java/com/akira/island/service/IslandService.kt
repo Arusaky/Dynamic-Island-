@@ -101,6 +101,10 @@ class IslandService : AccessibilityService() {
     private var backdropGeometry: com.akira.island.island.BackdropGeometry? = null
     private var backdropPending = false
     private var backdropSampler: (() -> Unit)? = null
+    private var circleSampler: (() -> Rect)? = null
+    private var thirdSampler: (() -> Rect)? = null
+    private var circleArea = Rect.Zero
+    private var thirdArea = Rect.Zero
     private var backdropClosed = false
     private val backdropUpdate = Runnable {
         if (backdropPending && !backdropClosed) {
@@ -245,7 +249,8 @@ class IslandService : AccessibilityService() {
 
         createWindows()
         scope.launch {
-            IslandBus.expanded.drop(1).collect { requestMotionRate() }
+            combine(IslandBus.expanded, IslandBus.messageDetail) { expanded, detail -> expanded to detail }
+                .drop(1).collect { requestMotionRate() }
         }
         scope.launch {
             SettingsRepo.state.map { it.enabled && it.keepAlive }.distinctUntilChanged().collect {
@@ -337,16 +342,19 @@ class IslandService : AccessibilityService() {
         // The listener's own retry handler disappears when Android destroys its service.
         // On wake/re-enable, give the platform its normal bind grace period first.
         scope.launch {
-            combine(SettingsRepo.state, IslandBus.screenOn) { s, screen -> s.enabled && screen }
-                .distinctUntilChanged().collectLatest { active ->
-                    if (active) {
-                        delay(2500L)
-                        if (connected && !NotifListener.isConnected &&
-                            com.akira.island.ui.Perms.notifications(this@IslandService)) {
-                            NotifListener.requestReconnect(this@IslandService)
-                        }
-                    }
+            combine(SettingsRepo.state, IslandBus.screenOn, NotifListener.connection) { s, screen, bound ->
+                s.enabled && screen && !bound
+            }.distinctUntilChanged().collectLatest { needsListener ->
+                if (!needsListener) return@collectLatest
+                // The listener's own handler may have disappeared while the screen was on.
+                // Share its rate limit and stop as soon as the connection or permission changes.
+                repeat(3) { attempt ->
+                    delay(if (attempt == 0) 2500L else REBIND_INTERVAL_MS)
+                    if (!connected || NotifListener.isConnected ||
+                        !com.akira.island.ui.Perms.notifications(this@IslandService)) return@collectLatest
+                    NotifListener.requestReconnect(this@IslandService)
                 }
+            }
         }
         // Телефон заблокировали — отвечать с экрана блокировки нельзя
         scope.launch { IslandBus.locked.collect { if (it) { endTextInput(); scrollToTop?.cancel() } } }
@@ -448,6 +456,10 @@ class IslandService : AccessibilityService() {
                                 },
                                 onIdleNetworkVisible = { NetworkRates.idleVisible.value = it },
                                 rotation = rotation,
+                                onCircleSampler = { third, sampler ->
+                                    if (third) thirdSampler = sampler else circleSampler = sampler
+                                    if (sampler == null) scheduleBackdrop()
+                                },
                                 onBackdropSampler = { sampler ->
                                     backdropSampler = sampler
                                     if (sampler == null) { backdropGeometry = null; scheduleBackdrop() }
@@ -455,7 +467,8 @@ class IslandService : AccessibilityService() {
                                 onBackdropShape = { geometry ->
                                     if (backdropGeometry != geometry) {
                                         backdropGeometry = geometry
-                                        scheduleBackdrop()
+                                        // Already in pre-draw. Do not schedule another frame.
+                                        backdropPending = true
                                     }
                                 },
                             )
@@ -479,6 +492,15 @@ class IslandService : AccessibilityService() {
         val beforeDraw = android.view.ViewTreeObserver.OnPreDrawListener {
             // Sample animated graphics-layer transforms even when content itself is cached.
             backdropSampler?.invoke()
+            if (circleSampler != null || thirdSampler != null || !circleArea.isEmpty || !thirdArea.isEmpty) {
+                val second = circleSampler?.invoke() ?: Rect.Zero
+                val third = thirdSampler?.invoke() ?: Rect.Zero
+                if (second != circleArea || third != thirdArea) {
+                    circleArea = second
+                    thirdArea = third
+                    backdropPending = true
+                }
+            }
             // The liquid banner can outlive the capsule and changes shape before it accepts taps.
             // Its sampler already returns window coordinates, including camera-side rotation.
             if (!backdropClosed && (bannerSampler != null || !bannerArea.isEmpty)) {
@@ -623,6 +645,7 @@ class IslandService : AccessibilityService() {
     private fun requestMotionRate() {
         val s = SettingsRepo.current
         if (Build.VERSION.SDK_INT < 30 || !visible || !IslandBus.screenOn.value || IslandBus.powerSave.value ||
+            (s.collapseOnShade && IslandBus.shadeOpen.value) ||
             s.fxRate != com.akira.island.data.FxRate.MAX || s.reduceEffects ||
             s.expandStyle == com.akira.island.data.ExpandStyle.INSTANT) return
         if (displayParams.preferredRefreshRate == 0f) {
@@ -678,6 +701,7 @@ class IslandService : AccessibilityService() {
         if (!s.enabled || !visible || !IslandBus.screenOn.value || IslandBus.locked.value ||
             IslandBus.powerSave.value || s.reduceEffects) {
             hideBackdrops()
+            return
         }
         if (backdropPending) return
         backdropPending = true
@@ -710,19 +734,19 @@ class IslandService : AccessibilityService() {
                 geometry.topRadius, strengthPercent = s.glassBlurStrength)
         } else backdrop?.hide()
         if (geometry?.usable == true && !IslandBus.expanded.value && !bubble.isEmpty && backdropTransmits(s, card = false)) {
-            val layer = bubbleBackdrop ?: IslandBackdropBlur(this, view).also { bubbleBackdrop = it }
-            val diameter = minOf(bubble.width, bubble.height)
-            val vertical = bubble.height > bubble.width
-            fun renderCircle(blur: IslandBackdropBlur, x: Float, y: Float) {
-                blur.update(android.graphics.Rect(floor(x).toInt(), floor(y).toInt(),
-                    ceil(x + diameter).toInt(), ceil(y + diameter).toInt()), diameter / 2f, true,
-                    strengthPercent = s.glassBlurStrength)
+            fun renderCircle(blur: IslandBackdropBlur?, bounds: Rect): IslandBackdropBlur? {
+                if (bounds.isEmpty) {
+                    blur?.hide()
+                    return blur
+                }
+                val layer = blur ?: IslandBackdropBlur(this, view)
+                layer.update(android.graphics.Rect(ceil(bounds.left).toInt(), ceil(bounds.top).toInt(),
+                    floor(bounds.right).toInt(), floor(bounds.bottom).toInt()), minOf(bounds.width, bounds.height) / 2f,
+                    true, strengthPercent = s.glassBlurStrength)
+                return layer
             }
-            renderCircle(layer, bubble.left, bubble.top)
-            if (maxOf(bubble.width, bubble.height) >= diameter * 2) {
-                val extra = thirdBackdrop ?: IslandBackdropBlur(this, view).also { thirdBackdrop = it }
-                renderCircle(extra, if (vertical) bubble.left else bubble.right - diameter, if (vertical) bubble.bottom - diameter else bubble.top)
-            } else thirdBackdrop?.hide()
+            bubbleBackdrop = renderCircle(bubbleBackdrop, circleArea)
+            thirdBackdrop = renderCircle(thirdBackdrop, thirdArea)
         } else {
             bubbleBackdrop?.hide()
             thirdBackdrop?.hide()
@@ -828,7 +852,8 @@ class IslandService : AccessibilityService() {
     }
 
     private fun onBoundsChanged() {
-        scheduleBackdrop()
+        // Bounds are delivered by Compose during layout. Pre-draw will consume them this frame.
+        if (SettingsRepo.current.usesBackdropBlur) backdropPending = true
         scheduleTouchWindow()
     }
 
@@ -841,6 +866,8 @@ class IslandService : AccessibilityService() {
     }
 
     private val touchOrigin = IntArray(2)
+    private var touchUpdateFailed = false
+    private var bannerUpdateFailed = false
 
     private fun updateTouchWindow() {
         val view = touch ?: return
@@ -866,7 +893,7 @@ class IslandService : AccessibilityService() {
         val h = if (usable) bottom - top else 1
         val flags = if (usable) touchParams.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else touchParams.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        if (touchParams.x == x && touchParams.y == y && touchParams.width == w && touchParams.height == h &&
+        if (!touchUpdateFailed && touchParams.x == x && touchParams.y == y && touchParams.width == w && touchParams.height == h &&
             touchParams.flags == flags
         ) return
         touchParams.x = x
@@ -874,7 +901,11 @@ class IslandService : AccessibilityService() {
         touchParams.width = w
         touchParams.height = h
         touchParams.flags = flags
-        runCatching { wm?.updateViewLayout(view, touchParams) }
+        // A transient WindowManager failure must not make these coordinates
+        // look applied. Retry once next frame, then wait for a real layout change.
+        val retry = !touchUpdateFailed
+        touchUpdateFailed = runCatching { wm?.updateViewLayout(view, touchParams) }.isFailure
+        if (connected && retry && touchUpdateFailed) scheduleTouchWindow()
     }
 
     // Keep the gap beside the neck and the status bar transparent to input.
@@ -883,6 +914,7 @@ class IslandService : AccessibilityService() {
         if (banner.isEmpty || !visible || !IslandBus.screenOn.value) {
             bannerTouch?.let { runCatching { wm?.removeViewImmediate(it) } }
             bannerTouch = null
+            bannerUpdateFailed = false
             return
         }
         val p = bannerParams
@@ -890,7 +922,7 @@ class IslandService : AccessibilityService() {
         val y = origin[1] + banner.top.toInt()
         val w = banner.width.toInt()
         val h = banner.height.toInt()
-        if (bannerTouch != null && x == p.x && y == p.y && w == p.width && h == p.height) return
+        if (!bannerUpdateFailed && bannerTouch != null && x == p.x && y == p.y && w == p.width && h == p.height) return
         p.x = x
         p.y = y
         p.width = w
@@ -898,13 +930,15 @@ class IslandService : AccessibilityService() {
         p.flags = p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         val manager = wm ?: return
         val view = bannerTouch
-        runCatching {
+        val retry = !bannerUpdateFailed
+        bannerUpdateFailed = runCatching {
             if (view == null) {
                 val root = TouchRoot(this, { display }) {}
                 manager.addView(root, p)
                 bannerTouch = root
             } else manager.updateViewLayout(view, p)
-        }
+        }.isFailure
+        if (connected && retry && bannerUpdateFailed) scheduleTouchWindow()
     }
 
     private fun refreshTilt() {
@@ -1022,6 +1056,7 @@ class IslandService : AccessibilityService() {
      * Best effort from the accessible SystemUI tree. Never mistake the lock screen, keyboard or a
      * generic full-screen system window for the shade; OEMs without exposed panel IDs stay unchanged.
      */
+    private val shadeVisibility = ShadeVisibility()
     private var shadeScanPending = false
     private var lastShadeScan = -80L
     private val trailingShadeScan = Runnable {
@@ -1053,11 +1088,13 @@ class IslandService : AccessibilityService() {
         handler.removeCallbacks(trailingShadeScan)
         shadeScanPending = false
         lastShadeScan = now
-        if (keyguard?.isKeyguardLocked == true) {
+        if (!IslandBus.screenOn.value || keyguard?.isKeyguardLocked == true) {
             IslandBus.shadeOpen.value = false
             return
         }
-        val open = runCatching { openWindows.any(::isShadeWindow) }.getOrDefault(false)
+        val detected = runCatching { openWindows.any(::isShadeWindow) }.getOrDefault(false)
+        val open = shadeVisibility.sample(IslandBus.shadeOpen.value, detected)
+        if (shadeVisibility.confirmingClose) deferShadeScan(now)
         if (open != IslandBus.shadeOpen.value) {
             IslandBus.shadeOpen.value = open
             if (open && collapseOnShade) {
@@ -1254,6 +1291,8 @@ class IslandService : AccessibilityService() {
         networkRateMonitor?.stop(); networkRateMonitor = null
         backdropClosed = true
         backdropSampler = null
+        circleSampler = null
+        thirdSampler = null
         bannerSampler = null
         bannerArea = Rect.Zero
         display?.removeCallbacks(backdropUpdate)

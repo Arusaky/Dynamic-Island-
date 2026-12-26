@@ -103,6 +103,18 @@ class MediaMonitor(private val context: Context) {
             source.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
         }.isSuccess
     }
+    // A listener can bind successfully while getActiveSessions or a controller
+    // registration still fails. Coalesce failures into one bounded recovery job.
+    private fun retrySessionScan() {
+        if (!started || retrySessions?.isActive == true) return
+        retrySessions = scope.launch {
+            for (wait in listOf(750L, 2500L, 8000L)) {
+                delay(wait)
+                if (!started || rescan()) break
+            }
+        }
+    }
+
     private val notificationSessions = LinkedHashMap<String, MediaController>()
     private val spotifyNotices = LinkedHashMap<String, SpotifyNotice>()
     private val excludedCaptures = LinkedHashMap<String, String>()
@@ -134,7 +146,10 @@ class MediaMonitor(private val context: Context) {
     }
 
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { list ->
-        if (started) bind((list.orEmpty() + notificationSessions.values).distinctBy { it.sessionToken })
+        if (started) {
+            if (list == null) retrySessionScan()
+            else bind(list + notificationSessions.values)
+        }
     }
 
     fun start() {
@@ -153,13 +168,7 @@ class MediaMonitor(private val context: Context) {
         scope.launch { TrackRhythm.monitor() }
         // Listener access may still be settling immediately after a service reconnect.
         subscribeSessions()
-        if (!observingSessions) retrySessions = scope.launch {
-            for (wait in listOf(750L, 2500L, 8000L)) {
-                delay(wait)
-                if (!started || observingSessions) break
-                rescan()
-            }
-        }
+        if (!observingSessions) retrySessionScan()
         // Notification listeners can reconnect after OEM battery restrictions; refresh on wake too.
         scope.launch {
             IslandBus.screenOn.collect { on ->
@@ -249,16 +258,19 @@ class MediaMonitor(private val context: Context) {
         else if (hadSpotifyAction) refresh()
     }
 
-    private fun rescan() {
-        if (!started) return
+    private fun rescan(): Boolean {
+        if (!started) return false
         subscribeSessions()
         // A failed Binder query is not an authoritative empty session list.
-        val listed = runCatching { manager?.getActiveSessions(component).orEmpty() }
-            .getOrElse { bound.map { it.first } }
-        bind((listed + notificationSessions.values).distinctBy { it.sessionToken })
+        val listed = runCatching { manager?.getActiveSessions(component) }.getOrNull()
+        val registered = bind((listed ?: bound.map { it.first }) + notificationSessions.values)
+        val ready = listed != null && registered && observingSessions
+        if (!ready) retrySessionScan()
+        return ready
     }
 
-    private fun bind(list: List<MediaController>) {
+    private fun bind(list: List<MediaController>): Boolean {
+        var registered = true
         val previous = bound.associateBy { it.first.sessionToken }.toMutableMap()
         val next = ArrayList<Pair<MediaController, MediaController.Callback>>()
         list.distinctBy { it.sessionToken }.forEach { c ->
@@ -271,19 +283,25 @@ class MediaMonitor(private val context: Context) {
                 override fun onPlaybackStateChanged(state: PlaybackState?) = queueRefresh()
                 override fun onMetadataChanged(metadata: MediaMetadata?) = queueRefresh()
                 override fun onSessionDestroyed() {
-                    if (!started) return
+                    if (!started || bound.none { it.second === this }) return
+                    val wasCurrent = current?.sessionToken == c.sessionToken
                     notificationSessions.entries.removeAll { it.value.sessionToken == c.sessionToken }
                     spotifyNotices.entries.removeAll { it.value.session == c.sessionToken }
                     val remaining = bound.map { it.first }.filter { it.sessionToken != c.sessionToken }
                     bind(remaining)
+                    // Some background players replace a token before notifying the listener.
+                    if (wasCurrent) retrySessionScan()
                 }
             }
             if (runCatching { c.registerCallback(cb, handler) }.isSuccess) next += c to cb
+            else registered = false
         }
         previous.values.forEach { (controller, callback) -> runCatching { controller.unregisterCallback(callback) } }
         bound.clear()
         bound.addAll(next)
         refresh()
+        if (!registered) retrySessionScan()
+        return registered
     }
 
     private fun unbindAll() {
@@ -392,13 +410,10 @@ class MediaMonitor(private val context: Context) {
         }.getOrNull()
         // Keep the current artwork visible until the next available cover has been decoded.
         val previousArtwork = prev?.takeIf { sameSession && (art != null || sameTrack && decodedArtworkKey == key) }
-        val position = state?.position?.coerceAtLeast(0L) ?: 0L
         val now = SystemClock.elapsedRealtime()
         val speed = state?.playbackSpeed?.takeIf { it > 0f && it.isFinite() } ?: 1f
-        val positionedAt = playbackSampleTime(now, state?.lastPositionUpdateTime, prev?.takeIf {
-            sameSession && sameTrack && it.playing == playing && it.loading == loading &&
-                it.positionMs == position && it.speed == speed
-        }?.positionTime)
+        val (position, positionedAt) = playbackAnchor(now, state?.position, state?.lastPositionUpdateTime,
+            prev?.takeIf { sameSession && sameTrack }, playing, loading, speed)
 
         val (like, dislike) = if (chosen.packageName == SPOTIFY_PACKAGE) {
             // Bind the notification now, even when the session action takes precedence.
@@ -648,7 +663,15 @@ class MediaMonitor(private val context: Context) {
         lyricsJob = scope.launch {
             // Телефон в кармане — текст никто не увидит: ищем, когда включат экран, и только для текущего трека
             if (!IslandBus.screenOn.value) IslandBus.screenOn.first { it }
-            val found = LyricsRepo.find(m.title, m.artist, m.album, m.durationMs)
+            suspend fun lookup(retry: Boolean): FoundLyrics? = try {
+                LyricsRepo.find(m.title, m.artist, m.album, m.durationMs, refreshUnsynced = retry)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // A failed optional lookup must not bring down media and notifications.
+                null
+            }
+            val found = lookup(false)
             currentCoroutineContext().ensureActive()
             if (!publishLyrics(found) || found?.synced == true || lyricsRetriedRequest == request) return@launch
 
@@ -666,7 +689,7 @@ class MediaMonitor(private val context: Context) {
             if (lyricsRequest != request || !SettingsRepo.current.lyricsEnabled) return@launch
             lyricsRetriedRequest = request
             if (found == null) IslandBus.lyricsStatus.value = m.key to LyricsStatus.LOADING
-            val retried = LyricsRepo.find(m.title, m.artist, m.album, m.durationMs, refreshUnsynced = true)
+            val retried = lookup(true)
             currentCoroutineContext().ensureActive()
             if (retried != null || found == null) publishLyrics(retried)
         }

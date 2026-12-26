@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
+import com.akira.island.core.AlarmInfo
 import com.akira.island.core.BatteryInfo
 import com.akira.island.core.IslandBus
 import com.akira.island.core.TimerState
@@ -63,6 +64,50 @@ class VisualRefinementDeviceTest {
                 assertEquals(body.center.y, bubble.center.y, 1f)
             }
         }
+    }
+
+    @Test fun bothCircleSamplersMatchVisibleBoundsAndDisposeIndependently() {
+        val a = Act.ChargingA(BatteryInfo(62, true))
+        val b = Act.TimerA(TimerState(60000, android.os.SystemClock.elapsedRealtime() + 60000, id = "timer"))
+        val c = Act.AlarmA(AlarmInfo(System.currentTimeMillis() + 3600000, null, null))
+        val settings = mutableStateOf(IslandSettings(bubble = true, thirdActivity = true, liquidGlass = true,
+            width = 50, height = 36, bubbleScale = 65, thirdScale = 130, expandStyle = ExpandStyle.INSTANT))
+        var second: (() -> Rect)? = null
+        var third: (() -> Rect)? = null
+        var touch = Rect.Zero
+        compose.runOnUiThread { compose.activity.setContent { IslandTheme {
+            val s = settings.value
+            CompositionLocalProvider(LocalActivities provides listOf(a, b, c)) {
+                IslandRow(rememberUpdatedState(miniDiameter(a, s) + 6.dp), s, a, false, null, BatteryInfo(), true, b, false,
+                    {}, { touch = it }, onCircleSampler = { extra, read -> if (extra) third = read else second = read })
+            }
+        } } }
+        fun checkCircles(left: Boolean) {
+            compose.waitForIdle()
+            compose.runOnIdle {
+                val two = requireNotNull(second).invoke()
+                val three = requireNotNull(third).invoke()
+                assertFalse(two.isEmpty)
+                assertFalse(three.isEmpty)
+                assertEquals(two.height, two.width, 1f)
+                assertEquals(three.height, three.width, 1f)
+                assertEquals(two.center.y, three.center.y, 1f)
+                assertEquals(two.height * 2f, three.height, 2f)
+                assertTrue(if (left) three.right < two.left else two.right < three.left)
+                assertEquals(touch.left, minOf(two.left, three.left), 1f)
+                assertEquals(touch.right, maxOf(two.right, three.right), 1f)
+            }
+        }
+        checkCircles(false)
+        compose.runOnIdle { settings.value = settings.value.copy(bubbleSide = BubbleSide.LEFT) }
+        checkCircles(true)
+        compose.runOnIdle { settings.value = settings.value.copy(thirdActivity = false) }
+        compose.runOnIdle {
+            assertNull(third)
+            assertNotNull(second)
+            settings.value = settings.value.copy(liquidGlass = false, frostedGlass = false)
+        }
+        compose.runOnIdle { assertNull(second) }
     }
 
     @Test fun pinnedRowIsInsideTheSummaryWithoutAnExtraPopup() {

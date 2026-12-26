@@ -39,7 +39,8 @@ data class MediaInfo(
     internal val hasPlaybackPosition: Boolean get() = positionMs >= 0L
 
     fun positionAt(now: Long): Long {
-        val p = if (playing) positionMs + ((now - positionTime) * speed).toLong() else positionMs
+        if (!hasPlaybackPosition) return 0L
+        val p = if (playing) positionMs + ((now - positionTime).coerceAtLeast(0L) * speed).toLong() else positionMs
         return if (durationMs > 0) p.coerceIn(0, durationMs) else p.coerceAtLeast(0)
     }
 }

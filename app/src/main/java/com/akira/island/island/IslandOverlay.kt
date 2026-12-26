@@ -216,6 +216,7 @@ fun IslandOverlay(
     onIdleNetworkVisible: ((Boolean) -> Unit)? = null,
     rotation: Int = 0,
     onIslandVisible: ((Boolean) -> Unit)? = null,
+    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)? = null,
 ) {
     val saved by SettingsRepo.state.collectAsState()
     val powerSave by IslandBus.powerSave.collectAsState()
@@ -605,7 +606,7 @@ fun IslandOverlay(
                 }) {
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
                 IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
-                    onBody, onBubble, onBackdropShape, onBackdropSampler, rotation)
+                    onBody, onBubble, onBackdropShape, onBackdropSampler, rotation, onCircleSampler = onCircleSampler)
             }
         }
         if (s.sensorStatus && s.enabled && screenOn && rotation == 0 && !LocalIslandPreview.current) {
@@ -668,6 +669,7 @@ internal fun IslandRow(
     onBackdropSampler: (((() -> Unit)?) -> Unit)? = null,
     rotation: Int = 0,
     fixedViewport: Boolean = false,
+    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)? = null,
 ) {
     val compactWidth = remember { mutableIntStateOf(0) }
     val wrapPreview = LocalIslandPreview.current && !fixedViewport
@@ -700,7 +702,7 @@ internal fun IslandRow(
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
-            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, thirdDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
+            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, thirdDiameter, onBubbleBounds, left, third.takeIf { fitsThird }, onCircleSampler)
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow,
                 paired = paired, compactBubbleSpace = if (reserveBubble) bubbleDiameter + 6.dp else 0.dp)
@@ -786,7 +788,9 @@ internal fun islandPlacement(
 }
 
 @Composable
-private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, thirdDiameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?) {
+private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, thirdDiameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?,
+    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)?) {
+    val sampler = onCircleSampler.takeIf { visible && s.usesBackdropBlur }
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
     Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
@@ -808,9 +812,9 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter:
             if (act != null) Row(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter) } }
-                androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter) } }
-                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter) } }
+                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, sampler) } }
+                androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter, false, sampler) } }
+                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, sampler) } }
             }
         }
     }
@@ -1011,9 +1015,13 @@ internal fun IslandBody(
             }
         }
     }
-    DisposableEffect(onBackdropSampler, s.usesBackdropBlur, s.notch, s.notchTopRadius, large, calibrating, egg, preview, backdropDensity) {
-        onBackdropSampler?.invoke { reportBackdrop() }
-        onDispose { onBackdropSampler?.invoke(null) }
+    val trackBackdrop = s.usesBackdropBlur && !preview && onBackdropShape != null
+    if (trackBackdrop && onBackdropSampler != null) {
+        DisposableEffect(onBackdropSampler, onBackdropShape, s.notch, s.notchTopRadius, large, calibrating, egg, backdropDensity) {
+            reportedBackdrop[0] = null
+            onBackdropSampler { reportBackdrop() }
+            onDispose { onBackdropSampler(null) }
+        }
     }
     Box(
         Modifier
@@ -1035,8 +1043,12 @@ internal fun IslandBody(
                     transformOrigin = TransformOrigin(.5f, if (s.notch) 0f else (h.toPx() / (2 * size.height)).coerceIn(0f, .5f))
                 }
             }
-            .onGloballyPositioned { backdropCoordinates[0] = it; reportBackdrop() }
-            .then(if (s.usesBackdropBlur && !preview && onBackdropShape != null) Modifier.drawWithContent {
+            .then(if (trackBackdrop) Modifier.onGloballyPositioned {
+                backdropCoordinates[0] = it
+                // Also seed the first contour for hosts before their first pre-draw callback.
+                if (onBackdropSampler == null || reportedBackdrop[0] == null) reportBackdrop()
+            } else Modifier)
+            .then(if (trackBackdrop && onBackdropSampler == null) Modifier.drawWithContent {
                 reportBackdrop()
                 drawContent()
             } else Modifier)
@@ -1561,7 +1573,18 @@ private fun glowBreath(timeMs: Long): Float =
     0.85f + 0.15f * kotlin.math.sin(2 * Math.PI * (timeMs % 3_200L) / 3_200.0).toFloat()
 
 @Composable
-private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
+private fun BubbleContent(act: Act, s: IslandSettings, h: Dp, third: Boolean,
+    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)?) {
+    // Sample each drawn circle independently. The row also contains the gap and
+    // can be mirrored or rotated, and the two diameters need not be equal.
+    val trackCircle = if (onCircleSampler != null) {
+        val coords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+        DisposableEffect(onCircleSampler, third) {
+            onCircleSampler(third) { coords[0]?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero }
+            onDispose { onCircleSampler(third, null) }
+        }
+        Modifier.onGloballyPositioned { coords[0] = it }
+    } else Modifier
     val haptic = rememberHaptic()
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
@@ -1577,6 +1600,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     Box(
         Modifier
             .size(h)
+            .then(trackCircle)
             .semantics { contentDescription = description }
             .islandSurface(s, false, CircleShape, act.surfaceAccent(), tilt = { previewTilt ?: tilt.value })
             .then(wave)

@@ -63,6 +63,7 @@ class NotifListener : NotificationListenerService() {
         handler.removeCallbacks(reconnect)
         reconnectAttempts = 0
         connected = this
+        connectionState.value = true
         KeepAliveService.recoverIfNeeded(this)
         media?.stop()
         media = MediaMonitor(applicationContext).also { it.start() }
@@ -106,6 +107,8 @@ class NotifListener : NotificationListenerService() {
             IslandBus.progress.value = emptyMap()
             if (IslandBus.notice.value?.live != null) IslandBus.notice.value = null
             connected = null
+            connectionState.value = false
+            Messages.listenerGone()
             IslandBus.listenerGone()
         }
         media?.stop()
@@ -132,6 +135,8 @@ class NotifListener : NotificationListenerService() {
 
     companion object {
         @Volatile private var connected: NotifListener? = null
+        private val connectionState = MutableStateFlow(false)
+        internal val connection = connectionState.asStateFlow()
         private var disconnectedBadges = emptySet<String>()
         private var lastReconnectAt = -REBIND_INTERVAL_MS
 
@@ -247,6 +252,10 @@ class NotifListener : NotificationListenerService() {
         }
         pendingSummaries[key] = task
         handler.postDelayed(task, 350L)
+    }
+
+    override fun onNotificationRankingUpdate(rankingMap: RankingMap) {
+        if (connected === this) Messages.rankingChanged(rankingMap)
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {

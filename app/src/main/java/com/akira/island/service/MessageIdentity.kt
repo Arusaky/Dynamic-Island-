@@ -32,6 +32,11 @@ internal class MessageDeduplicator(private val limit: Int = 200) {
     }
 
     fun forget(key: String) { byKey.remove(key) }
+
+    /** The actionable child takes over from a temporary, non-actionable group summary. */
+    fun retireSummary(key: String, pkg: String) {
+        byKey.remove(key)?.let { events.remove(pkg to it) }
+    }
 }
 
 internal data class HistoryLine(val time: Long, val sender: String, val text: String)

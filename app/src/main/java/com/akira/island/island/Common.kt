@@ -96,6 +96,8 @@ import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.TouchStrength
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import androidx.lifecycle.lifecycleScope
 import kotlin.math.pow
 import kotlin.math.sqrt
 import kotlinx.coroutines.launch
@@ -224,7 +226,8 @@ fun rememberHaptic(kind: HapticKind = HapticKind.TAP): () -> Unit {
     val view = LocalView.current
     val context = LocalContext.current
     val preview = LocalIslandPreview.current
-    return remember(view, context, preview, kind) {
+    val owner = LocalLifecycleOwner.current
+    return remember(view, context, preview, kind, owner) {
         {
             val strength = kind.strength(SettingsRepo.current)
             if (!preview && strength != TouchStrength.OFF) {
@@ -236,34 +239,37 @@ fun rememberHaptic(kind: HapticKind = HapticKind.TAP): () -> Unit {
                             HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
                     })
                 }.getOrDefault(false)
-                val systemHaptics = !performed && runCatching {
-                    Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
-                }.getOrDefault(false)
-                if (!performed && systemHaptics) {
-                    // Some overlay windows cannot request view haptics; use the public vibrator API as a fallback.
-                    runCatching {
-                        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            context.getSystemService(VibratorManager::class.java)?.defaultVibrator
-                        } else {
-                            @Suppress("DEPRECATION")
-                            context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-                        }
-                        if (vibrator?.hasVibrator() == true) {
-                            val click = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                                VibrationEffect.createPredefined(when (strength) {
-                                    TouchStrength.LIGHT -> VibrationEffect.EFFECT_TICK
-                                    TouchStrength.STRONG -> VibrationEffect.EFFECT_HEAVY_CLICK
-                                    else -> VibrationEffect.EFFECT_CLICK
-                                })
-                            else when (strength) {
-                                TouchStrength.LIGHT -> VibrationEffect.createOneShot(7, 64)
-                                TouchStrength.STRONG -> VibrationEffect.createOneShot(20, 220)
-                                else -> VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                // The fallback crosses Binder several times on some overlay windows.
+                // Keep it off the gesture thread and discard stale feedback after a stall.
+                if (!performed) {
+                    val pressedAt = SystemClock.uptimeMillis()
+                    owner.lifecycleScope.launch(Dispatchers.IO) {
+                        runCatching {
+                            if (Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 0)
+                                return@runCatching
+                            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+                            } else {
+                                @Suppress("DEPRECATION")
+                                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                             }
-                            if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(click,
-                                android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
-                            else vibrator.vibrate(click, android.media.AudioAttributes.Builder()
-                                .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+                            if (vibrator?.hasVibrator() == true && SystemClock.uptimeMillis() - pressedAt < 100L) {
+                                val click = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                                    VibrationEffect.createPredefined(when (strength) {
+                                        TouchStrength.LIGHT -> VibrationEffect.EFFECT_TICK
+                                        TouchStrength.STRONG -> VibrationEffect.EFFECT_HEAVY_CLICK
+                                        else -> VibrationEffect.EFFECT_CLICK
+                                    })
+                                else when (strength) {
+                                    TouchStrength.LIGHT -> VibrationEffect.createOneShot(7, 64)
+                                    TouchStrength.STRONG -> VibrationEffect.createOneShot(20, 220)
+                                    else -> VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                                }
+                                if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(click,
+                                    android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
+                                else vibrator.vibrate(click, android.media.AudioAttributes.Builder()
+                                    .setUsage(android.media.AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).build())
+                            }
                         }
                     }
                 }

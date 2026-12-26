@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,6 +53,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.akira.island.core.AlarmInfo
+import com.akira.island.core.IslandBus
 import com.akira.island.core.Controls
 import com.akira.island.core.Lang
 import com.akira.island.core.Notice
@@ -62,6 +64,7 @@ import com.akira.island.data.IslandSettings
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 import kotlin.math.cos
 import kotlin.math.roundToLong
 import kotlin.math.sin
@@ -137,6 +140,25 @@ private fun dayAngle(t: Long): Float {
     return minutes / 1440f * 360f - 90f
 }
 
+/** The hand belongs at the local wall time, even across a daylight-saving
+ * change. The remaining sleep duration still uses actual elapsed milliseconds. */
+internal fun alarmSweep(now: Long, triggerAt: Long, zone: TimeZone): Float {
+    if (triggerAt <= now) return 0f
+    val localSpan = triggerAt - now + (zone.getOffset(triggerAt) - zone.getOffset(now))
+    val dial = if (localSpan < 0L) localSpan + DAY else localSpan
+    return dial.coerceIn(0, DAY - 1) / DAY.toFloat() * 360f
+}
+
+// Android can change the time zone without changing the alarm's epoch time.
+// Observe the revision inside the time label too, including the compact slot.
+@Composable
+private fun alarmLabel(context: Context, triggerAt: Long): String {
+    val revision = IslandBus.screenWakeRevision.collectAsState().value
+    return remember(context, triggerAt, revision, androidx.compose.ui.platform.LocalConfiguration.current) {
+        wakeTime(context, triggerAt)
+    }
+}
+
 /** Открыть будильники: экран, который дало приложение «Часы», иначе само приложение. */
 fun openAlarm(context: Context, a: AlarmInfo) {
     if (Controls.send(context, a.show)) {
@@ -154,9 +176,10 @@ fun openAlarm(context: Context, a: AlarmInfo) {
 @Composable
 fun SleepDial(now: Long, triggerAt: Long, modifier: Modifier = Modifier, compact: Boolean = false, animate: Boolean = true) {
     val left = (triggerAt - now).coerceIn(0, DAY - 1)
-    val target = left / DAY.toFloat() * 360f
+    val revision = IslandBus.screenWakeRevision.collectAsState().value
+    val target = remember(now, triggerAt, revision) { alarmSweep(now, triggerAt, TimeZone.getDefault()) }
     val sweep = remember { Animatable(if (animate) 0f else target) }
-    LaunchedEffect(target) {
+    LaunchedEffect(target, animate) {
         if (animate) sweep.animateTo(target, spring(dampingRatio = 0.85f, stiffness = 90f)) else sweep.snapTo(target)
     }
     // В капсуле циферблат висит часами — там свечение ровное, чтобы не перерисовывать остров каждый кадр
@@ -251,7 +274,7 @@ fun AlarmCompact(a: AlarmInfo, s: IslandSettings) {
                 modifier = Modifier.size(h * if (wake) 0.44f else 0.5f))
         },
         right = {
-            Text(clockText(wakeTime(context, a.triggerAt), 16.sp), color = AlarmTint, fontSize = 16.sp, style = Digits, maxLines = 1,
+            Text(clockText(alarmLabel(context, a.triggerAt), 16.sp), color = AlarmTint, fontSize = 16.sp, style = Digits, maxLines = 1,
                 softWrap = false)
         },
     )
@@ -274,7 +297,7 @@ fun AlarmExpanded(a: AlarmInfo, s: IslandSettings) {
             Text("${if (wake) tr("Подъём", "Wake up") else tr("Будильник", "Alarm")} · ${alarmDay(a.triggerAt, now)}",
                 color = Dim, fontSize = 14.sp, maxLines = 1)
             BoxWithConstraints {
-                val time = wakeTime(context, a.triggerAt)
+                val time = alarmLabel(context, a.triggerAt)
                 val widthInEm = 2.6f + (time.length - 5).coerceAtLeast(0) * 0.35f
                 val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
                 val size = (maxWidth.value / widthInEm / scale).coerceIn(16f, 44f).sp
@@ -313,7 +336,7 @@ fun AlarmBanner(n: Notice, a: AlarmInfo, s: IslandSettings, wideWidth: Dp) {
             Spacer(Modifier.width(10.dp))
             Column {
                 Text(if (wake) tr("Подъём", "Wake up") else tr("Будильник", "Alarm"), color = Dim, fontSize = 12.sp, maxLines = 1)
-                Text(clockText(wakeTime(context, a.triggerAt), 20.sp), color = Color.White, fontSize = 20.sp, style = Digits, maxLines = 1)
+                Text(clockText(alarmLabel(context, a.triggerAt), 20.sp), color = Color.White, fontSize = 20.sp, style = Digits, maxLines = 1)
             }
         }
         Spacer(Modifier.width(compactGap(s)))

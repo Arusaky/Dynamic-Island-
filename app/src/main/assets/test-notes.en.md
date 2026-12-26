@@ -1,5 +1,9 @@
 ## New in this test build
 
+• The island waits for the shade to finish closing. Blur follows each bubble independently. Gestures do less work on the main thread.
+• The player checks for a replacement session after a disconnect. Lyrics keep their place when a player briefly stops reporting progress.
+• Improved notification service and Face Unlock reconnection. Incoming messages replace temporary group summaries in the island.
+• The alarm dial accounts for daylight saving time changes. Android alarms stay untouched.
 • Swipe up to scroll a long conversation. The island uses conversation history supplied by Android and restores unread badges when the notification listener reconnects.
 • The player retries failed media session connections. Synced lyrics update more frequently with reduced effects enabled.
 • You can keep contacts and weather location out of backups. Payment screen detection has also been refined.

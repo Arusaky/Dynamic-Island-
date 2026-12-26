@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -57,10 +58,13 @@ internal fun SmoothKaraokeText(
         if (!current) return@LaunchedEffect // Keep the outgoing line's own last illumination.
         val animate = wave && animateLyricSweep(previousPosition[0], positionMs, playing)
         previousPosition[0] = positionMs
-        if (animate) progress.animateTo(fraction, tween(100, easing = LinearEasing)) else progress.snapTo(fraction)
+        if (animate) progress.animateTo(fraction, tween(64, easing = LinearEasing)) else progress.snapTo(fraction)
     }
     val mask = remember { LyricSweepMask() }
-    if (settings.lyricsScroll) {
+    // A malformed LRC can put an entire song on one line. Avoid allocating
+    // an unbounded offscreen texture for it. Keep the bounded two-line renderer.
+    val glyphPx = with(LocalDensity.current) { 14.5.sp.toPx() }
+    if (settings.lyricsScroll && text.length * glyphPx <= 4096f) {
         // Даже без заливки («Уменьшить эффекты») строка следует за пением, только без плавности
         val follow = { if (wave) progress.value else lyricSweepFraction(positionMs, startMs, endMs) }
         ScrollingKaraokeLine(text, wave, mask, progress::value, follow)
@@ -116,6 +120,7 @@ private fun ScrollingKaraokeLine(
                 if (room <= 0f) return@drawWithContent
                 val shift = offset()
                 val fade = 18.dp.toPx().coerceAtMost(size.width / 4)
+                if (fade <= 0f) return@drawWithContent
                 // Скрытый текст — за начальным краем, когда строка сдвинулась, и за дальним, пока она не кончилась
                 val hiddenStart = shift > 0.5f
                 val hiddenEnd = shift < room - 0.5f
