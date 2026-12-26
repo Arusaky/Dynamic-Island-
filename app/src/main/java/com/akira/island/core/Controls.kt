@@ -141,7 +141,8 @@ object Controls {
     private fun MediaController.tryCustomTransport(state: PlaybackState?, action: Long): Boolean {
         if (state == null || state.actions and action != 0L) return false
         val id = customTransportId(state.actions, action, state.customActions.orEmpty().map { it.action }) ?: return false
-        return runCatching { transportControls.sendCustomAction(id, null) }.isSuccess
+        val custom = state.customActions.singleOrNull { it.action == id } ?: return false
+        return runCatching { transportControls.sendCustomAction(custom, custom.extras) }.isSuccess
     }
 
     private fun MediaController.dispatchMediaPress(key: Int): Boolean {
@@ -156,7 +157,11 @@ object Controls {
 
     fun seekTo(ms: Long, pkg: String? = null, token: MediaSession.Token? = null) {
         val controller = commandTarget(tr("Перемотка", "Seek"), pkg, token) ?: return
-        runCatching { controller.transportControls.seekTo(ms) }
+        runCatching {
+            val state = controller.playbackState ?: return
+            if (state.actions and PlaybackState.ACTION_SEEK_TO == 0L) return
+            controller.transportControls.seekTo(ms.coerceAtLeast(0L))
+        }
     }
 
     // Таймер
@@ -232,8 +237,10 @@ object Controls {
 
     internal fun openNotice(context: Context, notice: Notice) {
         val message = notice.message ?: return
-        if (IslandBus.notice.value?.id != notice.id || !openNotificationTarget(context, message.intent, message.pkg)) return
-        if (IslandBus.notice.value?.id == notice.id) {
+        if (IslandBus.notice.value?.deliveryId != notice.deliveryId || !openNotificationTarget(context, message.intent, message.pkg)) return
+        if (IslandBus.notice.value?.deliveryId == notice.deliveryId) {
+            com.akira.island.service.Inbox.remove(message.key)
+            IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == message.key }
             IslandBus.messageDetail.value = false
             IslandBus.noticeHold.value = false
             IslandBus.notice.value = null

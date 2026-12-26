@@ -47,7 +47,7 @@ object ExtrasRepo {
     fun init(context: Context) {
         if (prefs != null) return
         prefs = context.applicationContext.getSharedPreferences("island_extras", Context.MODE_PRIVATE)
-        prefs?.getString("settings", null)?.let { raw ->
+        runCatching { prefs?.getString("settings", null) }.getOrNull()?.let { raw ->
             runCatching { json.decodeFromString<ExtraSettings>(raw) }.onSuccess { state.value = it }
         }
     }

@@ -1163,5 +1163,10 @@
   "Light": "Легкий",
   "Normal": "Звичайний",
   "Strong": "Сильний",
-  " min": " хв"
+  " min": " хв",
+  "Personal data": "Особисті дані",
+  "Include contacts and weather location? Anyone with the file can read them.": "Додати контакти й місце для прогнозу погоди? Їх зможе прочитати кожен, хто має файл.",
+  "Exclude personal data": "Без особистих даних",
+  "Include in backup": "Додати до копії",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Контакти й місце для прогнозу погоди залишаться без змін. Інші налаштування буде замінено."
 }

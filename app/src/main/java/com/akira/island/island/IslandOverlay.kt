@@ -1237,6 +1237,7 @@ internal fun IslandBody(
                 Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
             val contentMotion = when {
                 opening != null -> liquidFlow(frame.expanded, opening, viewport, jelly.asState(), s,
+                    resizingNotch = frames.currentState.expanded != frames.targetState.expanded,
                     alignCover = act is Act.MediaA && !frame.paired && rotation == 0 && !s.activityQueue)
                 frames.currentState.expanded && frames.targetState.expanded -> Modifier
                 s.softExpansion && (frames.currentState.expanded || frames.targetState.expanded) -> Modifier
@@ -1362,7 +1363,7 @@ private fun AnimatedVisibilityScope.classicFlow(s: IslandSettings): Modifier {
 @Composable
 private fun AnimatedVisibilityScope.liquidFlow(
     card: Boolean, opening: State<Float>, viewport: State<IntSize>, jelly: State<Float>,
-    s: IslandSettings, alignCover: Boolean,
+    s: IslandSettings, alignCover: Boolean, resizingNotch: Boolean,
 ): Modifier {
     val blurCache = remember { BlurEffectCache() }
     val leading = if (LocalLayoutDirection.current == LayoutDirection.Rtl) 1f else -1f
@@ -1373,7 +1374,9 @@ private fun AnimatedVisibilityScope.liquidFlow(
     return Modifier.graphicsLayer {
         val box = viewport.value
         val open = opening.value.coerceIn(0f, 1f)
-        val ink = liquidInk(card, open, presence.value, s.notch)
+        // During a notch collapse, presence and open are separate springs. Fading
+        // the compact glyphs twice leaves a dim frame, especially on reversal.
+        val ink = liquidInk(card, open, if (s.notch && resizingNotch) 1f else presence.value, s.notch)
         // The small glyphs follow the growing capsule, then give way to a uniformly
         // scaled card. Keep spare height balanced around the controls on rebound.
         // The surface can stretch, but a round button should stay round.
@@ -1432,8 +1435,11 @@ internal fun openBadge(context: Context, act: Act.InboxA) {
     val settings = SettingsRepo.current
     if (!IslandBus.locked.value && !IslandBus.keyguard.value && settings.cardMessages && settings.unreadBadge &&
         settings.msgAppRules[latest.pkg] != com.akira.island.data.AppRule.NEVER &&
-        com.akira.island.service.NotifListener.isConnected && IslandBus.unread.value.any { it.key == latest.key }) {
-        Controls.openNotificationTarget(context, latest.intent, latest.pkg)
+        com.akira.island.service.NotifListener.isConnected && IslandBus.unread.value.any { it === latest }) {
+        if (Controls.openNotificationTarget(context, latest.intent, latest.pkg)) {
+            com.akira.island.service.Inbox.clearVisible(listOf(latest))
+            Controls.collapse()
+        }
     }
 }
 
@@ -1494,7 +1500,7 @@ internal fun handleMessageTap(context: Context, notice: Notice, action: TapActio
     if (IslandBus.locked.value || IslandBus.keyguard.value || IslandBus.reply.value != null) return
     val current = IslandBus.notice.value ?: return
     val message = current.message ?: return
-    if (current.id != notice.id || message.key != notice.message?.key) return
+    if (current.id != notice.id || current.deliveryId != notice.deliveryId || message.key != notice.message?.key) return
     when (action) {
         TapAction.EXPAND -> if (IslandBus.messageDetail.value) Controls.openNotice(context, current)
             else IslandBus.messageDetail.value = true

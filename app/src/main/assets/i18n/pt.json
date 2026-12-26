@@ -999,5 +999,10 @@
   "Light": "Leve",
   "Normal": "Normal",
   "Strong": "Forte",
-  " min": " min"
+  " min": " min",
+  "Personal data": "Dados pessoais",
+  "Include contacts and weather location? Anyone with the file can read them.": "Incluir contatos e localização da previsão do tempo? Quem tiver o arquivo poderá ver esses dados.",
+  "Exclude personal data": "Excluir dados pessoais",
+  "Include in backup": "Incluir na cópia",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Os contatos e a localização da previsão do tempo serão mantidos. Os outros ajustes serão substituídos."
 }

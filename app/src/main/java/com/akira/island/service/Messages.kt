@@ -55,14 +55,44 @@ object Messages {
         "location_sharing",
     )
 
-    fun maybeShow(service: NotificationListenerService, sbn: StatusBarNotification, appName: String) {
+    // A summary is useful only when Android supplies actual chat messages and no child
+    // notification can represent this conversation. Never expose group-wide actions.
+    internal fun standaloneChat(sbn: StatusBarNotification, active: Array<StatusBarNotification>): Boolean {
+        val n = sbn.notification
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY == 0 || n.category != Notification.CATEGORY_MESSAGE ||
+            sbn.user != android.os.Process.myUserHandle() || sbn.isOngoing) return false
+        @Suppress("DEPRECATION")
+        if (n.extras.getParcelableArray(Notification.EXTRA_MESSAGES).isNullOrEmpty()) return false
+        return active.none { it.key != sbn.key && it.groupKey == sbn.groupKey &&
+            it.packageName == sbn.packageName && it.user == sbn.user }
+    }
+
+    internal fun restoreBadge(service: NotificationListenerService, sbn: StatusBarNotification,
+        active: Array<StatusBarNotification>): com.akira.island.core.InboxItem? {
+        val s = SettingsRepo.current
+        val n = sbn.notification
+        val pkg = sbn.packageName
+        val summary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        if (summary && !standaloneChat(sbn, active)) return null
+        if (!s.enabled || !s.cardMessages || !s.unreadBadge || s.msgAppRules[pkg] == AppRule.NEVER ||
+            sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0 ||
+            n.category in skipCategories || ownLastMessage(n.extras)) return null
+        val rank = NotificationListenerService.Ranking()
+        if (service.currentRanking?.getRanking(sbn.key, rank) == true &&
+            (!rank.matchesInterruptionFilter() || !allowsMessageImportance(rank.importance, s.msgQuiet, s.msgAppRules[pkg] == AppRule.ALWAYS))) return null
+        val app = NotificationParser.appLabel(service, pkg)
+        return com.akira.island.core.InboxItem(sbn.key, pkg, app, app, "", null,
+            NotificationIcons.load(service, pkg), n.contentIntent, sbn.postTime, true, clearable = !summary && sbn.isClearable)
+    }
+
+    fun maybeShow(service: NotificationListenerService, sbn: StatusBarNotification, appName: String, standalone: Boolean = false) {
         val s = SettingsRepo.current
         if (!s.cardMessages || !s.enabled) return
         val n = sbn.notification ?: return
         val pkg = sbn.packageName
-        // Постоянные, служебные и сводки групп — не сообщения: их не показываем и в диагностику не пишем
+        // Ignore ongoing entries, foreground services and summaries with child notifications.
         if (sbn.isOngoing) return
-        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (!standalone && n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         if (n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0) return
         NotifApps.seen(service, pkg, appName)
         val rule = s.msgAppRules[pkg]
@@ -132,7 +162,7 @@ object Messages {
             n.getLargeIcon()?.loadDrawable(service)?.toBitmap(128, 128)?.asImageBitmap()
         }.getOrNull()
         val canAct = s.messageStyle != com.akira.island.data.MessageStyle.MILK || SourceActions.eligible(sbn)
-        val actions = if (s.msgActions && canAct) buttons(n) else emptyList()
+        val actions = if (!standalone && s.msgActions && canAct) buttons(n) else emptyList()
         val message = AppMessage(
             key = sbn.key,
             pkg = sbn.packageName,
@@ -146,7 +176,7 @@ object Messages {
             accent = if (s.accentMode == AccentMode.ADAPTIVE) accentOf(avatar ?: NotificationParser.icon(service, sbn.packageName)) else null,
             history = history(ex),
             sensitive = sensitive,
-            clearable = sbn.isClearable,
+            clearable = !standalone && sbn.isClearable,
         )
         if (useSystemBannerOnly(s.systemHighPriority, if (ranked) ranking.importance else null, rule == AppRule.ALWAYS)) {
             NotifDebug.add(pkg, tr("Высокая важность · только Android", "High importance · Android only"))
@@ -197,7 +227,7 @@ object Messages {
     }
 
     /** Все сообщения переписки для списка под карточкой: у групп с именем отправителя. */
-    private fun history(ex: Bundle): List<String> {
+    internal fun history(ex: Bundle): List<String> {
         @Suppress("DEPRECATION")
         val arr = ex.getParcelableArray(Notification.EXTRA_MESSAGES).orEmpty()
         if (arr.size <= 1) {
@@ -207,13 +237,15 @@ object Messages {
         }
         // Read the MessagingStyle wire extra on older Android too; no newer platform API is invoked.
         val group = ex.getBoolean("android.isGroupConversation", false)
-        return arr.mapNotNull { p ->
+        fun parse(entries: Array<out Parcelable>) = entries.takeLast(25).mapNotNull { p ->
             val b = p as? Bundle ?: return@mapNotNull null
-            val text = b.getCharSequence("text")?.toString()?.trim().orEmpty()
+            val text = b.getCharSequence("text")?.toString()?.trim()?.take(2048).orEmpty()
             if (text.isEmpty()) return@mapNotNull null
-            val sender = senderName(b)
-            if (group && !sender.isNullOrBlank()) "$sender: $text" else text
-        }.takeLast(25)
+            HistoryLine(b.getLong("time"), senderName(b).orEmpty(), text)
+        }
+        @Suppress("DEPRECATION")
+        val past = ex.getParcelableArray(Notification.EXTRA_HISTORIC_MESSAGES).orEmpty()
+        return mergeHistory(parse(past), parse(arr), group)
     }
 
     /** Яркий цвет аватара или значка приложения — читается на чёрном и подходит для кнопок. */

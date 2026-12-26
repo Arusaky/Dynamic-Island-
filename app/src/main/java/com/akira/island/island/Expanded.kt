@@ -277,7 +277,7 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
                             .clip(RoundedCornerShape(14.dp))
                             .clickable(enabled = !restricted) {
                                 if (Controls.openNotificationTarget(context, item.intent, item.pkg)) {
-                                    if (!badgesOnly) Inbox.remove(item.key)
+                                    Inbox.clearVisible(listOf(item))
                                     Controls.collapse()
                                 }
                             }
@@ -415,7 +415,8 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
 @Composable
 private fun MediaTimeline(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, secondaryText: Color) {
     val timedLyrics = s.lyricsEnabled && lyrics != null && lyrics.key == m.key && lyrics.lines.isNotEmpty()
-    val clock = rememberNowState(if (s.reduceEffects) 1_000 else 100,
+    // Motion reduction should not quantize synchronized lyrics to whole seconds.
+    val clock = rememberNowState(if (timedLyrics && lyrics?.synced == true) 80 else if (s.reduceEffects) 1_000 else 100,
         active = m.playing && (m.durationMs > 0 || timedLyrics))
     MediaLyrics(m, s, lyrics, clock)
     if (m.durationMs > 0) androidx.compose.runtime.key(m.sessionToken, m.key) {

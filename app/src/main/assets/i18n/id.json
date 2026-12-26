@@ -999,5 +999,10 @@
   "Light": "Ringan",
   "Normal": "Normal",
   "Strong": "Kuat",
-  " min": " mnt"
+  " min": " mnt",
+  "Personal data": "Data pribadi",
+  "Include contacts and weather location? Anyone with the file can read them.": "Sertakan kontak dan lokasi cuaca? Siapa saja yang memiliki file ini dapat membacanya.",
+  "Exclude personal data": "Tanpa data pribadi",
+  "Include in backup": "Sertakan dalam cadangan",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Kontak dan lokasi cuaca tidak akan berubah. Pengaturan lainnya akan diganti."
 }

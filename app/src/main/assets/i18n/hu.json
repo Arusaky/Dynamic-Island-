@@ -316,5 +316,10 @@
   "Light": "Gyenge",
   "Normal": "Normál",
   "Strong": "Erős",
-  " min": " perc"
+  " min": " perc",
+  "Personal data": "Személyes adatok",
+  "Include contacts and weather location? Anyone with the file can read them.": "Tartalmazza a névjegyeket és az időjáráshoz beállított helyet? Bárki láthatja ezeket, aki hozzáfér a fájlhoz.",
+  "Exclude personal data": "Személyes adatok nélkül",
+  "Include in backup": "Hozzáadás a mentéshez",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "A névjegyek és az időjáráshoz beállított hely változatlanok maradnak. A többi beállítás felülíródik."
 }

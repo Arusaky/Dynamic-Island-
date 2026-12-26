@@ -999,5 +999,10 @@
   "Light": "Әлсіз",
   "Normal": "Қалыпты",
   "Strong": "Күшті",
-  " min": " мин"
+  " min": " мин",
+  "Personal data": "Жеке деректер",
+  "Include contacts and weather location? Anyone with the file can read them.": "Контактілер мен ауа райы үшін таңдалған орынды қосу керек пе? Файлды алған кез келген адам оларды көре алады.",
+  "Exclude personal data": "Жеке деректерсіз",
+  "Include in backup": "Көшірмеге қосу",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Контактілер мен ауа райы үшін таңдалған орын өзгермейді. Қалған параметрлер ауыстырылады."
 }

@@ -150,6 +150,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Offset
@@ -714,33 +715,37 @@ private fun PillNotice(n: Notice, s: IslandSettings) {
  */
 @Composable
 private fun Modifier.swipeDownToDismiss(
+    delivery: Long,
     scroll: ScrollState?,
     enabled: Boolean,
     onDismiss: () -> Unit,
 ): Modifier {
     if (!enabled) return this
-    val offset = remember { Animatable(0f) }
+    val offset = remember(delivery) { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
     val maxPull = with(density) { 180.dp.toPx() }
     val threshold = with(density) { 96.dp.toPx() }
     return this
         .graphicsLayer { translationY = offset.value }
-        .nestedScroll(remember {
+        .nestedScroll(remember(delivery, scroll, maxPull) {
             object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y >= 0f || (scroll != null && scroll.value > 0)) return Offset.Zero
-                    scope.launch { offset.snapTo((offset.value - available.y).coerceAtMost(maxPull)) }
-                    return Offset(0f, available.y)
+                    // An upward drag scrolls the text. Only consume an existing pull first.
+                    if (source != NestedScrollSource.UserInput || available.y >= 0f || offset.value <= 0f) return Offset.Zero
+                    val delta = maxOf(available.y, -offset.value)
+                    scope.launch { offset.snapTo((offset.value + delta).coerceAtLeast(0f)) }
+                    return Offset(0f, delta)
                 }
                 override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                    if (available.y >= 0f || (scroll != null && scroll.value > 0)) return Offset.Zero
-                    scope.launch { offset.snapTo((offset.value - available.y).coerceAtMost(maxPull)) }
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f || (scroll?.value ?: 0) > 0 ||
+                        consumed.y != 0f) return Offset.Zero
+                    scope.launch { offset.snapTo((offset.value + available.y).coerceAtMost(maxPull)) }
                     return Offset(0f, available.y)
                 }
             }
         })
-        .pointerInput(enabled) {
+        .pointerInput(enabled, delivery, threshold) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false)
                 var down = true
@@ -748,9 +753,8 @@ private fun Modifier.swipeDownToDismiss(
                     val event = awaitPointerEvent(PointerEventPass.Final)
                     down = event.changes.any { it.pressed }
                 }
-                if (offset.value >= threshold) {
-                    onDismiss()
-                } else if (offset.value > 0f) {
+                if (offset.value >= threshold) onDismiss()
+                if (offset.value > 0f) {
                     scope.launch { offset.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = 500f)) }
                 }
             }
@@ -791,11 +795,33 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     val earlier = remember(m.history, m.text) { m.earlierMessages() }
     val historyDuration = if (s.expandStyle == ExpandStyle.INSTANT) 0 else (animDurationMs(s) * 2 / 3).coerceIn(140, 340)
     val dim = Color.White.copy(alpha = 0.55f)
-    val scrollState = remember(n.id) { ScrollState(0) }
-    val dismissible = detail && !locked && !preview && m.clearable
+    val scrollState = remember(n.deliveryId) { ScrollState(0) }
+    val dismissible = detail && !locked && !preview && m.clearable && reply == null
+    fun dismissCurrent() {
+        if (IslandBus.notice.value?.deliveryId == n.deliveryId && IslandBus.reply.value == null &&
+            !IslandBus.locked.value && !IslandBus.keyguard.value) NotifListener.dismiss(m.key)
+    }
 
     // Пока отвечают или листают переписку, плашка не уходит по таймеру
     val hold = showHistory || replyAction != null || detail
+    // A scrollable conversation can take the down event before the outer pill.
+    // Handle the selected open action inside the scroll container. Nested controls
+    // (message count, reply, dismiss) retain first refusal on their own touches.
+    val holdHaptic = rememberHaptic(HapticKind.HOLD)
+    val openBody = if (preview || locked || reply != null || s.tapAction != TapAction.OPEN_APP) Modifier
+        else Modifier.pointerInput(n.deliveryId, s.tapAction, s.doubleTapAction, s.longPressAction) {
+            detectTapGestures(
+                onTap = { haptic(); handleMessageTap(context, n, TapAction.OPEN_APP) },
+                onLongPress = if (s.longPressAction == TapAction.NOTHING) null else { _ ->
+                    holdHaptic()
+                    handleMessageTap(context, n, s.longPressAction)
+                },
+                onDoubleTap = if (s.doubleTapAction == TapAction.NOTHING) null else { _ ->
+                    haptic()
+                    handleMessageTap(context, n, s.doubleTapAction)
+                },
+            )
+        }
     SideEffect {
         if (!preview && IslandBus.notice.value?.id == n.id) IslandBus.noticeHold.value = hold
     }
@@ -812,11 +838,12 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     Column(
         Modifier
             .swipeDownToDismiss(
+                delivery = n.deliveryId,
                 scroll = if (detail) scrollState else null,
                 enabled = detail && dismissible,
                 onDismiss = {
-                    haptic()
-                    NotifListener.dismiss(m.key)
+                    // Pulling down in a conversation must never clear Android's notification.
+                    if (swipeNotice(n, s.copy(swipeDismissSystem = false))) haptic()
                 },
             )
             // Grouped messages take their height from the history transition itself.
@@ -855,8 +882,8 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
                 // Кнопка смахнуть/закрыть уведомление — сразу в шапке, чтобы длинное сообщение не заслоняло экран
                 if (detail && dismissible) {
                     Spacer(Modifier.width(8.dp))
-                    RoundButton(Ios.close, size = 20.dp, iconScale = 0.5f, bg = Color.White.copy(alpha = 0.12f)) {
-                        NotifListener.dismiss(m.key)
+                    RoundButton(Ios.close, size = minOf(30.dp, s.heightDp.dp), iconScale = 0.5f, bg = Color.White.copy(alpha = 0.12f), label = TapAction.DISMISS_NOTIFICATION.title) {
+                        dismissCurrent()
                     }
                 }
             }
@@ -870,7 +897,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
                         NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                     }
                 }
-                Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.Top) {
+                Row(Modifier.then(openBody).padding(horizontal = 20.dp), verticalAlignment = Alignment.Top) {
                     if (showIcon && iconPosition == MessageIconPosition.LEFT) {
                         NotifIcon(iconMessage, n, iconSize, Color(s.color), s.notificationShape)
                         Spacer(Modifier.width(12.dp))

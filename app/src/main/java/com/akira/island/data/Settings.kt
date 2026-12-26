@@ -677,6 +677,23 @@ internal fun IslandSettings.migrateCapsuleSize(): IslandSettings {
         activeExtra = defaults.activeExtra, layoutVersion = 6)
 }
 
+internal fun IslandSettings.safeLayout(): IslandSettings {
+    val defaults = IslandSettings()
+    return copy(
+        width = width.takeIf { it in 1..1000 } ?: defaults.width,
+        height = height.takeIf { it in 1..300 } ?: defaults.height,
+        activeWidth = activeWidth.takeIf { it in 0..1000 } ?: defaults.activeWidth,
+        activeExtra = activeExtra.takeIf { it in 0..100 } ?: defaults.activeExtra,
+        expandedMaxHeight = expandedMaxHeight.takeIf { it in 1..3000 } ?: defaults.expandedMaxHeight,
+        expandedWidthPercent = expandedWidthPercent.takeIf { it in 1..100 } ?: defaults.expandedWidthPercent,
+        contentScale = contentScale.takeIf { it in 30..300 } ?: defaults.contentScale,
+        durationPercent = durationPercent.coerceIn(0, 100),
+        notchTopRadius = notchTopRadius.coerceIn(0, 500),
+        cameraGap = cameraGap.coerceIn(0, 500),
+        msgLines = msgLines.coerceIn(1, 6),
+    )
+}
+
 object SettingsRepo {
     private const val KEY = "settings_v1"
     private const val SETUP_PENDING = "setup_pending"
@@ -695,7 +712,7 @@ object SettingsRepo {
     val state: StateFlow<IslandSettings> = _state.asStateFlow()
     val current: IslandSettings get() = _state.value
     internal val featureDiscovery = FeatureDiscovery()
-    val setupPending: Boolean get() = prefs?.getBoolean(SETUP_PENDING, false) == true
+    val setupPending: Boolean get() = runCatching { prefs?.getBoolean(SETUP_PENDING, false) == true }.getOrDefault(true)
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -704,9 +721,13 @@ object SettingsRepo {
         featureDiscovery.load(p)
         hadSavedSettings = p.contains(KEY)
         if (!hadSavedSettings) p.edit().putBoolean(SETUP_PENDING, true).apply()
-        p.getString(KEY, null)?.let { raw ->
-            runCatching { json.decodeIslandSettings(raw) }.onSuccess { _state.value = it }
-        }
+        runCatching { p.getString(KEY, null)?.let { json.decodeIslandSettings(it) } }
+            .onSuccess { saved -> if (saved != null) _state.value = saved.safeLayout() }
+            .onFailure {
+                // A failed read must not silently enable a previously disabled overlay.
+                _state.value = IslandSettings(enabled = false)
+                p.edit().putBoolean(SETUP_PENDING, true).apply()
+            }
         // 1.1 и раньше: размеры по умолчанию были меньше, чем у iPhone — переносим, если их не трогали
         val cur = _state.value
         // 1.4: автоподгонка могла выставить странный вырез камеры — возвращаем по умолчанию

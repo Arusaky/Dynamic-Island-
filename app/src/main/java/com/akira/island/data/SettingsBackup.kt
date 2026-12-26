@@ -14,6 +14,7 @@ data class SettingsBackup(
     val exportedAt: Long = 0L,
     val settings: IslandSettings,
     val extras: ExtraSettings = ExtraSettings(),
+    val privateFieldsOmitted: Boolean = false,
 ) {
     companion object {
         const val FORMAT = 1
@@ -45,9 +46,12 @@ object SettingsBackupCodec {
         extras: ExtraSettings,
         appVersion: String,
         exportedAt: Long = System.currentTimeMillis(),
+        includePrivate: Boolean = false,
     ): String = json.encodeToString(
         SettingsBackup.serializer(),
-        SettingsBackup(SettingsBackup.FORMAT, appVersion, exportedAt, settings.forBackup(), extras),
+        SettingsBackup(SettingsBackup.FORMAT, appVersion, exportedAt, settings.forBackup(),
+            if (includePrivate) extras else extras.withPersonalDataFrom(ExtraSettings()),
+            privateFieldsOmitted = !includePrivate),
     )
 
     fun decode(bytes: ByteArray): BackupReadResult {
@@ -96,7 +100,10 @@ object SettingsBackupCodec {
             .withRestorableFont { customFontAvailable(context, it) }
         SettingsRepo.update { next }
         // Imported shortcuts cannot opt this device into acting on notifications.
-        ExtrasRepo.update { backup.extras.copy(vpnAction = vpnAction && vpnPackage == backup.extras.vpnPackage && backup.extras.vpnAction) }
+        ExtrasRepo.update {
+            val imported = if (backup.privateFieldsOmitted) backup.extras.withPersonalDataFrom(this) else backup.extras
+            imported.copy(vpnAction = vpnAction && vpnPackage == imported.vpnPackage && imported.vpnAction)
+        }
         SettingsRepo.flush()
         ExtrasRepo.flush()
         return BackupRestoreResult(customFontReset = resetFont)
@@ -110,6 +117,11 @@ object SettingsBackupCodec {
 }
 
 /** Update timestamps and service markers belong to the device, not to the backup. */
+internal fun ExtraSettings.withPersonalDataFrom(source: ExtraSettings) = copy(
+    contacts = source.contacts, weatherCity = source.weatherCity, latitude = source.latitude, longitude = source.longitude,
+    weatherEnabled = source.weatherEnabled,
+)
+
 internal fun IslandSettings.forBackup(): IslandSettings = copy(
     lastSeenVersion = "",
     lastUpdateCheck = 0L,

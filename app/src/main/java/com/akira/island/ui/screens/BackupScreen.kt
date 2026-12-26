@@ -57,14 +57,18 @@ fun BackupScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var pendingImport by remember { mutableStateOf<SettingsBackup?>(null) }
 
+    var askPrivacy by remember { mutableStateOf(false) }
+    var includePrivate by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(SettingsBackupCodec.MIME_TYPE)) { uri ->
+        val consent = includePrivate
+        includePrivate = false
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val settings = SettingsRepo.current
             val extras = ExtrasRepo.state.value
             val version = UpdateChecker.currentVersion(context)
             val saved = withContext(Dispatchers.IO) {
-                writeBackup(context, uri, SettingsBackupCodec.encode(settings, extras, version))
+                writeBackup(context, uri, SettingsBackupCodec.encode(settings, extras, version, includePrivate = consent))
             }
             Toast.makeText(
                 context,
@@ -107,7 +111,13 @@ fun BackupScreen(onBack: () -> Unit) {
                 tr("Экспортировать настройки", "Export settings"),
                 tr("Сохранить резервную копию в файл .json", "Save a .json backup file"),
                 color = Tile.Green,
-                onClick = { exportLauncher.launch(defaultBackupName()) },
+                onClick = {
+                    val extras = ExtrasRepo.state.value
+                    includePrivate = false
+                    if (extras.contacts.isNotEmpty() || extras.weatherCity.isNotBlank() ||
+                        extras.latitude != 0.0 || extras.longitude != 0.0) askPrivacy = true
+                    else exportLauncher.launch(defaultBackupName())
+                },
             ) { Arrow() }
             GroupItem(
                 Pos.Last, Icons.Rounded.Restore,
@@ -125,6 +135,23 @@ fun BackupScreen(onBack: () -> Unit) {
         )
     }
 
+    if (askPrivacy) AlertDialog(
+        onDismissRequest = { askPrivacy = false },
+        containerColor = Ui.Card,
+        title = { Text(tr("Личные данные", "Personal data")) },
+        text = { Text(tr("Включить контакты и местоположение для погоды? Их сможет прочитать любой, у кого есть файл.",
+            "Include contacts and weather location? Anyone with the file can read them.")) },
+        confirmButton = {
+            TextButton(onClick = { askPrivacy = false; exportLauncher.launch(defaultBackupName()) }) {
+                Text(tr("Без личных данных", "Exclude personal data"))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = { askPrivacy = false; includePrivate = true; exportLauncher.launch(defaultBackupName()) }) {
+                Text(tr("Включить в копию", "Include in backup"))
+            }
+        },
+    )
     val backup = pendingImport
     if (backup != null) {
         ImportConfirmDialog(
@@ -171,8 +198,8 @@ private fun ImportConfirmDialog(backup: SettingsBackup, onDismiss: () -> Unit, o
                 Spacer(Modifier.height(10.dp))
                 Text(
                     tr(
-                        "Импорт заменит все текущие настройки, включая язык интерфейса. Разрешения Android останутся как есть.",
-                        "Importing replaces all current settings, including the interface language. Android permissions stay as they are.",
+                        if (backup.privateFieldsOmitted) "Контакты и местоположение для погоды останутся прежними. Другие настройки будут заменены." else "Импорт заменит все текущие настройки, включая язык интерфейса. Разрешения Android останутся как есть.",
+                        if (backup.privateFieldsOmitted) "Contacts and weather location will stay unchanged. Other settings will be replaced." else "Importing replaces all current settings, including the interface language. Android permissions stay as they are.",
                     ),
                 )
                 if (customFontMissing) {

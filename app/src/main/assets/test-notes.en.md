@@ -1,5 +1,8 @@
 ## New in this test build
 
+• Swipe up to scroll a long conversation. The island uses conversation history supplied by Android and restores unread badges when the notification listener reconnects.
+• The player retries failed media session connections. Synced lyrics update more frequently with reduced effects enabled.
+• You can keep contacts and weather location out of backups. Payment screen detection has also been refined.
 • Swiping up hides the banner and keeps the message in Android. Under Gestures you can enable removal from Android and adjust haptic feedback.
 • In Behavior, adjust both bubble sizes and choose how the island appears and retracts at the camera. Set the V / U cutout width in Position and size.
 • Activities follow your finger when swiping. The equalizer adapts its contrast to the island background.

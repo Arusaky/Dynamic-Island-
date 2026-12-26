@@ -72,9 +72,13 @@ class NotifListener : NotificationListenerService() {
             if (existing != null) HotspotMonitor.rescan(this, existing.toList())
             else HotspotMonitor.notificationsUnavailable()
         }
-        existing?.let { active ->
-            val keys = active.mapTo(hashSetOf()) { it.key }
-            IslandBus.unread.value = IslandBus.unread.value.filter { it.key in keys }
+        // Only rebuild previously visible badge keys. Never replay a message, history or payment.
+        if (existing != null) {
+            val keys = disconnectedBadges + IslandBus.unread.value.map { it.key }
+            IslandBus.unread.value = existing.asSequence().filter { it.key in keys }
+                .mapNotNull { entry -> runCatching { Messages.restoreBadge(this, entry, existing) }.getOrNull() }
+                .sortedBy { it.time }.toList().takeLast(50)
+            disconnectedBadges = emptySet()
         }
         existing?.forEach { postSafely(it, initial = true) }
         watch?.cancel()
@@ -91,9 +95,12 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onListenerDisconnected() {
+        pendingSummaries.values.forEach { handler.removeCallbacks(it) }
+        pendingSummaries.clear()
         watch?.cancel()
         if (connected === this) {
             HotspotMonitor.notificationsUnavailable()
+            disconnectedBadges = (disconnectedBadges.toList() + IslandBus.unread.value.map { it.key }).takeLast(50).toSet()
             IslandBus.unread.value = emptyList()
             IslandBus.live.value = emptyMap()
             IslandBus.progress.value = emptyMap()
@@ -125,6 +132,7 @@ class NotifListener : NotificationListenerService() {
 
     companion object {
         @Volatile private var connected: NotifListener? = null
+        private var disconnectedBadges = emptySet<String>()
         private var lastReconnectAt = -REBIND_INTERVAL_MS
 
         val isConnected: Boolean get() = connected != null
@@ -183,7 +191,9 @@ class NotifListener : NotificationListenerService() {
 
         /** Never offer cancellation for foreground services, calls, or other non-clearable entries. */
         fun canDismiss(key: String): Boolean = runCatching {
-            connected?.getActiveNotifications(arrayOf(key))?.any { it.key == key && it.isClearable } == true
+            connected?.getActiveNotifications(arrayOf(key))?.any {
+                it.key == key && it.isClearable && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+            } == true
         }.getOrDefault(false)
 
         private val actions = NotificationActions(
@@ -219,8 +229,31 @@ class NotifListener : NotificationListenerService() {
         }.getOrDefault(false)
     }
 
+    private val pendingSummaries = mutableMapOf<String, Runnable>()
+
+    private fun scheduleSummary(key: String) {
+        if (key in pendingSummaries) return
+        // Coalesce bursts. Re-read the active group after its child notifications arrive.
+        val task = Runnable {
+            pendingSummaries.remove(key)
+            if (connected !== this) return@Runnable
+            runCatching {
+                val active = activeNotifications ?: return@runCatching
+                val entry = active.firstOrNull { it.key == key } ?: return@runCatching
+                if (Messages.standaloneChat(entry, active)) {
+                    Messages.maybeShow(this, entry, NotificationParser.appLabel(this, entry.packageName), standalone = true)
+                }
+            }
+        }
+        pendingSummaries[key] = task
+        handler.postDelayed(task, 350L)
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         if (connected !== this) return
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 &&
+            sbn.notification.category == Notification.CATEGORY_MESSAGE && SettingsRepo.current.cardMessages &&
+            SettingsRepo.current.enabled) scheduleSummary(sbn.key)
         // Ignore an already withdrawn callback or a stale snapshot. Query only on entry
         // to the experimental adapter, never for a rendering frame.
         if (SettingsRepo.current.structuredCards && sbn.key !in IslandBus.live.value &&
@@ -263,7 +296,9 @@ class NotifListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        pendingSummaries.remove(sbn.key)?.let { handler.removeCallbacks(it) }
         if (connected !== this) return
+        disconnectedBadges = disconnectedBadges - sbn.key
         IslandBus.unread.value = IslandBus.unread.value.filterNot { it.key == sbn.key }
         if (lastEarbuds?.first == sbn.key) lastEarbuds = null
         HotspotMonitor.onRemoved(sbn.key)

@@ -170,11 +170,6 @@ object PayMonitor {
         IslandBus.payReady.value = null
     }
 
-    private val success = Regex(
-        "покупк|оплат|списан|списал|paid|payment|purchase|charged|spent|" +
-            "pembayaran|transaksi|pago|compra|pagamento|zahlung|achat|paiement|ödeme|satın",
-        RegexOption.IGNORE_CASE,
-    )
     /**
      * Не оплата: пополнения, переводы, возвраты, неудачные платежи, а также напоминания и счета
      * («К оплате», «Не забудьте оплатить», «будет списано», «Payment due»).
@@ -205,6 +200,8 @@ object PayMonitor {
     /** Приложение оплаты показало у себя галочку и сумму. */
     fun onScreenPaid(context: Context, pkg: String, sum: String) {
         clearReady()
+        lastPaidApp = appFor(pkg)
+        lastPaidAt = SystemClock.elapsedRealtime()
         val s = SettingsRepo.current
         PayDebug.add(trf("С экрана: оплачено {0}", "From the screen: paid {0}", sum), pkg)
         if (!s.enabled || !s.evPaySuccess) return
@@ -239,24 +236,29 @@ object PayMonitor {
         // У настоящей оплаты всегда есть сумма; без неё это скорее реклама или новость банка
         val sum = PayScreenParser.amount(all)
         if (sum == null) {
+            if (appFor(pkg) == readyShownPkg && (paymentPending(all) || PayScreenParser.failure(all) ||
+                    PayScreenParser.paid(all))) clearReady()
             PayDebug.add(tr("Без суммы — не оплата", "No amount — not a payment"), pkg, all)
             return false
         }
-        // Кошельки (Google Кошелёк, Samsung Wallet, Mir Pay) пишут только магазин и сумму с картой, без слова «оплата»;
-        // сумма сразу после экрана оплаты телефоном — от того же приложения, платёжного или СМС банка — та самая оплата
+        // A recent prompt links the event to a session, but cannot confirm the transaction.
         val now = SystemClock.elapsedRealtime()
         val recent = PaymentRules.followsReady(sbn.postTime, readyWallAt, now, readyShownAt, PAY_WINDOW_MS) &&
             (pkg == readyShownPkg || sms || readyShownPkg == appFor(GMS) && pkg in wallets)
         val paid = !skip.containsMatchIn(all) && !paymentPending(all) && !PayScreenParser.failure(all) &&
             (!transfer.containsMatchIn(all) || recent) &&
-            (success.containsMatchIn(all) || pkg in wallets || recent)
+            confirmsPaymentNotification(all)
         PayDebug.add(if (paid) trf("Оплачено {0}", "Paid {0}", sum) else tr("Не похоже на оплату", "Doesn't look like a payment"), pkg, all)
         if (!paid) {
-            if (recent && (PayScreenParser.failure(all) || paymentPending(all))) clearReady()
+            if (recent && (PayScreenParser.failure(all) || paymentPending(all) || pkg in wallets)) clearReady()
             return false
         }
         if (!s.evPaySuccess) {
-            if (recent || appFor(pkg) == readyPkg) clearReady()
+            if (recent || appFor(pkg) == readyPkg) {
+                lastPaidApp = readyShownPkg ?: appFor(pkg)
+                lastPaidAt = now
+                clearReady()
+            }
             return false
         }
         val event = "notification:$pkg:${sbn.key}:${sbn.postTime}"

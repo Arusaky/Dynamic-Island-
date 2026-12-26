@@ -33,3 +33,15 @@ internal class MessageDeduplicator(private val limit: Int = 200) {
 
     fun forget(key: String) { byKey.remove(key) }
 }
+
+internal data class HistoryLine(val time: Long, val sender: String, val text: String)
+
+// Remove only a known overlap at the boundary. Repeated messages are legitimate.
+internal fun mergeHistory(past: List<HistoryLine>, current: List<HistoryLine>, group: Boolean): List<String> {
+    val overlap = (minOf(past.size, current.size) downTo 1).firstOrNull { count ->
+        current.take(count).all { it.time > 0 } && past.takeLast(count) == current.take(count)
+    } ?: 0
+    return (past.dropLast(overlap) + current).takeLast(25).map {
+        if (group && it.sender.isNotBlank()) "${it.sender}: ${it.text}" else it.text
+    }
+}

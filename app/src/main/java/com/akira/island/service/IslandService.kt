@@ -229,7 +229,10 @@ class IslandService : AccessibilityService() {
         SettingsRepo.init(this)
         // Android may reconnect this same service instance. Do not create duplicate collectors/windows.
         if (connected) {
+            if (display?.isAttachedToWindow == false && display?.parent == null) display = null
+            if (touch?.isAttachedToWindow == false && touch?.parent == null) touch = null
             if (display == null || touch == null) attachWindows?.invoke()
+            KeepAliveService.recoverIfNeeded(this)
             applyCurrentSettings()
             return
         }
@@ -619,12 +622,19 @@ class IslandService : AccessibilityService() {
 
     private fun requestMotionRate() {
         val s = SettingsRepo.current
-        if (Build.VERSION.SDK_INT < 31 || !visible || !IslandBus.screenOn.value || IslandBus.powerSave.value ||
+        if (Build.VERSION.SDK_INT < 30 || !visible || !IslandBus.screenOn.value || IslandBus.powerSave.value ||
             s.fxRate != com.akira.island.data.FxRate.MAX || s.reduceEffects ||
             s.expandStyle == com.akira.island.data.ExpandStyle.INSTANT) return
         if (displayParams.preferredRefreshRate == 0f) {
-            val mode = display?.display?.mode ?: return
-            val rate = transitionRate(mode.refreshRate, mode.alternativeRefreshRates)
+            val screen = display?.display ?: return
+            val mode = screen.mode
+            // Android 11 has no alternativeRefreshRates. Stay at the current resolution
+            // and express a preference only, never force a particular display mode.
+            val rates = if (Build.VERSION.SDK_INT >= 31) mode.alternativeRefreshRates
+                else screen.supportedModes.filter {
+                    it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
+                }.map { it.refreshRate }.toFloatArray()
+            val rate = transitionRate(mode.refreshRate, rates)
             if (rate == 0f) return
             setMotionRate(rate)
         }

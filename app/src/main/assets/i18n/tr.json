@@ -1103,5 +1103,10 @@
   "Light": "Hafif",
   "Normal": "Normal",
   "Strong": "Güçlü",
-  " min": " dk"
+  " min": " dk",
+  "Personal data": "Kişisel veriler",
+  "Include contacts and weather location? Anyone with the file can read them.": "Kişiler ve hava durumu konumu eklensin mi? Dosyaya erişen herkes bu bilgileri okuyabilir.",
+  "Exclude personal data": "Kişisel verileri hariç tut",
+  "Include in backup": "Yedeğe ekle",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Kişiler ve hava durumu konumu değişmeyecek. Diğer ayarlar değiştirilecek."
 }

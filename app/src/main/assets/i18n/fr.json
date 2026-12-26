@@ -999,5 +999,10 @@
   "Light": "Faible",
   "Normal": "Normale",
   "Strong": "Forte",
-  " min": " min"
+  " min": " min",
+  "Personal data": "Données personnelles",
+  "Include contacts and weather location? Anyone with the file can read them.": "Inclure les contacts et le lieu choisi pour la météo ? Toute personne disposant du fichier pourra les lire.",
+  "Exclude personal data": "Sans données personnelles",
+  "Include in backup": "Inclure dans la sauvegarde",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "Les contacts et le lieu choisi pour la météo seront conservés. Les autres réglages seront remplacés."
 }

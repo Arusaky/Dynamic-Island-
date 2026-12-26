@@ -113,9 +113,9 @@ object PayScreenParser {
         return sum.takeIf { confirmed }
     }
 
-    private val credentials = Regex("password|credential|passkey|autofill|authenticator|passcode|pinentry|pinverification|cardverification|biometricprompt", RegexOption.IGNORE_CASE)
+    private val credentials = Regex("password|credential|passkey|autofill|authenticator|passcode|pinentry|pinverification|cardverification|biometricprompt|smartlock|fido2|webauthn|accountpicker|signinactivity", RegexOption.IGNORE_CASE)
     private val paymentClass = Regex("nfc|hce|contactless|tapandpay|tap_and_pay|tappay|^tpay|sberpay|mirpay", RegexOption.IGNORE_CASE)
-    private val nonPrompt = Regex("result|receipt|history|success|fail|error|settings|declined|tutorial|onboarding|provision|enrollment|carddetails|addcard|helpactivity", RegexOption.IGNORE_CASE)
+    private val nonPrompt = Regex("result|receipt|history|success|fail|error|settings|declined|tutorial|onboarding|provision|enrollment|carddetails|addcard|helpactivity|managecard|transactiondetail|paymentmethod|paymentsettings", RegexOption.IGNORE_CASE)
 
     internal fun isCredentialWindow(className: String) = credentials.containsMatchIn(className)
 
@@ -260,9 +260,17 @@ class PayScreenReader(private val service: AccessibilityService, private val sco
             return
         }
         val root = rootFor(pkg) ?: return
+        if (PayScreenParser.isCredentialWindow(root.className?.toString().orEmpty())) {
+            @Suppress("DEPRECATION")
+            root.recycle()
+            PayMonitor.clearReady()
+            stop()
+            return
+        }
         val texts = LinkedHashSet<String>()
         if (!collect(root, texts)) return
         if (done) {
+            if (texts.any(::paymentPending)) return
             // A second payment in the same wallet must not require closing/reopening the app.
             if (texts.any { PayScreenParser.ready(it) } && texts.none { PayScreenParser.paid(it) || PayScreenParser.failure(it) }) {
                 done = false

@@ -1194,5 +1194,10 @@
   "Light": "轻",
   "Normal": "标准",
   "Strong": "强",
-  " min": " 分钟"
+  " min": " 分钟",
+  "Personal data": "个人数据",
+  "Include contacts and weather location? Anyone with the file can read them.": "要包含联系人和天气位置吗？任何获得此文件的人都可以查看这些信息。",
+  "Exclude personal data": "排除个人数据",
+  "Include in backup": "包含在备份中",
+  "Contacts and weather location will stay unchanged. Other settings will be replaced.": "联系人和天气位置将保持不变，其他设置将被替换。"
 }

@@ -64,9 +64,18 @@ class SettingsBackupTest {
         briefClockStyle = BriefClockStyle.ANALOG,
     )
 
+    @Test fun defaultExportOmitsPrivateFieldsAndPreservesDestinationOnRestore() {
+        val raw = SettingsBackupCodec.encode(original, extras, "test")
+        assertFalse(raw.contains("小王") || raw.contains("上海") || raw.contains("31.23") || raw.contains("121.47"))
+        val copy = (SettingsBackupCodec.decode(raw) as BackupReadResult.Valid).backup
+        assertTrue(copy.privateFieldsOmitted)
+        assertTrue(copy.extras.contacts.isEmpty())
+        assertEquals(extras, copy.extras.withPersonalDataFrom(extras))
+    }
+
     @Test
     fun backupRoundTripsPreferencesAndDropsDeviceUpdateState() {
-        val raw = SettingsBackupCodec.encode(original, extras, "1.7.4", 1_700_000_000_000L)
+        val raw = SettingsBackupCodec.encode(original, extras, "1.7.4", 1_700_000_000_000L, includePrivate = true)
         val decoded = SettingsBackupCodec.decode(raw.toByteArray(Charsets.UTF_8))
         val valid = decoded as BackupReadResult.Valid
         assertEquals(SettingsBackup.FORMAT, valid.backup.format)

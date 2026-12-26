@@ -93,6 +93,16 @@ class MediaMonitor(private val context: Context) {
         refresh()
     }
     private var started = false
+    private var observingSessions = false
+    private var retrySessions: Job? = null
+
+    private fun subscribeSessions() {
+        if (observingSessions || !started) return
+        val source = manager ?: return
+        observingSessions = runCatching {
+            source.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
+        }.isSuccess
+    }
     private val notificationSessions = LinkedHashMap<String, MediaController>()
     private val spotifyNotices = LinkedHashMap<String, SpotifyNotice>()
     private val excludedCaptures = LinkedHashMap<String, String>()
@@ -141,11 +151,14 @@ class MediaMonitor(private val context: Context) {
             }
         }
         scope.launch { TrackRhythm.monitor() }
-        try {
-            manager?.addOnActiveSessionsChangedListener(sessionsListener, component, handler)
-            bind(manager?.getActiveSessions(component).orEmpty())
-        } catch (_: RuntimeException) {
-            // Доступ к уведомлениям ещё не выдан
+        // Listener access may still be settling immediately after a service reconnect.
+        subscribeSessions()
+        if (!observingSessions) retrySessions = scope.launch {
+            for (wait in listOf(750L, 2500L, 8000L)) {
+                delay(wait)
+                if (!started || observingSessions) break
+                rescan()
+            }
         }
         // Notification listeners can reconnect after OEM battery restrictions; refresh on wake too.
         scope.launch {
@@ -189,7 +202,9 @@ class MediaMonitor(private val context: Context) {
         notificationSessions.clear()
         spotifyNotices.clear()
         excludedCaptures.clear()
-        runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        retrySessions?.cancel()
+        if (observingSessions) runCatching { manager?.removeOnActiveSessionsChangedListener(sessionsListener) }
+        observingSessions = false
         unbindAll()
         requestedArtwork = null
         decodedArtworkKey = null
@@ -236,7 +251,10 @@ class MediaMonitor(private val context: Context) {
 
     private fun rescan() {
         if (!started) return
-        val listed = runCatching { manager?.getActiveSessions(component).orEmpty() }.getOrDefault(emptyList())
+        subscribeSessions()
+        // A failed Binder query is not an authoritative empty session list.
+        val listed = runCatching { manager?.getActiveSessions(component).orEmpty() }
+            .getOrElse { bound.map { it.first } }
         bind((listed + notificationSessions.values).distinctBy { it.sessionToken })
     }
 
