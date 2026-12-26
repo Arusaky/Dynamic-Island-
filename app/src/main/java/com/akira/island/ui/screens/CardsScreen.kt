@@ -96,9 +96,13 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
                 strings.getString(R.string.cards_alarm_hint, s.alarmLeadHours),
                 s.cardAlarm, color = Tile.Time) { set { copy(cardAlarm = it) } }
             SettingsDisclosure(s.cardAlarm, s.reduceEffects) {
-                GroupSlider(Pos.Last, null, tr("До звонка", "Alarm lead time"),
+                GroupSlider(Pos.Middle, null, tr("До звонка", "Alarm lead time"),
                     s.alarmLeadHours.toFloat(), 1f..24f, s.alarmLeadHours.toString() + tr(" ч", " h"),
                     steps = 22, color = Tile.Time) { value -> set { copy(alarmLeadHours = Math.round(value)) } }
+                GroupSlider(Pos.Last, null, tr("Поправка времени на острове", "Island alarm offset"),
+                    s.alarmDisplayOffset.toFloat(), -120f..120f,
+                    (if (s.alarmDisplayOffset > 0) "+" else "") + s.alarmDisplayOffset + tr(" мин", " min"),
+                    steps = 15, color = Tile.Time) { v -> set { copy(alarmDisplayOffset = Math.round(v)) } }
             }
         }
 

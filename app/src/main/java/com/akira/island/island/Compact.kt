@@ -163,14 +163,20 @@ val Digits: TextStyle
 /** Высота активной капсулы с выбранной пользователем прибавкой. */
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
-internal fun miniDiameter(act: Act, s: IslandSettings): Dp =
-    compactCapsuleHeight(act, s)
+internal fun miniDiameter(act: Act, s: IslandSettings, third: Boolean = false): Dp {
+    val percent = if (third) s.thirdScale else s.bubbleScale
+    return (compactCapsuleHeight(act, s) * (percent.coerceIn(65, 130) / 100f)).coerceAtLeast(18.dp)
+}
 
 internal fun compactCapsuleHeight(act: Act, s: IslandSettings): Dp =
     if (act is Act.Idle) s.heightDp.dp else activeHeight(s)
 
 /** Свободное место над камерой посередине — содержимое туда не заходит. */
-fun compactGap(s: IslandSettings): Dp = s.cameraGap.dp.coerceAtLeast(8.dp)
+fun compactGap(s: IslandSettings): Dp =
+    if (s.notch) s.cutoutWidth.coerceIn(18, 90).dp else s.cameraGap.dp.coerceAtLeast(8.dp)
+
+internal fun idleWidth(s: IslandSettings): Dp = if (s.notch)
+    maxOf(s.widthDp.dp, compactGap(s) + s.heightDp.dp * 1.6f) else s.widthDp.dp
 
 /** Самое широкое содержимое одной боковой части. */
 fun sideMax(s: IslandSettings): Dp = activeHeight(s) * 2.6f
@@ -222,7 +228,12 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
             val weather = if (extras.compactWeather && extras.weatherEnabled && !keyguard && !s.idleNetworkRate)
                 com.akira.island.service.WeatherRepo.state.collectAsState().value?.takeIf { it.city == extras.weatherCity }
                 else null
-            if (weather != null) {
+            if (s.notch && IslandBus.calibrating.collectAsState().value && !LocalIslandPreview.current) {
+                Box(Modifier.size(idleWidth(s), h), contentAlignment = Alignment.TopCenter) {
+                    Box(Modifier.size(gap, h * .84f)
+                        .background(Color.Black.copy(alpha = .46f), RoundedCornerShape(bottomStart = h / 2, bottomEnd = h / 2)))
+                }
+            } else if (weather != null) {
                 CompactRow(s, h, gap, side,
                     left = {
                         Icon(when (weather.code) {
@@ -263,7 +274,7 @@ private fun CompactContentBody(act: Act, s: IslandSettings, wideWidth: Dp, below
                         }
                     },
                 )
-            } else Box(Modifier.size(s.widthDp.dp, h), contentAlignment = Alignment.CenterStart) {
+            } else Box(Modifier.size(idleWidth(s), h), contentAlignment = Alignment.CenterStart) {
                 AnimatedVisibility(s.evLock && keyguard, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
                     Icon(Ios.lock, null, tint = Color.White, modifier = Modifier.padding(start = s.heightDp.dp * 0.38f).size(s.heightDp.dp * 0.46f))
                 }
@@ -493,7 +504,7 @@ fun CompactRow(
             }.first().measure(loose)
         }
         val needed = 2 * maxOf(start + l.width, end + r.width) + gapPx
-        val w = maxOf(needed, base).let { if (restrictWidth) it.coerceAtMost(constraints.maxWidth) else it }
+        val w = maxOf(needed, base).let { if (restrictWidth || s.notch) it.coerceAtMost(constraints.maxWidth) else it }
         layout(w, hPx) {
             l.place(start, (hPx - l.height) / 2)
             r.place(w - end - r.width, (hPx - r.height) / 2)

@@ -21,6 +21,7 @@ class AlarmMonitor(private val context: Context) {
     private val notices = SystemEventNotices(context)
     private val alarms = context.getSystemService(AlarmManager::class.java)
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val zoneSettled = Runnable { refresh(announce = false) }
     private val recheck = Runnable { refresh(announce = false) }
 
     fun onWake() {
@@ -39,7 +40,11 @@ class AlarmMonitor(private val context: Context) {
             refresh(announce = changed)
             // Some clocks reschedule after Android has already broadcast the time change.
             scheduleRecheck()
-            if (!changed) IslandBus.screenWakeRevision.value++
+            if (!changed) {
+                IslandBus.screenWakeRevision.value++
+                handler.removeCallbacks(zoneSettled)
+                handler.postDelayed(zoneSettled, 10_000L)
+            }
         }
     }
 
@@ -55,6 +60,7 @@ class AlarmMonitor(private val context: Context) {
     }
 
     fun stop() {
+        handler.removeCallbacks(zoneSettled)
         handler.removeCallbacks(recheck)
         runCatching { context.unregisterReceiver(receiver) }
         IslandBus.nextAlarm.value = null
@@ -62,18 +68,32 @@ class AlarmMonitor(private val context: Context) {
 
     private fun refresh(announce: Boolean) {
         val info = runCatching { alarms?.nextAlarmClock }.getOrElse { return }
+        val offset = SettingsRepo.current.alarmDisplayOffset
         val next = info?.takeIf { a -> a.triggerTime > System.currentTimeMillis() &&
             a.showIntent?.creatorPackage?.let { ClockApps.isAlarmApp(context, it) } == true }
-            ?.let { AlarmInfo(it.triggerTime, it.showIntent?.creatorPackage, it.showIntent) }
+            ?.let {
+                AlarmInfo(displayAlarmTime(it.triggerTime, offset), it.showIntent?.creatorPackage, it.showIntent,
+                    reportedAt = it.triggerTime)
+            }
         val prev = IslandBus.nextAlarm.value
         IslandBus.nextAlarm.value = next
-        if (!announce || next == null || prev?.triggerAt == next.triggerAt) return
+        // Follow a corrected system timestamp in an already visible banner without
+        // ever moving the real Android alarm or changing its PendingIntent.
+        val current = IslandBus.notice.value
+        if (prev != null && current?.alarm == prev && prev != next) {
+            IslandBus.notice.compareAndSet(current, next?.let { current.copy(alarm = it) })
+            if (next != null) return
+        }
+        if (!announce || next == null || prev?.reportedAt == next.reportedAt) return
         val now = System.currentTimeMillis()
         if (next.triggerAt <= now) return
         // Прошлый будильник уже прозвенел или его отложили — это не новый, а очередной по расписанию
-        if (prev != null && prev.triggerAt <= now + 60_000) return
+        if (prev != null && prev.reportedAt <= now + 60_000) return
         val s = SettingsRepo.current
         if (!s.enabled || !s.evAlarmSet) return
         IslandBus.post(notices.alarm(next))
     }
 }
+
+internal fun displayAlarmTime(reportedAt: Long, correctionMinutes: Int): Long =
+    reportedAt + correctionMinutes.coerceIn(-120, 120) * 60_000L

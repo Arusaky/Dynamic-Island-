@@ -165,6 +165,15 @@ val CalibrationRed = Color(0xFFFF6B6B)
 /** Запас вокруг острова в окне: под тень, «желе» и пузырь. */
 const val ISLAND_PAD_DP = 12
 
+private data class PageTurn(val from: String, val to: String, val direction: Int)
+
+internal fun activityNeighbor(items: List<Act>, current: Act, dx: Float): Act? {
+    if (items.size < 2 || dx == 0f || current.urgent || current.transient) return null
+    val i = items.indexOfFirst { it.id == current.id }
+    if (i < 0) return null
+    return items[Math.floorMod(i + if (dx < 0) 1 else -1, items.size)]
+}
+
 private data class Frame(
     val activityId: String,
     val expanded: Boolean,
@@ -560,21 +569,34 @@ fun IslandOverlay(
         // Пасхалка: свечение за островом, вспышки и звёзды поверх
         if (eggOn) EggGlow { body.value }
         // «Скрывать пустой остров»: он не пропадает рывком, а уходит в камеру и выходит из неё
-        val top = TransformOrigin(0.5f, if (s.notch) 0f else 0.5f)
+        val animateCamera = !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
         AnimatedVisibility(
             !hidden,
             enter = when {
                 s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None
                 s.reduceEffects -> fadeIn()
-                else -> scaleIn(islandSpec(s), initialScale = 0.16f, transformOrigin = top) + fadeIn(tween(120))
+                else -> fadeIn(tween(if (s.cameraReveal) 85 else 150))
             },
             exit = when {
                 s.expandStyle == ExpandStyle.INSTANT -> ExitTransition.None
                 s.reduceEffects -> fadeOut()
-                else -> scaleOut(islandSpec(s, settle = true), targetScale = 0.16f, transformOrigin = top) + fadeOut(tween(160))
+                else -> fadeOut(tween(135, delayMillis = if (s.cameraRetract) 95 else 0))
             },
         ) {
-            CompositionLocalProvider(LocalActivities provides acts.filterNot { it.transient },
+            val camera = transition.animateFloat(transitionSpec = {
+                when {
+                    !animateCamera -> snap()
+                    targetState == EnterExitState.Visible && s.cameraReveal -> tween(325, easing = FastOutSlowInEasing)
+                    targetState != EnterExitState.Visible && s.cameraRetract -> tween(230, easing = FastOutSlowInEasing)
+                    else -> snap()
+                }
+            }, label = "camera aperture") { state ->
+                if (state == EnterExitState.Visible || !animateCamera ||
+                    state == EnterExitState.PreEnter && !s.cameraReveal ||
+                    state == EnterExitState.PostExit && !s.cameraRetract) 1f else 0f
+            }
+            CompositionLocalProvider(LocalAperture provides camera,
+                LocalActivities provides acts.filterNot { it.transient },
                 LocalCycle provides cycleOrder(acts, next.order),
                 LocalQuiet provides next.quiet,
                 LocalToggleQuiet provides { id: String ->
@@ -587,7 +609,7 @@ fun IslandOverlay(
             }
         }
         if (s.sensorStatus && s.enabled && screenOn && rotation == 0 && !LocalIslandPreview.current) {
-            SensorStatus(s.sensorStatusLeft, s.cameraGap,
+            SensorStatus(s.sensorStatusLeft, compactGap(s).value.toInt(),
                 !hidden && !showExpanded && !calibrating && !shadeOpen && !primary.transient && !eggOn) { body.value }
         }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
@@ -607,13 +629,18 @@ fun IslandOverlay(
     }
 }
 
+private val LocalAperture = androidx.compose.runtime.staticCompositionLocalOf<State<Float>?> { null }
+
+internal fun apertureAxis(start: Float, progress: Float, delay: Float): Float =
+    start + (1f - start) * ((progress - delay) / (1f - delay)).coerceIn(0f, 1f)
+
 /** Only the area at the camera remains tappable after a timed hide, not the old wide capsule. */
 @Composable
 internal fun CameraWakeTarget(s: IslandSettings, onBounds: (Rect) -> Unit, onWake: () -> Unit) {
     val label = tr("Показать остров", "Show the island")
     Box(Modifier.layout { measurable, constraints ->
         val p = measurable.measure(constraints)
-        val room = ((constraints.maxWidth - s.widthDp.dp.roundToPx() - 2 * ISLAND_PAD_DP.dp.roundToPx()) / 2).coerceAtLeast(0)
+        val room = ((constraints.maxWidth - idleWidth(s).roundToPx() - 2 * ISLAND_PAD_DP.dp.roundToPx()) / 2).coerceAtLeast(0)
         layout(p.width, p.height) { p.place(s.offsetXDp.dp.roundToPx().coerceIn(-room, room), 0) }
     }.padding(ISLAND_PAD_DP.dp)) {
         Box(Modifier.size(s.widthDp.coerceIn(24f, 48f).dp, s.heightDp.coerceIn(24f, 48f).dp)
@@ -647,15 +674,16 @@ internal fun IslandRow(
     val left = s.bubbleSide == BubbleSide.LEFT
     val detail by IslandBus.messageDetail.collectAsState()
     val bubbleDiameter = miniDiameter(primary, s)
+    val thirdDiameter = miniDiameter(primary, s, third = true)
     val third = if (s.thirdActivity && bubbleVisible && bubbleAct != null && !wrapPreview) {
         LocalActivities.current.firstOrNull { it.id != primary.id && it.id != bubbleAct.id && !it.transient }
     } else null
     val viewport = LocalConfiguration.current.screenWidthDp.dp
     val fitsThird = third != null && compactWidth.intValue > 0 && with(LocalDensity.current) {
-        compactWidth.intValue.toDp() + (bubbleDiameter + 6.dp) * 4 + ISLAND_PAD_DP.dp * 2 +
+        compactWidth.intValue.toDp() + (bubbleDiameter + thirdDiameter + 12.dp) * 2 + ISLAND_PAD_DP.dp * 2 +
             abs(s.offsetXDp).dp * 2 <= viewport
     }
-    val extraSlot = animateDpAsState(if (fitsThird) bubbleDiameter + 6.dp else 0.dp,
+    val extraSlot = animateDpAsState(if (fitsThird) thirdDiameter + 6.dp else 0.dp,
         if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "third slot")
     val landscape = !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value
     val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
@@ -672,7 +700,7 @@ internal fun IslandRow(
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
-            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
+            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, thirdDiameter, onBubbleBounds, left, third.takeIf { fitsThird })
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow,
                 paired = paired, compactBubbleSpace = if (reserveBubble) bubbleDiameter + 6.dp else 0.dp)
@@ -692,7 +720,9 @@ internal fun IslandRow(
         layout(width, maxOf(body.height + dy, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
             val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
                 (slot.value + extraSlot.value).roundToPx(), pad, offset, left)
-            bubble.place(placement.bubbleX, ((compactCapsuleHeight(primary, s) - bubbleDiameter) / 2).roundToPx())
+            val anchorHeight = if (bubbleVisible && !primary.transient)
+                minOf(body.height, compactCapsuleHeight(primary, s).roundToPx()) else compactCapsuleHeight(primary, s).roundToPx()
+            bubble.place(placement.bubbleX, ((anchorHeight - bubble.height) / 2).coerceAtLeast(-pad))
             body.place(placement.bodyX, dy)
         }
     }
@@ -756,7 +786,7 @@ internal fun islandPlacement(
 }
 
 @Composable
-private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?) {
+private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, thirdDiameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?) {
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
     Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
@@ -777,10 +807,10 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter:
         ) {
             if (act != null) Row(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
-            }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, diameter) } }
+            }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter) } }
                 androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter) } }
-                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, diameter) } }
+                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter) } }
             }
         }
     }
@@ -806,6 +836,8 @@ internal fun IslandBody(
     val preview = LocalIslandPreview.current
     val context = LocalContext.current
     val haptic = rememberHaptic()
+    val swipeHaptic = rememberHaptic(HapticKind.SWIPE)
+    val holdHaptic = rememberHaptic(HapticKind.HOLD)
     val activities by rememberUpdatedState(LocalCycle.current)
     val scope = rememberCoroutineScope()
     val conf = LocalConfiguration.current
@@ -844,7 +876,7 @@ internal fun IslandBody(
     val scene = primary.motionFrame(expanded).copy(paired = paired, compactBubbleSpace = compactBubbleSpace)
     // An in-flight press or drag belongs to the card and phase on which it began.
     // In particular, never turn a press on a countdown into an alarm acknowledgement.
-    val gestureNotice = (primary as? Act.NoticeA)?.n?.id
+    val gestureNotice = (primary as? Act.NoticeA)?.n?.deliveryId
     val frames = updateTransition(scene, label = "island")
     // Keep the same playhead through a quick reversal. Only draw/layer code reads each tick.
     val opening = if (liquid) frames.animateFloat(
@@ -916,7 +948,16 @@ internal fun IslandBody(
             stiffness = 340f / (tempo * tempo)))
     }
     // Оттягивание вниз пальцем
+    val aperture = LocalAperture.current
     val pull = remember { Animatable(0f) }
+    val pageOffset = remember(scene) { Animatable(0f) }
+    var pageTurn by remember { mutableStateOf<PageTurn?>(null) }
+    LaunchedEffect(scene, pageTurn) {
+        if (pageTurn != null) {
+            delay(420L)
+            pageTurn = null
+        }
+    }
     val pressScale = remember { Animatable(1f) }
 
     // Liquid Glass: при смене содержимого по стеклу пробегает блик, при наклоне телефона блики сдвигаются
@@ -984,6 +1025,15 @@ internal fun IslandBody(
                 scaleY = if (s.notch) 1f else pressScale.value * (1f + jelly.value) * (1f + 0.08f * pull.value) * bump
                 translationX = shake.value.dp.toPx()
                 transformOrigin = TransformOrigin(0.5f, 0f)
+                val reveal = aperture?.value ?: 1f
+                if (reveal < 1f && size.width > 0f && size.height > 0f) {
+                    val seed = minOf(13.dp.toPx(), size.height, size.width)
+                    // The lens opens vertically before stretching sideways. On the way
+                    // back, its centre stays at the calibrated camera, even off-axis.
+                    scaleX *= apertureAxis(seed / size.width, reveal, .15f)
+                    scaleY *= apertureAxis(seed / size.height, reveal, 0f)
+                    transformOrigin = TransformOrigin(.5f, if (s.notch) 0f else (h.toPx() / (2 * size.height)).coerceIn(0f, .5f))
+                }
             }
             .onGloballyPositioned { backdropCoordinates[0] = it; reportBackdrop() }
             .then(if (s.usesBackdropBlur && !preview && onBackdropShape != null) Modifier.drawWithContent {
@@ -1035,13 +1085,12 @@ internal fun IslandBody(
                 val longOn = holdSource || settings.longPressAction != TapAction.NOTHING
                 val onDouble: ((Offset) -> Unit)? = if (!doubleOn) null else {
                     { _: Offset ->
-                        haptic()
                         perform(context, settings.doubleTapAction, current)
                     }
                 }
                 val onLong: ((Offset) -> Unit)? = if (!longOn) null else {
                     { _: Offset ->
-                        haptic()
+                        holdHaptic()
                         if (holdSource) openActivitySource(context, current)
                         else perform(context, settings.longPressAction, current)
                     }
@@ -1075,55 +1124,63 @@ internal fun IslandBody(
                     onDragEnd = {
                         scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.45f)) }
                         val vertical = abs(dy) > abs(dx)
+                        val destination = if (!isExpanded && !vertical && abs(dx) > side && settings.swipeActivities)
+                            activityNeighbor(activities, current, dx) else null
+                        if (destination == null) scope.launch {
+                            pageOffset.animateTo(0f, spring(dampingRatio = .9f, stiffness = 510f))
+                        }
                         val act = current
                         when {
                             !isExpanded && vertical && dy > threshold && settings.swipeExpand && !act.transient &&
-                                (act !is Act.Idle || settings.idleExpand) -> {
-                                haptic()
+                                act.canExpand(settings) -> {
+                                swipeHaptic()
                                 Controls.expand(act.expansionTarget)
                             }
                             isExpanded && collapseSwipe(dx, dy, threshold,
                                 if (settings.expandStyle == ExpandStyle.SOFT) rotation else 0) -> {
-                                haptic()
+                                swipeHaptic()
                                 Controls.collapse()
                             }
                             // Смахнуть уведомление вверх, как баннер на iPhone. Порог полный, чтобы палец,
                             // чуть съехавший при нажатии «Ответить», не убирал плашку.
-                            // Сообщение приложения при этом отменяется и в самой шторке уведомлений.
                             !isExpanded && vertical && dy < -threshold && act is Act.NoticeA -> {
-                                val key = act.n.message?.key
-                                if (key != null && com.akira.island.service.NotifListener.canDismiss(key)) {
-                                    haptic()
-                                    com.akira.island.service.NotifListener.dismiss(key)
-                                } else {
-                                    IslandBus.notice.value = null
-                                }
+                                if (swipeNotice(act.n, settings)) swipeHaptic()
                             }
                             // Подсказку оплаты тоже можно смахнуть
                             !isExpanded && vertical && dy < -threshold && act is Act.PayA -> PayMonitor.clearReady()
                             // И входящий звонок, если не хочется отвечать: звонок идёт дальше, но остров свободен
                             !isExpanded && vertical && dy < -threshold && act is Act.CallA && act.c.incoming -> {
-                                haptic()
+                                swipeHaptic()
                                 Controls.hideIncomingCall()
                             }
-                            !isExpanded && !vertical && abs(dx) > side && settings.swipeActivities && activities.size > 1 -> {
-                                val i = activities.indexOfFirst { it.id == act.id }.coerceAtLeast(0)
-                                val next = Math.floorMod(i + if (dx < 0) 1 else -1, activities.size)
-                                IslandBus.focus.value = activities[next].id
+                            destination != null -> {
+                                swipeHaptic()
+                                pageTurn = PageTurn(act.id, destination.id, if (dx < 0) -1 else 1)
+                                IslandBus.focus.value = destination.id
                             }
                             !isExpanded && !vertical && abs(dx) > side && act is Act.MediaA && settings.swipeTracks -> {
-                                haptic()
+                                swipeHaptic()
                                 // Как в ПК-версии: толкнуть влево — следующий трек
                                 if (dx < 0) Controls.next(act.m.pkg, act.m.sessionToken) else Controls.prev(act.m.pkg, act.m.sessionToken)
                             }
                         }
                     },
-                    onDragCancel = { scope.launch { pull.animateTo(0f) } },
+                    onDragCancel = {
+                        scope.launch { pull.animateTo(0f) }
+                        scope.launch { pageOffset.animateTo(0f) }
+                    },
                     onDrag = { change, amount ->
                         change.consume()
                         dx += amount.x
                         dy += amount.y
-                        if (!isExpanded && settings.swipeExpand) {
+                        if (!isExpanded && settings.swipeActivities && !settings.reduceEffects &&
+                            settings.expandStyle != ExpandStyle.INSTANT && activities.size > 1 &&
+                            !current.transient && !current.urgent && (abs(dx) > abs(dy) || pageOffset.value != 0f)) {
+                            val shift = if (abs(dx) > abs(dy) && activityNeighbor(activities, current, dx) != null)
+                                (dx / side).coerceIn(-1.6f, 1.6f) else 0f
+                            scope.launch { pageOffset.snapTo(shift) }
+                        }
+                        if (!isExpanded && settings.swipeExpand && abs(dy) > abs(dx) && current.canExpand(settings)) {
                             scope.launch { pull.snapTo((dy / (threshold * 3)).coerceIn(0f, 1f)) }
                         }
                     },
@@ -1138,8 +1195,16 @@ internal fun IslandBody(
             transitionSpec = {
                 val resizing = initialState.expanded != targetState.expanded
                 val softCard = s.softExpansion && (initialState.expanded || targetState.expanded)
+                val turn = pageTurn?.takeIf { !resizing && !targetState.expanded && !s.reduceEffects &&
+                    it.from == initialState.activityId && it.to == targetState.activityId }
                 val change = when {
                     s.expandStyle == ExpandStyle.INSTANT -> EnterTransition.None togetherWith ExitTransition.None
+                    turn != null -> {
+                        val ms = (190 * motionScale(s)).toInt().coerceIn(120, 330)
+                        (slideInHorizontally(tween(ms, easing = ExpoOut)) { -turn.direction * it / 2 } +
+                            fadeIn(tween(ms * 3 / 4))) togetherWith
+                            (slideOutHorizontally(tween(ms)) { turn.direction * it / 2 } + fadeOut(tween(ms / 2)))
+                    }
                     initialState.expanded && targetState.expanded &&
                         initialState.mediaRecorderPair(targetState) -> {
                         val half = if (s.reduceEffects) 0 else 120
@@ -1203,7 +1268,17 @@ internal fun IslandBody(
                     }
                 }
             } else Modifier
-            Box(reportWidth.then(contentMotion).then(fitAtCamera).then(block)) {
+            // Keep the outgoing layer at its last finger position through the handoff.
+            val outgoing = remember(frame) { arrayOf(pageOffset) }
+            val offset = if (frame == scene) pageOffset else outgoing[0]
+            // A rapid swipe back can reuse a layer before its exit has finished.
+            if (frame == scene) SideEffect { outgoing[0] = pageOffset }
+            val drag = if (!frame.expanded && s.swipeActivities && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT)
+                Modifier.graphicsLayer {
+                    translationX = offset.value * minOf(size.width * .24f, 44.dp.toPx())
+                    alpha = 1f - .22f * abs(offset.value)
+                } else Modifier
+            Box(reportWidth.then(drag).then(contentMotion).then(fitAtCamera).then(block)) {
                 if (frame.expanded && s.expandStyle == ExpandStyle.SOFT && rotation != 0) {
                     val scroll = rememberScrollState()
                     val inset = cameraInset(s)
@@ -1338,6 +1413,18 @@ private fun GraphicsLayerScope.blurLayer(dp: Float, cache: BlurEffectCache) {
 private fun Act.withoutChargingWave(opening: Boolean): Act =
     if (opening && this is Act.ChargingA && waveStartedAt != null) copy(waveStartedAt = null) else this
 
+internal fun swipeNotice(shown: Notice, s: IslandSettings): Boolean {
+    val current = IslandBus.notice.value ?: return false
+    if (current.id != shown.id || current.deliveryId != shown.deliveryId ||
+        current.message?.key != shown.message?.key || IslandBus.reply.value != null) return false
+    val key = current.message?.key
+    if (s.swipeDismissSystem && key != null && !IslandBus.locked.value && !IslandBus.keyguard.value &&
+        com.akira.island.service.NotifListener.dismiss(key)) return true
+    return IslandBus.notice.compareAndSet(current, null)
+}
+
+internal fun Act.canExpand(s: IslandSettings): Boolean = expansionTarget != Act.Idle.id || s.idleExpand
+
 private val Act.expansionTarget: String get() = if (this is Act.ChargingA) Act.Idle.id else id
 
 internal fun openBadge(context: Context, act: Act.InboxA) {
@@ -1363,7 +1450,7 @@ private fun openActivitySource(context: Context, act: Act) {
         else -> null
     }
     if (ticket != null) com.akira.island.service.NotifListener.openSource(ticket)
-    else Controls.expand(act.expansionTarget)
+    else if (act.canExpand(SettingsRepo.current)) Controls.expand(act.expansionTarget)
 }
 
 /** Null means the surface has its own action, e.g. answering a call or stopping an alarm. */
@@ -1371,7 +1458,7 @@ internal fun Act.singleTapAction(s: IslandSettings): TapAction? = when {
     this is Act.NoticeA -> s.tapAction.takeIf { n.message != null }
     this is Act.PayA || this is Act.TimerA && t.ringing || this is Act.CallA && c.incoming -> null
     this is Act.InboxA && items.isEmpty() -> null
-    this is Act.Idle && !s.idleExpand -> TapAction.NOTHING
+    !canExpand(s) -> TapAction.NOTHING
     else -> TapAction.EXPAND
 }
 
@@ -1434,16 +1521,17 @@ private fun perform(context: Context, action: TapAction, act: Act) {
         return
     }
     if (act.transient) return
+    fun expand() { if (act.canExpand(SettingsRepo.current)) Controls.expand(act.expansionTarget) }
     val media = (act as? Act.MediaA)?.m ?: IslandBus.media.value
     when (action) {
-        TapAction.EXPAND -> Controls.expand(act.expansionTarget)
+        TapAction.EXPAND -> expand()
         TapAction.OPEN_APP -> when (act) {
             is Act.LiveA -> act.l.source?.let { com.akira.island.service.NotifListener.openSource(it) }
             is Act.ProgressA -> act.p.source?.let { com.akira.island.service.NotifListener.openSource(it) }
-            else -> act.pkg?.let { Controls.openApp(context, it) } ?: Controls.expand(act.expansionTarget)
+            else -> act.pkg?.let { Controls.openApp(context, it) } ?: expand()
         }
-        TapAction.PLAY_PAUSE -> if (media != null) Controls.playPause(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
-        TapAction.NEXT_TRACK -> if (media != null) Controls.next(media.pkg, media.sessionToken) else Controls.expand(act.expansionTarget)
+        TapAction.PLAY_PAUSE -> if (media != null) Controls.playPause(media.pkg, media.sessionToken) else expand()
+        TapAction.NEXT_TRACK -> if (media != null) Controls.next(media.pkg, media.sessionToken) else expand()
         TapAction.SCREENSHOT -> Controls.screenshot()
         TapAction.SCROLL_TOP -> Unit // Handled above, including the idle island and transient cards.
         TapAction.NOTHING -> Unit
@@ -1475,6 +1563,8 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
     val description = if (IslandBus.locked.collectAsState().value || IslandBus.keyguard.collectAsState().value)
         tr("Активность", "Activity") else act.queueLabel()
     val currentAct by rememberUpdatedState(act)
+    val swipeHaptic = rememberHaptic(HapticKind.SWIPE)
+    val latestSettings by rememberUpdatedState(s)
     val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
     val gestures = s.bubbleGestures && !LocalIslandPreview.current
     val wave = (act as? Act.ChargingA)?.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
@@ -1497,12 +1587,12 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
                         when {
                             abs(dx) >= abs(dy) && towardCenter > inward &&
                                 !target.transient && target !is Act.AlarmA && target.expansionTarget == target.id -> {
-                                haptic()
+                                swipeHaptic()
                                 IslandBus.pinnedActivity.value = target.id
                                 if (!IslandBus.expanded.value) IslandBus.focus.value = null
                             }
-                            dy > down && dy > abs(dx) -> {
-                                haptic()
+                            dy > down && dy > abs(dx) && target.canExpand(latestSettings) -> {
+                                swipeHaptic()
                                 Controls.expand(target.expansionTarget)
                             }
                         }
@@ -1513,7 +1603,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp) {
                     dy += amount.y
                 }
             } else Modifier)
-            .clickable {
+            .clickable(enabled = act.canExpand(s)) {
                 haptic()
                 if (act is Act.InboxA && act.badges.isNotEmpty()) openBadge(badgeContext, act)
                 else Controls.expand(act.expansionTarget)

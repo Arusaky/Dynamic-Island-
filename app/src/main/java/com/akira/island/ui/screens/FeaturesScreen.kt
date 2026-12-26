@@ -200,6 +200,12 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Автоскрытие пустого острова", "Auto-hide the idle island"),
                     idleHideLabel(s.idleHideSec), color = Tile.Indigo, onClick = { idleHideDialog = true })
             }
+            SettingsDisclosure(s.hideIdle || s.idleHideSec > 0, s.reduceEffects) {
+                GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Появление из камеры", "Reveal from camera"),
+                    null, s.cameraReveal, color = Tile.Blue) { v -> SettingsRepo.update { copy(cameraReveal = v) } }
+                GroupToggle(Pos.Middle, Icons.Rounded.UnfoldLess, tr("Скрытие в камеру", "Retract into camera"),
+                    null, s.cameraRetract, color = Tile.Indigo) { v -> SettingsRepo.update { copy(cameraRetract = v) } }
+            }
             GroupToggle(Pos.Middle, Icons.Rounded.History, tr("Скрыть из недавних", "Hide from Recents"),
                 tr("Только окно настроек", "Settings window only"), s.hideFromRecents, color = Tile.Indigo) { v ->
                 SettingsRepo.update { copy(hideFromRecents = v) }
@@ -286,6 +292,14 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 GroupToggle(Pos.Middle, Icons.Rounded.Circle, tr("Третья активность", "Third activity"),
                     tr("Ещё один кружок, если хватает места", "Another small circle when space allows"),
                     s.thirdActivity, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
+                GroupSlider(Pos.Middle, Icons.Rounded.Circle, tr("Размер второго кружка", "Second bubble size"),
+                    s.bubbleScale.toFloat(), 65f..130f, "${s.bubbleScale}%", steps = 12, color = Tile.Purple) { value ->
+                    SettingsRepo.update { copy(bubbleScale = Math.round(value)) }
+                }
+                if (s.thirdActivity) GroupSlider(Pos.Middle, Icons.Rounded.Circle, tr("Размер третьего кружка", "Third bubble size"),
+                    s.thirdScale.toFloat(), 65f..130f, "${s.thirdScale}%", steps = 12, color = Tile.Indigo) { value ->
+                    SettingsRepo.update { copy(thirdScale = Math.round(value)) }
+                }
                 GroupItem(Pos.Last, if (s.bubbleSide == BubbleSide.LEFT) Icons.Rounded.AlignHorizontalLeft else Icons.Rounded.AlignHorizontalRight,
                     tr("Сторона кружка", "Circle side"), s.bubbleSide.title, color = Tile.Purple, onClick = { previewScene = PreviewScene.MUSIC; expandedPreview = null; sideDialog = true })
             }

@@ -266,7 +266,7 @@ fun DiagnosticsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
                 tr("Что остров увидел при оплате — если «Оплачено» не появилось", "What the island saw when you paid — if “Paid” didn't show"),
                 onClick = { open(Screen.PAYDIAG) }, color = Tile.Green) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.Alarm, tr("Будильник по данным Android", "Alarm reported by Android"),
-                alarm?.let { listOfNotNull(com.akira.island.island.wakeTime(context, it.triggerAt), it.zoneId, it.pkg).joinToString(" · ") }
+                alarm?.let { listOfNotNull(com.akira.island.island.wakeTime(context, it.reportedAt), it.zoneId, it.pkg).joinToString(" · ") }
                     ?: tr("Нет данных от часов", "No clock data"), color = Tile.Gray)
             GroupItem(Pos.Last, Icons.Rounded.MusicNote, tr("Последняя команда плеера", "Last media command"),
                 command.ifBlank { tr("Команд пока не было", "No commands yet") }, color = Tile.Music)

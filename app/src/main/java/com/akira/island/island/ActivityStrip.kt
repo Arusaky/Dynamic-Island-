@@ -81,7 +81,7 @@ internal fun ActivityStrip(current: Act, enabled: Boolean) {
                     val number = java.text.NumberFormat.getIntegerInstance().format(index + 1)
                     Text("$number · $name", modifier = Modifier.widthIn(48.dp, 150.dp)
                         .clickable(enabled = interactive) {
-                            if (!IslandBus.keyguard.value && !IslandBus.locked.value) Controls.expand(act.id)
+                            if (!IslandBus.keyguard.value && !IslandBus.locked.value && act.canExpand(com.akira.island.data.SettingsRepo.current)) Controls.expand(act.id)
                         }.padding(horizontal = 8.dp).wrapContentHeight().heightIn(min = 48.dp).padding(vertical = 12.dp),
                         fontSize = 14.sp, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

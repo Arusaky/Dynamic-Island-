@@ -94,6 +94,7 @@ import com.akira.island.data.AccentMode
 import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
+import com.akira.island.data.TouchStrength
 import kotlinx.coroutines.delay
 import kotlin.math.pow
 import kotlin.math.sqrt
@@ -207,17 +208,33 @@ fun rememberWallNow(periodMs: Long, active: Boolean = true): Long {
     return rememberUiTime(periodMs, active, wall = true).value
 }
 
+enum class HapticKind {
+    TAP, HOLD, SWIPE;
+
+    fun strength(s: com.akira.island.data.IslandSettings): TouchStrength =
+        if (!s.haptics) TouchStrength.OFF else when (this) {
+            TAP -> s.tapStrength
+            HOLD -> s.holdStrength
+            SWIPE -> s.swipeStrength
+        }
+}
+
 @Composable
-fun rememberHaptic(): () -> Unit {
+fun rememberHaptic(kind: HapticKind = HapticKind.TAP): () -> Unit {
     val view = LocalView.current
     val context = LocalContext.current
     val preview = LocalIslandPreview.current
-    return remember(view, context, preview) {
+    return remember(view, context, preview, kind) {
         {
-            if (!preview && SettingsRepo.current.haptics) {
+            val strength = kind.strength(SettingsRepo.current)
+            if (!preview && strength != TouchStrength.OFF) {
                 val performed = runCatching {
-                    view.performHapticFeedback(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-                        HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                    view.performHapticFeedback(when (strength) {
+                        TouchStrength.LIGHT -> HapticFeedbackConstants.CLOCK_TICK
+                        TouchStrength.STRONG -> HapticFeedbackConstants.LONG_PRESS
+                        else -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+                            HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY
+                    })
                 }.getOrDefault(false)
                 val systemHaptics = !performed && runCatching {
                     Settings.System.getInt(context.contentResolver, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) != 0
@@ -233,8 +250,16 @@ fun rememberHaptic(): () -> Unit {
                         }
                         if (vibrator?.hasVibrator() == true) {
                             val click = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
-                                VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
-                            else VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                                VibrationEffect.createPredefined(when (strength) {
+                                    TouchStrength.LIGHT -> VibrationEffect.EFFECT_TICK
+                                    TouchStrength.STRONG -> VibrationEffect.EFFECT_HEAVY_CLICK
+                                    else -> VibrationEffect.EFFECT_CLICK
+                                })
+                            else when (strength) {
+                                TouchStrength.LIGHT -> VibrationEffect.createOneShot(7, 64)
+                                TouchStrength.STRONG -> VibrationEffect.createOneShot(20, 220)
+                                else -> VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+                            }
                             if (Build.VERSION.SDK_INT >= 33) vibrator.vibrate(click,
                                 android.os.VibrationAttributes.createForUsage(android.os.VibrationAttributes.USAGE_TOUCH))
                             else vibrator.vibrate(click, android.media.AudioAttributes.Builder()
@@ -250,14 +275,13 @@ fun rememberHaptic(): () -> Unit {
 /** Draws playback-synced pulses without recomposing the island each frame. */
 @Composable
 internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 7,
-    media: MediaInfo? = null, timing: EqualizerTiming? = null, endColor: Color? = null) {
+    media: MediaInfo? = null, timing: EqualizerTiming? = null, endColor: Color? = null, background: Color = Color.Black) {
     val moving = playing && animate
     val time = rememberFxClock(moving)
-    val tint = remember(color) { equalizerTint(color) }
-    val stablePlayer = media != null && timing == null
-    val brush = remember(tint, stablePlayer, endColor) {
-        if (endColor != null) Brush.horizontalGradient(listOf(color, endColor))
-        else if (stablePlayer) SolidColor(tint) else Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.32f), tint))
+    val tint = remember(color, background) { equalizerTint(color, background) }
+    val brush = remember(tint, media != null, endColor) {
+        if (endColor != null) Brush.horizontalGradient(listOf(tint, equalizerTint(endColor)))
+        else if (media != null) SolidColor(tint) else Brush.verticalGradient(listOf(lerp(tint, Color.White, 0.32f), tint))
     }
     Canvas(modifier) {
         val w = size.width / (bars + (bars - 1) * 0.75f)
@@ -269,7 +293,7 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
             val envelope = when (edge) { 0 -> 0.48f; 1 -> 0.8f; else -> 1f }
             val h = when {
                 moving -> {
-                    val motion = stableEqualizerBar(frame, i)
+                    val motion = if (media != null) musicBar(frame, i) else stableEqualizerBar(frame, i)
                     if (pulse == null) motion else {
                         val weight = 0.58f - 0.065f * kotlin.math.abs(i - (bars - 1) / 2f)
                         0.18f + 0.21f * motion + weight * pulse
@@ -294,15 +318,31 @@ internal fun stableEqualizerBar(time: Long, bar: Int): Float =
     0.25f + 0.75f * (0.6f * pingPong(time, 420 + (bar * 173) % 380) +
         0.4f * pingPong(time + bar * 211L, 700 + (bar * 97) % 400))
 
-internal fun equalizerTint(color: Color): Color {
-    if (color.luminance() >= 0.32f) return color
+// Smooth the attack and decays between beats without sampling the microphone.
+internal fun musicBar(time: Long, bar: Int): Float {
+    val wave = stableEqualizerBar(time, bar)
+    val transient = stableEqualizerBar(time + 137L, bar + 3)
+    val t = ((wave * .78f + transient * .22f - .25f) / .75f).coerceIn(0f, 1f)
+    return .17f + .83f * t * t * (3f - 2f * t)
+}
+
+internal fun equalizerTint(color: Color, background: Color = Color.Black): Color {
+    val bg = background.luminance()
+    val light = bg <= .18f
+    val target = if (light) Color.White else Color.Black
+    fun readable(c: Color): Boolean {
+        val fg = c.luminance()
+        return if (light) fg >= maxOf(.32f, 4f * (bg + .05f) - .05f)
+            else (bg + .05f) >= 4f * (fg + .05f)
+    }
+    if (readable(color)) return color
     var low = 0f
     var high = 1f
     repeat(8) {
         val mid = (low + high) / 2f
-        if (lerp(color, Color.White, mid).luminance() >= 0.32f) high = mid else low = mid
+        if (readable(lerp(color, target, mid))) high = mid else low = mid
     }
-    return lerp(color, Color.White, high)
+    return lerp(color, target, high)
 }
 
 /** Батарейка как в iOS: заливка по уровню заряда и «носик» справа. */

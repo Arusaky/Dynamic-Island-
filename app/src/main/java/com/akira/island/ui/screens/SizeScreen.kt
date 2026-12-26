@@ -44,6 +44,7 @@ import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.rememberHaptic
 import com.akira.island.ui.Group
+import com.akira.island.ui.GroupSlider
 import com.akira.island.ui.GroupStepSlider
 import com.akira.island.ui.GroupToggle
 import com.akira.island.ui.IconAction
@@ -114,11 +115,15 @@ fun SizeScreen(onBack: () -> Unit) {
                     set { if (notch) copy(notchOffsetY = v / 10, fineNotchOffsetY = v) else copy(offsetY = v / 10, fineOffsetY = v, sizeCenterRemainder = 0) }
                 }
                 GroupToggle(
-                    Pos.Last, Icons.Rounded.WaterDrop, tr("Как вырез", "Like a notch"),
+                    if (s.notch) Pos.Middle else Pos.Last, Icons.Rounded.WaterDrop, tr("Как вырез", "Like a notch"),
                     tr("Для камеры-капли: остров прилегает к верху экрана и закрывает вырез",
                         "For a waterdrop camera: the island sits against the top of the screen and covers the notch"),
                     s.notch, color = Tile.Teal,
                 ) { v -> set { copy(notch = v) } }
+                if (s.notch) GroupSlider(Pos.Last, Icons.Rounded.WaterDrop, tr("Ширина выреза V / U", "V / U cutout width"),
+                    s.cutoutWidth.coerceIn(18, 90).toFloat(), 18f..90f, "${s.cutoutWidth} dp", steps = 35, color = Tile.Teal) { v ->
+                    set { copy(cutoutWidth = Math.round(v)) }
+                }
             }
             SectionHeader(tr("Размер", "Size"))
             Group {
@@ -154,7 +159,7 @@ fun SizeScreen(onBack: () -> Unit) {
 /** Всё, что настраивается на этом экране, — из [from]: для «назад» и «Сбросить». */
 private fun IslandSettings.withPlacement(from: IslandSettings) =
     copy(offsetX = from.offsetX, offsetY = from.offsetY, notchOffsetY = from.notchOffsetY,
-        width = from.width, height = from.height, notch = from.notch,
+        width = from.width, height = from.height, notch = from.notch, cutoutWidth = from.cutoutWidth,
         sizeCenterRemainder = from.sizeCenterRemainder,
         fineWidth = from.fineWidth, fineHeight = from.fineHeight, fineOffsetX = from.fineOffsetX,
         fineOffsetY = from.fineOffsetY, fineNotchOffsetY = from.fineNotchOffsetY)

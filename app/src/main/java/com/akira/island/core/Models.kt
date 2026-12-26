@@ -277,6 +277,7 @@ data class AlarmInfo(
     val triggerAt: Long, val pkg: String?, val show: PendingIntent?,
     // A zone change must invalidate the card even when the absolute timestamp is unchanged.
     val zoneId: String = java.util.TimeZone.getDefault().id,
+    val reportedAt: Long = triggerAt,
 )
 
 /**

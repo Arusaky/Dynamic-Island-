@@ -1,5 +1,9 @@
 ## New in this test build
 
+• Swiping up hides the banner and keeps the message in Android. Under Gestures you can enable removal from Android and adjust haptic feedback.
+• In Behavior, adjust both bubble sizes and choose how the island appears and retracts at the camera. Set the V / U cutout width in Position and size.
+• Activities follow your finger when swiping. The equalizer adapts its contrast to the island background.
+• Charging respects the idle expansion setting. In Dynamic cards you can adjust the displayed alarm time without changing the Android alarm.
 • Tap the droplet as soon as it reaches full size. Choose the single-tap action under Gestures.
 • High importance channels can use Android banners only. Pending updates from one chat now share a single queued card.
 • At maximum frame rate, the island briefly requests a supported faster refresh rate during expansion and collapse. Reduced work while dragging the notification shade.

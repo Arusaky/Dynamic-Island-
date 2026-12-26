@@ -300,5 +300,21 @@
   "Notification tap": "Értesítés megérintése",
   "High priority alerts in Android only": "Fontos értesítések csak Androidon",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "A sziget akkor sem jelenít meg felugró értesítést a kiemelten fontos csatornákról, ha az Android sem teszi. A „Mindig” beállítású alkalmazások kivételek.",
-  "High importance · Android only": "Kiemelten fontos · Csak Android"
+  "High importance · Android only": "Kiemelten fontos · Csak Android",
+  "Reveal from camera": "Megjelenés a kamerából",
+  "Retract into camera": "Visszahúzás a kamerába",
+  "Second bubble size": "Második buborék mérete",
+  "Third bubble size": "Harmadik buborék mérete",
+  "V / U cutout width": "V / U alakú kivágás szélessége",
+  "Island alarm offset": "Ébresztés időeltolása a szigeten",
+  "Swipe up to dismiss from Android": "Felfelé húzva az Android-értesítés is törlődik",
+  "When off, the message stays in the notification shade": "Kikapcsolva az üzenet az értesítési panelen marad",
+  "Haptic strength": "Rezgés erőssége",
+  "Touch": "Érintés",
+  "Hold": "Hosszan nyomás",
+  "Swipe": "Húzás",
+  "Light": "Gyenge",
+  "Normal": "Normál",
+  "Strong": "Erős",
+  " min": " perc"
 }

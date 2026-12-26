@@ -4,6 +4,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -23,11 +24,21 @@ import com.akira.island.ui.Pos
 import com.akira.island.ui.Tile
 import com.akira.island.ui.SectionHeader
 
+private enum class Feedback(val ru: String, val en: String) {
+    TAP("Касание", "Touch"), HOLD("Удержание", "Hold"), SWIPE("Свайп", "Swipe");
+    fun level(s: IslandSettings) = when (this) {
+        TAP -> s.tapStrength
+        HOLD -> s.holdStrength
+        SWIPE -> s.swipeStrength
+    }
+}
+
 private enum class Which { TAP, DOUBLE, LONG }
 
 @Composable
 fun GesturesScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
+    var feedback by remember { mutableStateOf<Feedback?>(null) }
     var swipeDialog by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<Which?>(null) }
 
@@ -59,12 +70,37 @@ fun GesturesScreen(onBack: () -> Unit) {
                 s.swipeExpand, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(swipeExpand = v) }
             }
+            GroupToggle(Pos.Middle, Icons.Rounded.KeyboardArrowUp, tr("Свайп вверх удаляет уведомление", "Swipe up to dismiss from Android"),
+                tr("Выключено — сообщение остаётся в шторке", "When off, the message stays in the notification shade"),
+                s.swipeDismissSystem, color = Tile.Orange) { v -> SettingsRepo.update { copy(swipeDismissSystem = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.SwapHoriz, tr("Горизонтальный свайп", "Horizontal swipe"), swipeLabel(s.sideSwipe),
                 color = Tile.Purple, onClick = { swipeDialog = true })
             GroupToggle(Pos.Last, Icons.Rounded.TouchApp, tr("Жесты второго кружка", "Activity bubble gestures"),
                 tr("Свайп к центру закрепляет активность, вниз — раскрывает", "Swipe inward to pin the activity or down to expand"),
                 s.bubbleGestures, color = Tile.Blue) { value -> SettingsRepo.update { copy(bubbleGestures = value) } }
         }
+        if (s.haptics) {
+            SectionHeader(tr("Сила виброотклика", "Haptic strength"))
+            Group {
+                Feedback.entries.forEach { action ->
+                    val pos = when (action) { Feedback.TAP -> Pos.First; Feedback.HOLD -> Pos.Middle; Feedback.SWIPE -> Pos.Last }
+                    GroupItem(pos, Icons.Rounded.TouchApp, tr(action.ru, action.en), action.level(s).title,
+                        color = Tile.Indigo, onClick = { feedback = action })
+                }
+            }
+        }
+    }
+
+    feedback?.let { action ->
+        ChoiceDialog(tr(action.ru, action.en), TouchStrength.entries, action.level(s), { it.title }, { v ->
+            SettingsRepo.update {
+                when (action) {
+                    Feedback.TAP -> copy(tapStrength = v)
+                    Feedback.HOLD -> copy(holdStrength = v)
+                    Feedback.SWIPE -> copy(swipeStrength = v)
+                }
+            }
+        }) { feedback = null }
     }
 
     if (swipeDialog) ChoiceDialog(tr("Горизонтальный свайп", "Horizontal swipe"), SideSwipe.entries, s.sideSwipe, ::swipeLabel,

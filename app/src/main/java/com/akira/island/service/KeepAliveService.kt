@@ -48,6 +48,7 @@ class KeepAliveService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        running = true
         maintenance?.cancel()
         maintenance = scope.launch {
             IslandBus.screenOn.collectLatest { screenOn ->
@@ -63,6 +64,7 @@ class KeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         scope.cancel()
         super.onDestroy()
     }
@@ -93,6 +95,16 @@ class KeepAliveService : Service() {
     }
 
     companion object {
+        @Volatile private var running = false
+        private var lastRequest: Long? = null
+
+        internal fun recoverIfNeeded(context: Context) {
+            val s = SettingsRepo.current
+            if (running || !s.enabled || !s.keepAlive || !IslandBus.screenOn.value) return
+            val elapsed = lastRequest?.let { android.os.SystemClock.elapsedRealtime() - it }
+            if (elapsed == null || elapsed >= 60_000L) sync(context)
+        }
+
         private const val ID = 7
         private const val CHANNEL = "keep_alive"
 
@@ -103,6 +115,7 @@ class KeepAliveService : Service() {
         fun sync(context: Context) {
             val intent = Intent(context, KeepAliveService::class.java)
             if (SettingsRepo.current.keepAlive && SettingsRepo.current.enabled && Perms.accessibility(context)) {
+                lastRequest = android.os.SystemClock.elapsedRealtime()
                 runCatching { context.startForegroundService(intent) }
             } else {
                 context.stopService(intent)

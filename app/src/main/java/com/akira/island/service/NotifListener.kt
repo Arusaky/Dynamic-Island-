@@ -63,6 +63,7 @@ class NotifListener : NotificationListenerService() {
         handler.removeCallbacks(reconnect)
         reconnectAttempts = 0
         connected = this
+        KeepAliveService.recoverIfNeeded(this)
         media?.stop()
         media = MediaMonitor(applicationContext).also { it.start() }
         // Уже висящие уведомления разбираем без показа сообщений — они не новые

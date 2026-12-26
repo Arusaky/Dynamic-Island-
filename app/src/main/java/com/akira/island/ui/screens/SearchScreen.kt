@@ -57,6 +57,7 @@ private fun searchCatalog(): List<SearchItem> {
     val diagnostics = tr("Диагностика", "Diagnostics")
     val features = tr("Функции", "Features")
     return listOf(
+        SearchItem(tr("Ширина выреза V / U", "V / U cutout width"), appearance, Screen.SIZE, "камера чёлка челка капля notch camera"),
         SearchItem(tr("Положение и размер", "Position and size"), appearance, Screen.SIZE, "камера вырез капля отступ сверху смещение notch camera ширина высота top offset position width height"),
         SearchItem(tr("Размер и форма", "Size and shape"), appearance, Screen.LOOK, "радиус скругление углы карточка текст icons radius rounded corners card scale"),
         SearchItem(tr("Цвет и рамка", "Color and border"), appearance, Screen.COLORS, "заливка контур стороны прозрачность тень градиент fill outline opacity shadow gradient"),
@@ -77,6 +78,7 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Карточки под строкой состояния", "Cards below the status bar"), appearance, Screen.ANIM, "положение статус бар размещение placement wide card"),
         SearchItem(tr("Эффекты", "Effects"), appearance, Screen.EFFECTS, "эквалайзер кадры батарея свечение blur fps frame rate battery glow equalizer"),
         SearchItem(tr("Динамические карточки", "Dynamic cards"), features, Screen.CARDS, "музыка плеер звонок таймер диктофон music player call timer recorder navigation навигация"),
+        SearchItem(tr("Поправка времени на острове", "Island alarm offset"), features, Screen.CARDS, "будильник часы время смещение alarm clock hyperos"),
         SearchItem(tr("Приложения для плеера", "Media apps"), features, Screen.CARDS, "фильтр музыка плеер выбранные apps filter playback"),
         SearchItem(tr("Скорость сети в пустой капсуле", "Network speed in idle capsule"), features, Screen.CARDS, "скорость интернета трафик загрузка network speed traffic bandwidth"),
         SearchItem(tr("Уведомления", "Notifications"), features, Screen.NOTIFICATIONS, "сообщения ответ длительность повторы message reply duration repeat WhatsApp Telegram"),
@@ -94,10 +96,17 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Резервная копия", "Backup & restore"), features, Screen.BACKUP, "копия импорт экспорт восстановление backup restore import export json"),
         SearchItem(tr("Мои таймеры", "My timers"), features, Screen.BEHAVIOR, "пустой остров кнопки таймеры быстрые действия idle island buttons timers quick actions"),
         SearchItem(tr("Автоскрытие пустого острова", "Auto-hide the idle island"), features, Screen.BEHAVIOR, "таймер скрывать камера ожидание timer idle hide timeout camera"),
+        SearchItem(tr("Появление из камеры", "Reveal from camera"), features, Screen.BEHAVIOR, "анимация скрывать раскрытие animation hide"),
+        SearchItem(tr("Скрытие в камеру", "Retract into camera"), features, Screen.BEHAVIOR, "анимация скрывать автоскрытие animation hide"),
+        SearchItem(tr("Размер второго кружка", "Second bubble size"), features, Screen.BEHAVIOR, "активность пузырь масштаб scale activity"),
+        SearchItem(tr("Размер третьего кружка", "Third bubble size"), features, Screen.BEHAVIOR, "активность пузырь масштаб scale activity"),
         SearchItem(tr("Вторая активность рядом", "Second activity alongside"), features, Screen.BEHAVIOR, "сторона пузырь слева справа bubble side left right"),
         SearchItem(tr("Скрывать при записи экрана", "Hide while recording the screen"), features, Screen.BEHAVIOR, "запись экрана screen recording capture hide"),
         SearchItem(tr("Удалить уведомление", "Dismiss notification"), features, Screen.GESTURES, "удаление жест долгое нажатие dismiss delete notification long press"),
         SearchItem(tr("Жесты", "Gestures"), features, Screen.GESTURES, "нажатие свайп двойное вибрация gesture swipe tap double haptics"),
+        SearchItem(tr("Свайп вверх удаляет уведомление", "Swipe up to dismiss from Android"), features, Screen.GESTURES, "шторка скрыть сохранить notification shade hide"),
+        SearchItem(tr("Сила виброотклика", "Haptic strength"), features, Screen.GESTURES, "вибрация жесты виброотдача vibration gestures"),
+        SearchItem(tr("Горизонтальный свайп", "Horizontal swipe"), features, Screen.GESTURES, "листать карточки треки активности tracks cards activities"),
         SearchItem(tr("Прокрутить наверх", "Scroll to top"), features, Screen.GESTURES, "прокрутка начало страницы список gesture scroll page list top"),
         SearchItem(tr("Текст песен", "Lyrics"), appearance, Screen.PLAYER_LOOK, "Spotify синхронизация задержка lyrics synchronization offset"),
         SearchItem(tr("Системные плашки", "System banners"), features, Screen.BANNERS, "дубли уведомлений heads up duplicate notifications"),

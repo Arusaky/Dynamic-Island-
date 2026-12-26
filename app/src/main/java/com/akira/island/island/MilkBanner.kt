@@ -208,10 +208,13 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
         val narrow = width - 32.dp < 200.dp * scale * density.fontScale.coerceAtLeast(1f)
         val short = historyHeight < 122.dp * scale * density.fontScale.coerceAtLeast(1f)
         val haptic = rememberHaptic()
-        fun act(action: TapAction): Boolean {
+        val holdHaptic = rememberHaptic(HapticKind.HOLD)
+        val swipeHaptic = rememberHaptic(HapticKind.SWIPE)
+        val gestureSettings by rememberUpdatedState(s)
+        fun act(action: TapAction, hold: Boolean = false): Boolean {
             if (!enabled || replying || !n.matchesMilkDelivery(IslandBus.notice.value)) return false
             if (IslandBus.locked.value || IslandBus.keyguard.value || IslandBus.reply.value != null) return false
-            haptic()
+            if (hold) holdHaptic() else haptic()
             handleMessageTap(context, n, action)
             return true
         }
@@ -221,13 +224,13 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                     val label = if (inlineDetail && s.tapAction == TapAction.EXPAND) TapAction.OPEN_APP.title else s.tapAction.title
                     onClick(label) { act(s.tapAction) }
                 }
-                if (s.longPressAction != TapAction.NOTHING) onLongClick(s.longPressAction.title) { act(s.longPressAction) }
+                if (s.longPressAction != TapAction.NOTHING) onLongClick(s.longPressAction.title) { act(s.longPressAction, hold = true) }
             }
             .pointerInput(n.deliveryId, s.tapAction, s.doubleTapAction, s.longPressAction) {
                 detectTapGestures(
                     onTap = if (s.tapAction == TapAction.NOTHING) null else { _ -> act(s.tapAction) },
                     onDoubleTap = if (s.doubleTapAction == TapAction.NOTHING) null else { _ -> act(s.doubleTapAction) },
-                    onLongPress = if (s.longPressAction == TapAction.NOTHING) null else { _ -> act(s.longPressAction) },
+                    onLongPress = if (s.longPressAction == TapAction.NOTHING) null else { _ -> act(s.longPressAction, hold = true) },
                 )
             }
         Box(Modifier.width(width).testTag("milk-banner")
@@ -243,8 +246,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                     var drag = 0f
                     detectVerticalDragGestures(onDragStart = { drag = 0f }, onDragEnd = {
                         val current = IslandBus.notice.value
-                        if (drag < -24.dp.toPx() && n.matchesMilkDelivery(current))
-                            IslandBus.notice.compareAndSet(current, null)
+                        if (drag < -24.dp.toPx() && n.matchesMilkDelivery(current) && swipeNotice(n, gestureSettings)) swipeHaptic()
                     }) { _, dy -> drag += dy }
                 }
             }.observeMilkTouch(touch, enabled, n.deliveryId).milkPress(touch)

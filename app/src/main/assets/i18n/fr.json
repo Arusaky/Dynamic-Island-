@@ -983,5 +983,21 @@
   "Save settings to a file or restore them from one": "Enregistrer les réglages dans un fichier ou les restaurer depuis celui-ci",
   "High priority alerts in Android only": "Alertes prioritaires sur Android uniquement",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Masquer les bannières de l’île pour les canaux de haute importance, même si Android n’affiche rien. Les applis réglées sur « Toujours » restent visibles.",
-  "High importance · Android only": "Haute importance · Android uniquement"
+  "High importance · Android only": "Haute importance · Android uniquement",
+  "Reveal from camera": "Apparition depuis la caméra",
+  "Retract into camera": "Repli vers la caméra",
+  "Second bubble size": "Taille de la deuxième bulle",
+  "Third bubble size": "Taille de la troisième bulle",
+  "V / U cutout width": "Largeur de l’encoche V / U",
+  "Island alarm offset": "Décalage de l’alarme sur l’île",
+  "Swipe up to dismiss from Android": "Balayer vers le haut pour supprimer la notification Android",
+  "When off, the message stays in the notification shade": "Si désactivé, le message reste dans le volet de notifications",
+  "Haptic strength": "Intensité des vibrations",
+  "Touch": "Appui",
+  "Hold": "Appui long",
+  "Swipe": "Balayage",
+  "Light": "Faible",
+  "Normal": "Normale",
+  "Strong": "Forte",
+  " min": " min"
 }

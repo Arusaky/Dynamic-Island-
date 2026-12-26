@@ -1178,5 +1178,21 @@
   " s": " 秒",
   "High priority alerts in Android only": "重要通知仅在 Android 中显示",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "对重要性高的通知渠道，即使 Android 没有显示横幅，灵动岛也不显示。设为“始终”的应用除外。",
-  "High importance · Android only": "高重要性 · 仅在 Android 中显示"
+  "High importance · Android only": "高重要性 · 仅在 Android 中显示",
+  "Reveal from camera": "从摄像头展开",
+  "Retract into camera": "收回摄像头",
+  "Second bubble size": "第二个气泡大小",
+  "Third bubble size": "第三个气泡大小",
+  "V / U cutout width": "V / U 型刘海宽度",
+  "Island alarm offset": "岛上闹钟时间偏移",
+  "Swipe up to dismiss from Android": "上滑同时清除安卓通知",
+  "When off, the message stays in the notification shade": "关闭后，消息会保留在通知栏中",
+  "Haptic strength": "触感反馈强度",
+  "Touch": "轻触",
+  "Hold": "长按",
+  "Swipe": "滑动",
+  "Light": "轻",
+  "Normal": "标准",
+  "Strong": "强",
+  " min": " 分钟"
 }

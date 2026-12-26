@@ -244,7 +244,11 @@ class IslandService : AccessibilityService() {
         scope.launch {
             IslandBus.expanded.drop(1).collect { requestMotionRate() }
         }
-        KeepAliveService.sync(this)
+        scope.launch {
+            SettingsRepo.state.map { it.enabled && it.keepAlive }.distinctUntilChanged().collect {
+                KeepAliveService.sync(this@IslandService)
+            }
+        }
         IslandTile.refresh(this)
         events = SystemEvents(this).also { runCatching { it.start() } }
         keyguardShown = keyguard?.isKeyguardLocked == true
@@ -267,6 +271,11 @@ class IslandService : AccessibilityService() {
                 if (message != null) Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
             })
         alarmMonitor = AlarmMonitor(this).also { runCatching { it.start() } }
+        scope.launch {
+            SettingsRepo.state.map { it.alarmDisplayOffset }.distinctUntilChanged().drop(1).collect {
+                alarmMonitor?.onWake()
+            }
+        }
         WeatherRepo.start(this, scope)
         IslandBus.serviceRunning.value = display != null && touch != null
         faceUnlock = com.akira.island.face.FaceUnlockController(this, scope).also { it.start() }
@@ -312,6 +321,7 @@ class IslandService : AccessibilityService() {
                 applyCurrentSettings()
                 if (it) {
                     alarmMonitor?.onWake()
+                    KeepAliveService.recoverIfNeeded(this@IslandService)
                 } else {
                     releaseMotionRate.run()
                     scrollToTop?.cancel()
@@ -550,9 +560,25 @@ class IslandService : AccessibilityService() {
         attachWindows?.invoke()
         scope.launch {
             combine(SettingsRepo.state, IslandBus.screenOn) { settings, on -> settings.enabled && on }
-                .distinctUntilChanged().collect { active ->
-                    if (!active) attachJob?.cancel()
-                    else if ((display == null || touch == null) && attachJob?.isActive != true) attachWindows?.invoke()
+                .distinctUntilChanged().collectLatest { active ->
+                    if (!active) {
+                        attachJob?.cancel()
+                        return@collectLatest
+                    }
+                    if ((display == null || touch == null) && attachJob?.isActive != true) attachWindows?.invoke()
+                    while (connected && isActive) {
+                        // Allow the first layout pass before looking for a missing detach callback.
+                        delay(60_000)
+                        KeepAliveService.recoverIfNeeded(this@IslandService)
+                        if (attachJob?.isActive != true) {
+                            if (display?.let { !it.isAttachedToWindow && it.parent == null } == true) display = null
+                            if (touch?.let { !it.isAttachedToWindow && it.parent == null } == true) touch = null
+                            if (display == null || touch == null) {
+                                IslandBus.serviceRunning.value = false
+                                attachWindows?.invoke()
+                            }
+                        }
+                    }
                 }
         }
         scope.launch {
@@ -1287,6 +1313,7 @@ class TouchRoot(
             return true
         }
         val view = target() ?: return false
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && isAttachedToWindow) requestUnbufferedDispatch(ev)
         view.getLocationOnScreen(origin)
         val copy = MotionEvent.obtain(ev)
         // rawX - x — это левый верхний угол окна касаний на экране

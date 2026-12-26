@@ -983,5 +983,21 @@
   "Save settings to a file or restore them from one": "Simpan setelan ke file atau pulihkan dari file tersebut",
   "High priority alerts in Android only": "Notifikasi penting hanya di Android",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Lewati banner pulau untuk kanal berprioritas tinggi meski Android tidak menampilkan banner. Aplikasi dengan pengaturan “Selalu” dikecualikan.",
-  "High importance · Android only": "Prioritas tinggi · Hanya Android"
+  "High importance · Android only": "Prioritas tinggi · Hanya Android",
+  "Reveal from camera": "Muncul dari kamera",
+  "Retract into camera": "Menghilang ke kamera",
+  "Second bubble size": "Ukuran gelembung kedua",
+  "Third bubble size": "Ukuran gelembung ketiga",
+  "V / U cutout width": "Lebar poni V / U",
+  "Island alarm offset": "Koreksi waktu alarm di pulau",
+  "Swipe up to dismiss from Android": "Usap ke atas untuk menghapus notifikasi Android",
+  "When off, the message stays in the notification shade": "Jika nonaktif, pesan tetap ada di panel notifikasi",
+  "Haptic strength": "Kekuatan getaran",
+  "Touch": "Sentuhan",
+  "Hold": "Tekan lama",
+  "Swipe": "Usap",
+  "Light": "Ringan",
+  "Normal": "Normal",
+  "Strong": "Kuat",
+  " min": " mnt"
 }

@@ -1147,5 +1147,21 @@
   "Save settings to a file or restore them from one": "Зберегти налаштування у файл або відновити з нього",
   "High priority alerts in Android only": "Важливі сповіщення лише в Android",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Не показувати банер острова для каналів високої важливості, навіть якщо Android не показав банер. Виняток — застосунки з правилом «Завжди».",
-  "High importance · Android only": "Висока важливість · Лише Android"
+  "High importance · Android only": "Висока важливість · Лише Android",
+  "Reveal from camera": "Поява з камери",
+  "Retract into camera": "Згортання в камеру",
+  "Second bubble size": "Розмір другого кружка",
+  "Third bubble size": "Розмір третього кружка",
+  "V / U cutout width": "Ширина вирізу V / U",
+  "Island alarm offset": "Корекція часу будильника на острові",
+  "Swipe up to dismiss from Android": "Змахування вгору видаляє сповіщення Android",
+  "When off, the message stays in the notification shade": "Якщо вимкнено, повідомлення залишається в шторці",
+  "Haptic strength": "Сила вібровідгуку",
+  "Touch": "Дотик",
+  "Hold": "Утримання",
+  "Swipe": "Змахування",
+  "Light": "Легкий",
+  "Normal": "Звичайний",
+  "Strong": "Сильний",
+  " min": " хв"
 }

@@ -1087,5 +1087,21 @@
   "Save settings to a file or restore them from one": "Ayarları bir dosyaya kaydedin veya bir dosyadan geri yükleyin",
   "High priority alerts in Android only": "Önemli bildirimler yalnızca Android’de",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Android bildirim göstermese bile yüksek önem düzeyindeki kanallar için adada bildirim gösterme. “Her zaman” seçilen uygulamalar hariç.",
-  "High importance · Android only": "Yüksek önem · Yalnızca Android"
+  "High importance · Android only": "Yüksek önem · Yalnızca Android",
+  "Reveal from camera": "Kameradan açıl",
+  "Retract into camera": "Kameraya çekil",
+  "Second bubble size": "İkinci balon boyutu",
+  "Third bubble size": "Üçüncü balon boyutu",
+  "V / U cutout width": "V / U çentik genişliği",
+  "Island alarm offset": "Adadaki alarm saati farkı",
+  "Swipe up to dismiss from Android": "Yukarı kaydırınca Android bildirimini kaldır",
+  "When off, the message stays in the notification shade": "Kapalıyken mesaj bildirim panelinde kalır",
+  "Haptic strength": "Titreşim gücü",
+  "Touch": "Dokunma",
+  "Hold": "Basılı tutma",
+  "Swipe": "Kaydırma",
+  "Light": "Hafif",
+  "Normal": "Normal",
+  "Strong": "Güçlü",
+  " min": " dk"
 }

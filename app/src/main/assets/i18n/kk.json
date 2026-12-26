@@ -983,5 +983,21 @@
   "Save settings to a file or restore them from one": "Баптауларды файлға сақтау немесе оларды файлдан қалпына келтіру",
   "High priority alerts in Android only": "Маңызды хабарландырулар тек Android жүйесінде",
   "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt.": "Маңыздылығы жоғары арналардың баннерлерін Android көрсетпесе де, аралда көрсетпеу. «Әрқашан» таңдалған қолданбаларға бұл ереже қолданылмайды.",
-  "High importance · Android only": "Маңыздылығы жоғары · Тек Android"
+  "High importance · Android only": "Маңыздылығы жоғары · Тек Android",
+  "Reveal from camera": "Камерадан шығу",
+  "Retract into camera": "Камераға жиналу",
+  "Second bubble size": "Екінші шеңбер өлшемі",
+  "Third bubble size": "Үшінші шеңбер өлшемі",
+  "V / U cutout width": "V / U ойығының ені",
+  "Island alarm offset": "Аралдағы оятқыш уақытын түзету",
+  "Swipe up to dismiss from Android": "Жоғары сырғытқанда Android хабарландыруын жою",
+  "When off, the message stays in the notification shade": "Өшірулі болса, хабар хабарландыру тақтасында қалады",
+  "Haptic strength": "Діріл күші",
+  "Touch": "Түрту",
+  "Hold": "Басып тұру",
+  "Swipe": "Сырғыту",
+  "Light": "Әлсіз",
+  "Normal": "Қалыпты",
+  "Strong": "Күшті",
+  " min": " мин"
 }

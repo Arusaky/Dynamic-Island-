@@ -244,6 +244,12 @@ enum class AppLanguage(val code: String) {
 }
 
 @Serializable
+enum class TouchStrength(private val ru: String, private val en: String) {
+    OFF("Выкл.", "Off"), LIGHT("Лёгкий", "Light"), NORMAL("Обычный", "Normal"), STRONG("Сильный", "Strong");
+    val title get() = tr(ru, en)
+}
+
+@Serializable
 data class IslandSettings(
     val enabled: Boolean = true,
     /** Язык приложения и острова */
@@ -326,6 +332,7 @@ data class IslandSettings(
     val notch: Boolean = false,
     /** Свободное место над камерой посередине капсулы, куда не заходит содержимое */
     val cameraGap: Int = 34,
+    val cutoutWidth: Int = 34,
     /** Насколько капсула с активностью (музыка, таймер, зарядка) толще пустой */
     val activeExtra: Int = 0,
     /** На сколько свёрнутая капсула с активностью (навигатор, фонарик, музыка) шире спокойной; 0 — такая же */
@@ -575,6 +582,15 @@ data class IslandSettings(
     val fineOffsetX: Int? = null,
     val fineOffsetY: Int? = null,
     val fineNotchOffsetY: Int? = null,
+    val swipeDismissSystem: Boolean = false,
+    val cameraReveal: Boolean = true,
+    val cameraRetract: Boolean = true,
+    val bubbleScale: Int = 100,
+    val thirdScale: Int = 100,
+    val tapStrength: TouchStrength = TouchStrength.NORMAL,
+    val holdStrength: TouchStrength = TouchStrength.NORMAL,
+    val swipeStrength: TouchStrength = TouchStrength.LIGHT,
+    val alarmDisplayOffset: Int = 0,
 
 ) {
     val notificationIconPosition: MessageIconPosition
@@ -756,6 +772,7 @@ object SettingsRepo {
     fun resetAnimations() = update {
         val d = IslandSettings()
         copy(
+            cameraReveal = d.cameraReveal, cameraRetract = d.cameraRetract,
             expandStyle = d.expandStyle,
             durationPercent = d.durationPercent,
             liquidExpand = d.liquidExpand,
