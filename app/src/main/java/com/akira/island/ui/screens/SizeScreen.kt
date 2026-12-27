@@ -116,8 +116,8 @@ fun SizeScreen(onBack: () -> Unit) {
                 }
                 GroupToggle(
                     if (s.notch) Pos.Middle else Pos.Last, Icons.Rounded.WaterDrop, tr("Как вырез", "Like a notch"),
-                    tr("Для камеры-капли: остров прилегает к верху экрана и закрывает вырез",
-                        "For a waterdrop camera: the island sits against the top of the screen and covers the notch"),
+                    tr("Верхние углы плавно соединяются с краем экрана при отступе 0 dp",
+                        "Curved shoulders meet the screen edge at a top offset of 0 dp"),
                     s.notch, color = Tile.Teal,
                 ) { v -> set { copy(notch = v) } }
                 if (s.notch) GroupSlider(Pos.Last, Icons.Rounded.WaterDrop, tr("Ширина выреза V / U", "V / U cutout width"),

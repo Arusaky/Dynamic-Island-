@@ -165,6 +165,18 @@ class BriefPanelDeviceTest {
         compose.onNodeWithTag("brief-step-count").assertIsDisplayed()
     }
 
+    @Test fun verticalSwipesAndTappingTheClockWorkWithoutOpeningSettings() {
+        content()
+        compose.onNodeWithTag("brief-clock").performClick()
+        compose.runOnIdle { assertEquals(BriefClockStyle.SPLIT, ExtrasRepo.state.value.briefClockStyle) }
+        compose.onNodeWithTag("brief-pages").performTouchInput { swipeUp() }
+        compose.onNodeWithTag("brief-step-count").assertIsDisplayed()
+        compose.onNodeWithTag("brief-pages").performTouchInput { swipeDown() }
+        compose.onNodeWithTag("brief-clock").assertIsDisplayed()
+        compose.runOnIdle { IslandBus.locked.value = true }
+        compose.onNodeWithTag("brief-clock").assertHasNoClickAction()
+    }
+
     @Test fun optingOutRestoresTheExistingHeaderAndSingleStepsRow() {
         compose.runOnUiThread { ExtrasRepo.update { copy(briefEnabled = false) } }
         content()

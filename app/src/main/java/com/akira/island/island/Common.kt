@@ -105,6 +105,11 @@ import kotlinx.coroutines.launch
 
 /** Анимация формы острова по настройкам «Стиль раскрытия», «Длительность» и «Упругость». */
 fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationSpec<T> {
+    if (s.notch && !s.reduceEffects && s.expandStyle == ExpandStyle.FRUIT) {
+        // Keep all four bounds on the same timeline and the top edge fixed.
+        val duration = 245 + 3 * s.durationPercent.coerceIn(0, 100)
+        return tween(if (settle) duration * 85 / 100 else duration, easing = NotchEasing)
+    }
     val damping = if (settle || s.notch || s.reduceEffects) 1f else s.elasticity.damping
     return when (s.expandStyle) {
         ExpandStyle.INSTANT -> snap()
@@ -119,6 +124,7 @@ fun <T> islandSpec(s: IslandSettings, settle: Boolean = false): FiniteAnimationS
 
 // Even the slow end of the Quick slider should stay responsive. Keep the
 // whole range useful instead of clamping the last two thirds to one speed.
+private val NotchEasing = CubicBezierEasing(.21f, .8f, .28f, 1f)
 private val QuickExpansionEasing = CubicBezierEasing(.13f, .72f, .22f, 1f)
 
 internal fun quickExpansionDurationMs(s: IslandSettings, closing: Boolean): Int {
@@ -422,7 +428,23 @@ fun Art(art: ImageBitmap?, size: Dp, corner: Dp, modifier: Modifier = Modifier) 
 }
 
 /** В острове круглые изображения обозначают контакты, скруглённые квадраты — приложения. */
-internal val IslandAppIconShape = RoundedCornerShape(23)
+internal val IslandAppIconShape: Shape = androidx.compose.foundation.shape.GenericShape { size, _ ->
+    // Straight edges blending into the corners. Only app artwork uses this mask.
+    val w = size.width
+    val h = size.height
+    val r = minOf(w, h) * .32f
+    val c = r * .27f
+    moveTo(r, 0f)
+    lineTo(w - r, 0f)
+    cubicTo(w - c, 0f, w, c, w, r)
+    lineTo(w, h - r)
+    cubicTo(w, h - c, w - c, h, w - r, h)
+    lineTo(r, h)
+    cubicTo(c, h, 0f, h - c, 0f, h - r)
+    lineTo(0f, r)
+    cubicTo(0f, c, c, 0f, r, 0f)
+    close()
+}
 
 @Composable
 fun AppIcon(icon: ImageBitmap?, size: Dp, fallback: ImageVector, tint: Color, modifier: Modifier = Modifier,
@@ -693,7 +715,9 @@ fun Modifier.islandEdgeOutline(shape: Shape, color: Color, top: Dp, right: Dp, b
             }
             is Outline.Generic -> {
                 outer.addPath(outline.path)
-                if (hasInside) inner.addRect(Rect(l, t, size.width - r, size.height - b))
+                if (hasInside && shape is AnimatedIslandShape && shape.notch) {
+                    inner.notchContour(size, shape.shoulder.toPx(), shape.bottom.toPx(), l, t, r, b)
+                } else if (hasInside) inner.addRect(Rect(l, t, size.width - r, size.height - b))
             }
         }
         onDrawWithContent {

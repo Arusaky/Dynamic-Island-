@@ -10,6 +10,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.MediaSession
 import android.service.notification.StatusBarNotification
 import android.media.session.PlaybackState
+import com.akira.island.core.playbackInMotion
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -336,7 +337,7 @@ class MediaMonitor(private val context: Context) {
         val candidates = controllers.map { controller ->
             val playback = runCatching { controller.playbackState }.getOrNull()
             val st = playback?.state
-            val rank = if (st == PlaybackState.STATE_STOPPED) -1 else mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
+            val rank = if (st == PlaybackState.STATE_STOPPED) -1 else mediaSessionPriority(playbackInMotion(st), isPlaybackLoading(st),
                 st == PlaybackState.STATE_PAUSED, true)
             Triple(controller, playback, rank)
         }
@@ -358,7 +359,7 @@ class MediaMonitor(private val context: Context) {
             val raw = snapshot(controller)
             val candidate = runCatching { raw?.trackMetadata() }.getOrNull()
             val st = playback?.state
-            val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
+            val rank = mediaSessionPriority(playbackInMotion(st), isPlaybackLoading(st),
                 st == PlaybackState.STATE_PAUSED, candidate != null)
             if (rank > best) {
                 best = rank
@@ -382,7 +383,7 @@ class MediaMonitor(private val context: Context) {
 
         val prev = IslandBus.media.value
         val loading = isPlaybackLoading(state?.state)
-        val playing = state?.state == PlaybackState.STATE_PLAYING
+        val playing = playbackInMotion(state?.state)
         if (metadata == null && sameSession && !metadataGraceExpired && prev?.hasTrackTitle == true) {
             if (missingMetadataJob?.isActive != true) missingMetadataJob = scope.launch {
                 delay(450L)

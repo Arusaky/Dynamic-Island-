@@ -6,7 +6,11 @@ import android.text.format.DateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import com.akira.island.data.ExtrasRepo
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -52,7 +56,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 
-/** A bounded horizontal pager; the expanded island remains the only vertical scroll container. */
+/** Only swipes inside the current page change pages. The outer card can still scroll at the edges. */
 @Composable
 internal fun BriefPanel(
     s: IslandSettings,
@@ -79,8 +83,12 @@ internal fun BriefPanel(
     }
     val pageTitles = listOf(tr("Дата и время", "Date and time"), tr("Шаги сегодня", "Steps today"), tr("Погода", "Weather"))
     val pageDescription = trf("Страница {0} из {1}: {2}", "Page {0} of {1}: {2}", pager.currentPage + 1, 3, pageTitles[pager.currentPage])
-    // Pages wrap their content. A finite cross-axis cap also supports the outer vertical scroller.
-    val maxPageHeight = (480f * LocalDensity.current.fontScale.coerceAtLeast(1f)).dp
+    // A pager needs a finite viewport inside the outer scroller. Measure natural
+    // heights independently; never resize the viewport halfway through a drag.
+    val heights = remember { mutableStateMapOf<Int, Int>() }
+    val direction = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1 else 1
+    val pageHeight = with(LocalDensity.current) { heights[pager.settledPage]?.toDp() ?: 150.dp }
+    val horizontalTurn by rememberUpdatedState<(Int) -> Unit> { turnPage(it) }
     // Keep line height relative when FitText reduces a clock or grows the step count.
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = 1.2.em)) {
         Column(Modifier.fillMaxWidth().testTag("brief-panel")) {
@@ -105,13 +113,25 @@ internal fun BriefPanel(
                     modifier = Modifier.size(48.dp).testTag("brief-next"),
                 ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, tr("Следующая страница", "Next page"), tint = Color.White.copy(alpha = if (pager.currentPage < 2) 0.8f else 0.2f)) }
             }
-            HorizontalPager(
+            VerticalPager(
                 state = pager,
-                modifier = Modifier.fillMaxWidth().heightIn(max = maxPageHeight).testTag("brief-pages"),
+                modifier = Modifier.fillMaxWidth().height(pageHeight).testTag("brief-pages")
+                    .pointerInput(pager, direction) {
+                        var distance = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { distance = 0f },
+                            onDragEnd = {
+                                if (kotlin.math.abs(distance) >= 32.dp.toPx()) {
+                                    horizontalTurn(if (distance < 0) direction else -direction)
+                                }
+                            },
+                        ) { _, delta -> distance += delta }
+                    },
                 key = { it },
             ) { page ->
                 Column(
-                    Modifier.fillMaxWidth().padding(horizontal = 1.dp)
+                    Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
+                        .onSizeChanged { heights[page] = it.height }.padding(horizontal = 1.dp)
                         .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.06f))
                         .padding(8.dp).testTag("brief-page-$page"),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -140,28 +160,39 @@ private fun ColumnScope.BriefClockPage(
     locked: Boolean,
 ) {
     val context = LocalContext.current
-    when (style) {
-        BriefClockStyle.DIGITAL -> FitText(time, Color.White, 38.sp, 10.sp, FontWeight.Normal.island,
-            Modifier.fillMaxWidth().testTag("brief-clock"), Digits)
-        BriefClockStyle.SPLIT -> {
-            val hour = SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH" else "h", Lang.locale).format(Date(now))
-            val minute = SimpleDateFormat("mm", Lang.locale).format(Date(now))
-            Row(Modifier.fillMaxWidth().testTag("brief-clock").clearAndSetSemantics { contentDescription = time },
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                listOf(hour, minute).forEach { part ->
-                    Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Tints.Lavender.copy(alpha = 0.15f)).padding(6.dp), contentAlignment = Alignment.Center) {
-                        FitText(part, Color.White, 32.sp, 10.sp, FontWeight.Medium.island, style = Digits)
+    val keyguard by IslandBus.keyguard.collectAsState()
+    val canSwitch = !locked && !keyguard && !LocalIslandPreview.current
+    val changeLabel = tr("Сменить вид часов", "Change clock style")
+    Column(Modifier.fillMaxWidth().testTag("brief-clock")
+        .then(if (canSwitch) Modifier.clickable(onClickLabel = changeLabel) {
+            if (!IslandBus.locked.value && !IslandBus.keyguard.value) ExtrasRepo.update {
+                copy(briefClockStyle = BriefClockStyle.entries[(briefClockStyle.ordinal + 1) % BriefClockStyle.entries.size])
+            }
+        } else Modifier),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        when (style) {
+            BriefClockStyle.DIGITAL -> FitText(time, Color.White, 38.sp, 10.sp, FontWeight.Normal.island,
+                Modifier.fillMaxWidth(), Digits)
+            BriefClockStyle.SPLIT -> {
+                val hour = SimpleDateFormat(if (DateFormat.is24HourFormat(context)) "HH" else "h", Lang.locale).format(Date(now))
+                val minute = SimpleDateFormat("mm", Lang.locale).format(Date(now))
+                Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = time },
+                    horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    listOf(hour, minute).forEach { part ->
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).background(Tints.Lavender.copy(alpha = 0.15f)).padding(6.dp), contentAlignment = Alignment.Center) {
+                            FitText(part, Color.White, 32.sp, 10.sp, FontWeight.Medium.island, style = Digits)
+                        }
                     }
                 }
+                if (!DateFormat.is24HourFormat(context)) {
+                    FitText(SimpleDateFormat("a", Lang.locale).format(Date(now)), Tints.Lavender, 12.sp, 9.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
+                }
             }
-            if (!DateFormat.is24HourFormat(context)) {
-                FitText(SimpleDateFormat("a", Lang.locale).format(Date(now)), Tints.Lavender, 12.sp, 9.sp, FontWeight.Normal.island, Modifier.fillMaxWidth())
+            BriefClockStyle.ANALOG -> {
+                AnalogClock(now, Modifier.fillMaxWidth().height(64.dp))
+                FitText(time, Color.White, 20.sp, 10.sp, FontWeight.Normal.island,
+                    Modifier.fillMaxWidth(), Digits)
             }
-        }
-        BriefClockStyle.ANALOG -> {
-            AnalogClock(now, Modifier.fillMaxWidth().height(64.dp))
-            FitText(time, Color.White, 20.sp, 10.sp, FontWeight.Normal.island,
-                Modifier.fillMaxWidth().testTag("brief-clock"), Digits)
         }
     }
     Text(date, color = Color.LightGray, fontSize = 13.sp, lineHeight = 17.sp,

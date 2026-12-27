@@ -69,6 +69,7 @@ object IslandBus {
     val callHidden = MutableStateFlow(false)
     /** Что может сделать только сама служба спец. возможностей; без службы команда теряется */
     val commands = MutableSharedFlow<ServiceCommand>(extraBufferCapacity = 4)
+    val pinnedScore = MutableStateFlow<LiveInfo?>(null)
     val live = MutableStateFlow<Map<String, LiveInfo>>(emptyMap())
     /** Экран оплаты телефоном на виду — «Оплата · К терминалу», пока не заплатили или не ушли (PayMonitor) */
     val payReady = MutableStateFlow<PayReady?>(null)

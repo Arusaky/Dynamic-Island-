@@ -123,8 +123,11 @@ fun Modifier.glassSurface(
             is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
         }
         val density = glassBodyDensity(opacity)
-        if (Build.VERSION.SDK_INT >= 33 && lens != null && outline !is Outline.Generic) {
-            lens.configure(size, outline, base, density, optics.lensWidth, optics.lip)
+        val notch = (shape as? AnimatedIslandShape)?.takeIf { it.notch }
+        if (Build.VERSION.SDK_INT >= 33 && lens != null && (outline !is Outline.Generic || notch != null)) {
+            val shoulder = notch?.shoulder?.toPx()?.coerceIn(0f, minOf(w * .25f, h * .5f)) ?: 0f
+            val radius = notch?.bottom?.toPx()?.coerceIn(0f, minOf(w * .5f - shoulder, h - shoulder)) ?: 0f
+            lens.configure(size, outline, base, density, optics.lensWidth, optics.lip, shoulder, radius)
             val softwareBody = base.copy(alpha = base.alpha * density)
             val softwareEdge = Color.White.copy(alpha = 0.22f)
             val softwareStroke = Stroke(width = optics.lip)
@@ -213,7 +216,9 @@ internal class GlassLensShader : ShaderBrush() {
     private val lens = RuntimeShader(SOURCE)
     override fun createShader(size: Size): Shader = lens
 
-    fun configure(size: Size, outline: Outline, base: Color, density: Float, bevel: Float, lip: Float) {
+    fun configure(size: Size, outline: Outline, base: Color, density: Float, bevel: Float, lip: Float,
+        shoulder: Float = 0f, bottom: Float = 0f) {
+        lens.setFloatUniform("notch", shoulder, bottom)
         lens.setFloatUniform("bounds", size.width, size.height)
         val r = (outline as? Outline.Rounded)?.roundRect
         lens.setFloatUniform("corners", r?.topLeftCornerRadius?.x ?: 0f, r?.topRightCornerRadius?.x ?: 0f,
@@ -235,6 +240,7 @@ internal class GlassLensShader : ShaderBrush() {
         const val SOURCE = """
             uniform float2 bounds;
             uniform float4 corners;
+            uniform float2 notch;
             uniform float4 tint;
             uniform float bevel;
             uniform float edgeWidth;
@@ -251,6 +257,33 @@ internal class GlassLensShader : ShaderBrush() {
                 float2 edgeNormal = cornerLength > 0.001 ? corner / cornerLength
                     : (q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0));
                 edgeNormal *= float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+                if (notch.x > 0.0) {
+                    // Same two tangent arcs as notchContour. Reflect the left half.
+                    float side = p.x < 0.0 ? -1.0 : 1.0;
+                    float x = bounds.x * 0.5 - abs(p.x);
+                    float a = notch.x;
+                    float r = notch.y;
+                    distance = a - x;
+                    edgeNormal = float2(side, 0.0);
+                    if (xy.y < a) {
+                        float2 arc = float2(x, a - xy.y);
+                        float len = max(0.001, length(arc));
+                        distance = a - len;
+                        edgeNormal = float2(side * arc.x, arc.y) / len;
+                    } else if (xy.y > bounds.y - r && x < a + r) {
+                        float2 arc = float2(a + r - x, xy.y - bounds.y + r);
+                        float len = max(0.001, length(arc));
+                        distance = len - r;
+                        edgeNormal = float2(side * arc.x, arc.y) / len;
+                    } else if (xy.y - bounds.y > distance) {
+                        distance = xy.y - bounds.y;
+                        edgeNormal = float2(0.0, 1.0);
+                    }
+                    if (-xy.y > distance) {
+                        distance = -xy.y;
+                        edgeNormal = float2(0.0, -1.0);
+                    }
+                }
                 float wall = 1.0 - smoothstep(0.0, bevel, max(-distance, 0.0));
                 float lip = 1.0 - smoothstep(0.0, edgeWidth, max(-distance, 0.0));
                 float slope = wall * 0.97;

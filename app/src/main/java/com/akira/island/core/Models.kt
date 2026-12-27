@@ -322,6 +322,7 @@ data class AppMessage(
     val sensitive: Boolean = false,
     /** Snapshot for rendering only. Recheck Android's current entry before dismissing. */
     val clearable: Boolean = false,
+    val partialHistory: Boolean = false,
 )
 
 /** Уведомление в «Истории уведомлений»: ждёт в острове, пока его не прочитают, не очистят или не выйдет время. */
@@ -340,6 +341,7 @@ data class InboxItem(
     val conversation: List<String> = emptyList(),
     /** Snapshot for rendering only. Recheck Android's current entry before dismissing. */
     val clearable: Boolean = false,
+    val partialHistory: Boolean = false,
 )
 
 /**

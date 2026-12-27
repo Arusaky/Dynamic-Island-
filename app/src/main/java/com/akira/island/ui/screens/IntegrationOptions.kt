@@ -61,6 +61,17 @@ internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
         if (s.autoScores) GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Источник матчей", "Score source"),
             sourceLabel(s.matchApp),
             color = Tile.Teal, onClick = { pickFlight = false })
+        if (s.autoScores) {
+            val x by ExtrasRepo.state.collectAsState()
+            val supported = s.matchApp.isBlank() || s.matchApp == com.akira.island.service.GOOGLE_SCORES
+            GroupToggle(Pos.Middle, Icons.Rounded.SportsSoccer, tr("Закреплённый счёт Google", "Google pinned score"),
+                if (supported && s.msgAppRules[com.akira.island.service.GOOGLE_SCORES] != AppRule.NEVER)
+                    tr("Экспериментально. Без уведомления служба спецвозможностей читает видимое плавающее табло Google на разблокированном экране. Только на устройстве. Работает, если доступен текст.",
+                        "Experimental. Without a notification, accessibility reads the visible Google score bubble while unlocked. On device only. Requires accessible text.")
+                else tr("Выберите Google или все приложения и разрешите уведомления Google в острове.",
+                    "Select Google or all apps and allow Google notifications in the island."),
+                x.pinnedGoogleScore, color = Tile.Teal) { v -> ExtrasRepo.update { copy(pinnedGoogleScore = v) } }
+        }
         GroupItem(Pos.Last, Icons.Rounded.Dashboard, samples,
             tr("Только примеры, без подключения к сервисам", "Examples only, no connected services"),
             color = Tile.Purple, onClick = { show = true })

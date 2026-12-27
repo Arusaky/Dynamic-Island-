@@ -5,6 +5,7 @@ import com.akira.island.service.SPOTIFY_PACKAGE
 import com.akira.island.service.spotifySavedState
 import com.akira.island.service.trackMetadata
 import com.akira.island.data.LauncherVisibility
+import com.akira.island.data.SettingsRepo
 
 import android.app.ActivityOptions
 import android.app.NotificationManager
@@ -123,17 +124,22 @@ object Controls {
         val controller = commandTarget("▶ / Ⅱ", pkg, token) ?: return
         runCatching {
             val playback = controller.playbackState
-            val pause = playback?.state == PlaybackState.STATE_PLAYING || isPlaybackLoading(playback?.state)
+            val pause = playbackInMotion(playback?.state) || isPlaybackLoading(playback?.state)
+            val preferKey = SettingsRepo.current.preferMediaKeys
             val action = if (pause) PlaybackState.ACTION_PAUSE else PlaybackState.ACTION_PLAY
             val actions = playback?.actions ?: 0L
             val key = when {
-                actions and PlaybackState.ACTION_PLAY_PAUSE != 0L -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                preferKey || actions == 0L || actions and PlaybackState.ACTION_PLAY_PAUSE != 0L -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                 pause -> KeyEvent.KEYCODE_MEDIA_PAUSE
                 else -> KeyEvent.KEYCODE_MEDIA_PLAY
             }
-            if (controller.tryCustomTransport(playback, action)) return
-            dispatchMediaCommand(actions and action != 0L,
-                { if (pause) controller.transportControls.pause() else controller.transportControls.play() },
+            if (!preferKey && controller.tryCustomTransport(playback, action)) return
+            dispatchMediaCommand(!preferKey && actions and action != 0L,
+                {
+                    if (!preferKey || !controller.tryCustomTransport(playback, action)) {
+                        if (pause) controller.transportControls.pause() else controller.transportControls.play()
+                    }
+                },
                 { controller.dispatchMediaPress(key) },
             )
         }
@@ -150,9 +156,12 @@ object Controls {
 
     private fun MediaController.transportOrKey(action: Long, key: Int, command: MediaController.TransportControls.() -> Unit) {
         val playback = playbackState
-        if (tryCustomTransport(playback, action)) return
+        val preferKey = SettingsRepo.current.preferMediaKeys
+        if (!preferKey && tryCustomTransport(playback, action)) return
         val actions = playback?.actions ?: 0L
-        dispatchMediaCommand(actions and action != 0L, { transportControls.command() }, { dispatchMediaPress(key) })
+        dispatchMediaCommand(!preferKey && actions and action != 0L, {
+            if (!preferKey || !tryCustomTransport(playback, action)) transportControls.command()
+        }, { dispatchMediaPress(key) })
     }
 
     private fun MediaController.tryCustomTransport(state: PlaybackState?, action: Long): Boolean {
@@ -176,8 +185,10 @@ object Controls {
         val controller = commandTarget(tr("Перемотка", "Seek"), pkg, token) ?: return
         runCatching {
             val state = controller.playbackState ?: return
-            if (state.actions and PlaybackState.ACTION_SEEK_TO == 0L) return
-            controller.transportControls.seekTo(ms.coerceAtLeast(0L))
+            val track = IslandBus.media.value?.takeIf { it.sessionToken == controller.sessionToken } ?: return
+            if (!canSeekTrack(state.actions and PlaybackState.ACTION_SEEK_TO != 0L,
+                    SettingsRepo.current.preferMediaKeys, track.durationMs)) return
+            controller.transportControls.seekTo(ms.coerceIn(0L, track.durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE))
         }
     }
 

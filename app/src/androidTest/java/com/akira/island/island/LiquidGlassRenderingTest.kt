@@ -124,6 +124,24 @@ class LiquidGlassRenderingTest {
         assertTrue(distance(notch[notch.width / 2, 0], backdrop) > 0.1f)
     }
 
+    @Test fun notchWidensOnlyAtScreenEdgeAndRoundsAtBottom() {
+        val settings = IslandSettings(notch = true, height = 37, shadow = false, color = 0xff000000,
+            islandOpacity = 100, outline = false, liquidGlass = false, frostedGlass = false)
+        val shape = islandShape(18.5.dp, settings)
+        content {
+            Box(Modifier.size(198.dp, 37.dp).testTag("glass-surface").background(Color.Blue)) {
+                Box(Modifier.fillMaxSize().islandSurface(settings, false, shape))
+            }
+        }
+        val pixels = image()
+        fun ink(y: Int) = (0 until pixels.width).count { pixels[it, y].blue < .4f }
+        val body = ink(pixels.height / 3)
+        assertTrue(ink(0) > body + pixels.width / 28)
+        assertTrue(ink(pixels.height - 2) < body)
+        assertTrue(pixels[0, pixels.height / 3].blue > .9f)
+        assertTrue(pixels[pixels.width / 2, 0].blue < .1f)
+    }
+
     @Test fun previewLightFollowsFingerWithoutChangingPhoneTilt() {
         compose.runOnIdle { SettingsRepo.update { copy(liquidGlass = true, reduceEffects = false) }; IslandBus.glassTilt.value = GlassTilt.Zero }
         content {

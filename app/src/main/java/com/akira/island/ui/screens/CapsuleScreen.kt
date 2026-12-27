@@ -199,7 +199,10 @@ fun LookScreen(onBack: () -> Unit) {
             v -> SettingsRepo.update { if (card) copy(expandedCornerRadius = v.roundToInt()) else copy(cornerRadius = v.roundToInt()) }
         }
         if (s.notch) {
-            GroupSlider(Pos.Single, Icons.Rounded.RoundedCorner, tr("Верхние углы выреза", "Notch top corners"), s.notchTopRadius.toFloat(), 0f..30f, "${s.notchTopRadius} dp", color = Tile.Teal) {
+            val maxShoulder = (s.heightDp / 2f).toInt().coerceIn(1, 30)
+            val shoulder = s.notchTopRadius.coerceIn(0, maxShoulder)
+            GroupSlider(Pos.Single, Icons.Rounded.RoundedCorner, tr("Верхние углы выреза", "Notch top corners"), shoulder.toFloat(), 0f..maxShoulder.toFloat(),
+                if (shoulder == 0) tr("Авто", "Auto") else "$shoulder dp", color = Tile.Teal) {
                 v -> SettingsRepo.update { copy(notchTopRadius = v.roundToInt()) }
             }
         }

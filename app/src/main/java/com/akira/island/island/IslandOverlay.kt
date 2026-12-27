@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawStyle
@@ -238,6 +239,7 @@ fun IslandOverlay(
     val chrono by IslandBus.chrono.collectAsState()
     val calls by IslandBus.calls.collectAsState()
     val live by IslandBus.live.collectAsState()
+    val pinnedScore by IslandBus.pinnedScore.collectAsState()
     val torch by IslandBus.torch.collectAsState()
     val timers by com.akira.island.core.IslandTimers.all.collectAsState()
     val stopwatch by IslandBus.stopwatch.collectAsState()
@@ -392,8 +394,11 @@ fun IslandOverlay(
         if (torch.on && s.cardTorch) persistent += Act.TorchA(torch)
         timers.filterNot { it.ringing }.forEach { persistent += Act.TimerA(it) }
         if (!privateScreen && mode == ContextMode.NORMAL) {
-            liveActive.filter { it.followed != null && it.isFollowedBy(s) }
-                .sortedByDescending { it.postTime }.forEach { persistent += Act.LiveA(it) }
+            val followed = liveActive.filter { it.followed != null && it.isFollowedBy(s) }
+            followed.sortedByDescending { it.postTime }.forEach { persistent += Act.LiveA(it) }
+            if (!minimal && extras.pinnedGoogleScore && followed.none { it.followed is com.akira.island.core.Followed.Game }) {
+                pinnedScore?.takeIf { it.isFollowedBy(s) }?.let { persistent += Act.LiveA(it) }
+            }
         }
         if (s.cardLive && (s.activityQueue || mode == ContextMode.MAP))
             allowedLive.forEach { persistent += Act.LiveA(it) }
@@ -626,7 +631,12 @@ fun IslandOverlay(
                     memory = memory.copy(quiet = if (id in old) old - id else old + id)
                 }) {
                 val bubble = lastSecondary[0]?.withoutChargingWave(showExpanded)
-                IslandRow(slot, s, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
+                val rowStyle = remember(s, shadeOpen) {
+                    if (s.collapseOnShade && shadeOpen && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT)
+                        s.copy(expandStyle = ExpandStyle.HYPEROS, durationPercent = 0, liquidExpand = false, fxBlur = false)
+                    else s
+                }
+                IslandRow(slot, rowStyle, primary, showExpanded, lyrics, battery, bubbleVisible, bubble, calibrating,
                     onBody, onBubble, onBackdropShape, onBackdropSampler, rotation, onCircleSampler = onCircleSampler)
             }
         }
@@ -936,7 +946,9 @@ internal fun IslandBody(
     val liquid = s.liquidExpand && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
     val corner = animateDpAsState(cornerTarget,
         islandSpec(s, settle = !expanded), label = "corner")
-    val shape = remember(corner, s.notch, s.notchTopRadius) { AnimatedIslandShape(corner, s.notch, s.notchTopRadius) }
+    val shoulder = s.notchShoulder()
+    val shoulderPx = with(LocalDensity.current) { shoulder.roundToPx() }
+    val shape = remember(corner, s.notch, shoulder) { AnimatedIslandShape(corner, s.notch, shoulder) }
     val accent = primary.surfaceAccent()
     val scene = primary.motionFrame(expanded).copy(paired = paired, compactBubbleSpace = compactBubbleSpace)
     // An in-flight press or drag belongs to the card and phase on which it began.
@@ -1080,9 +1092,17 @@ internal fun IslandBody(
             val x = c.localToWindow(Offset(c.size.width.toFloat(), 0f))
             val y = c.localToWindow(Offset(0f, c.size.height.toFloat()))
             val scale = maxOf((x-origin).getDistance()/c.size.width, (y-origin).getDistance()/c.size.height)
-            val geometry = BackdropGeometry(c.boundsInWindow(),
+            // Android blur windows are convex. Keep the blur in the central body
+            // so that no rectangle leaks through either concave shoulder.
+            val inset = shoulderPx.toFloat().coerceAtMost(c.size.width * .25f)
+            val area = if (inset == 0f) c.boundsInWindow() else {
+                val p = c.localToWindow(Offset(inset, 0f))
+                val q = c.localToWindow(Offset(c.size.width - inset, c.size.height.toFloat()))
+                Rect(minOf(p.x, q.x), minOf(p.y, q.y), maxOf(p.x, q.x), maxOf(p.y, q.y)).intersect(c.boundsInWindow())
+            }
+            val geometry = BackdropGeometry(area,
                 with(backdropDensity) { corner.value.coerceAtLeast(0.dp).toPx() }*scale,
-                with(backdropDensity) { (if (s.notch) s.notchTopRadius.coerceAtLeast(0).dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
+                with(backdropDensity) { (if (s.notch) 0.dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
                 !calibrating && !egg && scale.isFinite(), large, look)
             if (reportedBackdrop[0] != geometry) {
                 reportedBackdrop[0] = geometry
@@ -1092,7 +1112,7 @@ internal fun IslandBody(
     }
     val trackBackdrop = s.usesBackdropBlur && !preview && onBackdropShape != null
     if (trackBackdrop && onBackdropSampler != null) {
-        DisposableEffect(onBackdropSampler, onBackdropShape, s.material, s.notch, s.notchTopRadius,
+        DisposableEffect(onBackdropSampler, onBackdropShape, s.material, s.notch, shoulderPx,
             large, calibrating, egg, backdropDensity, look, corner) {
             reportedBackdrop[0] = null
             onBackdropSampler { reportBackdrop() }
@@ -1138,14 +1158,16 @@ internal fun IslandBody(
                 val breath = if (pulse) glowBreath(glowClock.value) else 1f
                 val balance = if (s.glowBalance) glowBalance(glowTint.value, compact = !large) else 1f
                 val alpha = (opacity * breath * balance).coerceAtMost(1f)
-                if (moving != null) {
-                    moving.position(size, glowClock.value)
-                    glowRings(moving.brush, moving.path, alpha, radiusPx, s.notch,
-                        s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
-                } else if (ambientOn && ambient?.ready == true) {
-                    ambientIslandGlow(ambient, alpha, radiusPx, s.notch, s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
-                } else {
-                    islandGlow(glowTint.value, alpha, radiusPx, s.notch, s.glowStrength, s.glowSpread, s.glowSoftness)
+                inset(horizontal = shoulder.toPx().coerceAtMost(size.width * .25f), vertical = 0f) {
+                    if (moving != null) {
+                        moving.position(size, glowClock.value)
+                        glowRings(moving.brush, moving.path, alpha, radiusPx, s.notch,
+                            s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
+                    } else if (ambientOn && ambient?.ready == true) {
+                        ambientIslandGlow(ambient, alpha, radiusPx, s.notch, s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
+                    } else {
+                        islandGlow(glowTint.value, alpha, radiusPx, s.notch, s.glowStrength, s.glowSpread, s.glowSoftness)
+                    }
                 }
             } else Modifier)
             .then(
@@ -1280,7 +1302,8 @@ internal fun IslandBody(
                         }
                     },
                 )
-            }),
+            })
+            .padding(horizontal = shoulder),
     ) {
         // Keep live updates such as track position in the same scene.
         val viewport = remember { mutableStateOf(IntSize.Zero) }
@@ -1316,7 +1339,7 @@ internal fun IslandBody(
                         fadeIn(tween(140, easing = ExpoOut)) togetherWith fadeOut(tween(155))
                     else -> classicChange(s)
                 }
-                change.using(SizeTransform(clip = true) { _, _ ->
+                change.using(SizeTransform(clip = !s.notch && android.os.Build.VERSION.SDK_INT > 30) { _, _ ->
                     // A new compact activity can replace the target before the island has finished closing.
                     // Settle without a bounce so the shape cannot shrink through the compact capsule.
                     when {
@@ -1329,7 +1352,7 @@ internal fun IslandBody(
         ) { frame ->
             val act = sceneActivity(frame, scene, primary).withoutChargingWave(expanded)
             val reportWidth = if (frame == scene && !frame.expanded && onCompactWidth != null)
-                Modifier.onSizeChanged { onCompactWidth(it.width) } else Modifier
+                Modifier.onSizeChanged { onCompactWidth(it.width + 2 * shoulderPx) } else Modifier
             val contentMotion = when {
                 opening != null -> liquidFlow(frame.expanded, opening, viewport, jelly.asState(), s,
                     resizingNotch = frames.currentState.expanded != frames.targetState.expanded,
@@ -1469,7 +1492,7 @@ private fun AnimatedVisibilityScope.liquidFlow(
     return Modifier.graphicsLayer {
         val box = viewport.value
         val open = opening.value.coerceIn(0f, 1f)
-        // During a notch collapse, presence and open are separate springs. Fading
+        // During a notch collapse, presence and open have separate timelines. Fading
         // the compact glyphs twice leaves a dim frame, especially on reversal.
         val ink = liquidInk(card, open, if (s.notch && resizingNotch) 1f else presence.value, s.notch)
         // The small glyphs follow the growing capsule, then give way to a uniformly
@@ -1843,15 +1866,16 @@ fun DrawScope.drawIslandRect(
     alpha: Float = 1f,
 ) = islandOutline(topLeft, size, corner, notch) { drawOutline(it, brush, alpha, style) }
 
-/** Форма острова: капсула со скруглениями или, у «Как вырез», прямой верх у края экрана. */
-fun islandShape(corner: Dp, s: IslandSettings): RoundedCornerShape =
-    if (s.notch) RoundedCornerShape(s.notchTopRadius.dp, s.notchTopRadius.dp, corner, corner) else RoundedCornerShape(corner)
+fun islandShape(corner: Dp, s: IslandSettings): Shape =
+    if (s.notch) AnimatedIslandShape(mutableStateOf(corner), true, s.notchShoulder()) else RoundedCornerShape(corner)
 
 fun islandShape(corner: Dp, notch: Boolean): RoundedCornerShape =
     if (notch) RoundedCornerShape(0.dp, 0.dp, corner, corner) else RoundedCornerShape(corner)
 
 /** Форма острова со скруглением из анимации: рамка и стекло читают его при рисовании и обновляются без пересборки. */
-internal class AnimatedIslandShape(private val corner: State<Dp>, private val notch: Boolean, private val topRadius: Int) : Shape {
+internal class AnimatedIslandShape(private val corner: State<Dp>, val notch: Boolean, val shoulder: Dp) : Shape {
+    constructor(corner: State<Dp>, notch: Boolean, topRadius: Int) : this(corner, notch, topRadius.dp)
+    val bottom get() = corner.value.coerceAtLeast(0.dp)
     // Clip, shadow and outline can all request the same asymmetric path during one frame.
     private var lastSize = Size.Zero
     private var lastDensity = 0f
@@ -1861,11 +1885,9 @@ internal class AnimatedIslandShape(private val corner: State<Dp>, private val no
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
         val radius = corner.value.coerceAtLeast(0.dp)
         if (lastSize == size && lastDensity == density.density && lastRadius == radius) cached?.let { return it }
-        val top = if (notch) with(density) { topRadius.coerceAtLeast(0).dp.coerceAtMost((size.minDimension / 2f).toDp()) } else radius
-        // Keep the notch anchored. Proportional corner normalization otherwise shrinks the
-        // top corners as the bottom spring moves through the compact height.
-        val bottom = if (notch) with(density) { radius.coerceAtMost(minOf((size.width / 2f).toDp(), size.height.toDp() - top)) } else radius
-        val outline = RoundedCornerShape(top, top, bottom, bottom).createOutline(size, layoutDirection, density)
+        val outline = if (notch) with(density) {
+            Outline.Generic(androidx.compose.ui.graphics.Path().apply { notchContour(size, shoulder.toPx(), radius.toPx()) })
+        } else RoundedCornerShape(radius).createOutline(size, layoutDirection, density)
         lastSize = size
         lastDensity = density.density
         lastRadius = radius

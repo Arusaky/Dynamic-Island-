@@ -1,5 +1,12 @@
 ## New in this test build
 
+• Appearance → Position and size → Like a notch. Set the top offset to 0 dp. Try 178 × 37 dp and Size and shape → Notch top corners → Auto. Open and close quickly with music, glass and a border.
+• Features → Extra controls → Brief. Expand the idle island and swipe vertically or horizontally. Tap the clock while unlocked to change its style.
+• Features → Behavior → Collapse under the notification shade. Open the player and pull down the shade. Check taps on notifications and quick settings.
+• In Behavior, enable Player compatibility if controls fail. Check play, pause, next and seeking with two different players.
+• Features → Dynamic cards → Match score → Google pinned score. Pin a match in Google. This optional feature requires the Google bubble to expose accessible text while unlocked. A match notification takes priority.
+• Features → Notifications → App icon shape. Compare the rounded and original icons. In history tap the message count to read the available lines.
+• Keep the island loaded. The island checks its windows soon after wake. Tap Restore island in the service notification if needed.
 • The second activity stays round and matches the capsule height automatically. Previous scaling is ignored.
 • Appearance → Effects → Follow Vocals. Enable Live equalizer, allow audio access and play a song. Bars respond to vocal frequencies in playback. Adjust sensitivity to taste. This replaces the catalog rhythm option.
 • Appearance → Color and border → Island material. Switch between Plain fill, Frosted glass and Liquid Glass without opening the island. The surface changes immediately.

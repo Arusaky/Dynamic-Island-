@@ -521,6 +521,7 @@ data class IslandSettings(
     val adaptiveChargeEta: Boolean = false,
     val showAlarmCreator: Boolean = false,
     val showPlayerBattery: Boolean = false,
+    val preferMediaKeys: Boolean = false,
     val swipeActivities: Boolean = false,
     val vinylArt: Boolean = false,
     val vinylStyle: VinylStyle = VinylStyle.CLASSIC,
@@ -792,7 +793,7 @@ object SettingsRepo {
         // Keep personal shortcuts and location, reset only the island presentation.
         ExtrasRepo.update { copy(alarmIconSeconds = 0, autoExpandActivities = false,
             autoExpandMessages = false, oppositeBubbles = false, cardLooks = emptyMap(),
-            eventLights = emptyMap(), followVocals = false, vocalSensitivity = 50) }
+            eventLights = emptyMap(), pinnedGoogleScore = false, followVocals = false, vocalSensitivity = 50) }
     }
 
     fun resetAnimations() = update {

@@ -230,6 +230,8 @@ class IslandService : AccessibilityService() {
         cutoutAlways()
     }
 
+    private fun windowsReady() = display?.isAttachedToWindow == true && touch?.isAttachedToWindow == true
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         SettingsRepo.init(this)
@@ -237,7 +239,7 @@ class IslandService : AccessibilityService() {
         if (connected) {
             if (display?.isAttachedToWindow == false && display?.parent == null) display = null
             if (touch?.isAttachedToWindow == false && touch?.parent == null) touch = null
-            if (display == null || touch == null) attachWindows?.invoke()
+            if (!windowsReady()) attachWindows?.invoke()
             KeepAliveService.recoverIfNeeded(this)
             applyCurrentSettings()
             return
@@ -293,11 +295,18 @@ class IslandService : AccessibilityService() {
             }
         }
         scope.launch {
-            ExtrasRepo.state.map { it.needsShadeState }
+            ExtrasRepo.state.map { it.needsShadeState to it.pinnedGoogleScore }
                 .distinctUntilChanged().drop(1).collect { applyCurrentSettings() }
         }
+        scope.watchPinnedScore {
+            if (keyguard?.isKeyguardLocked != false || !IslandBus.screenOn.value || IslandBus.locked.value) null
+            else withWindowSnapshot { openWindows ->
+                val dm = resources.displayMetrics
+                openWindows.asSequence().mapNotNull { readScoreWindow(it, dm.widthPixels, dm.heightPixels) }.singleOrNull()
+            }
+        }
         WeatherRepo.start(this, scope)
-        IslandBus.serviceRunning.value = display != null && touch != null
+        IslandBus.serviceRunning.value = windowsReady()
         faceUnlock = com.akira.island.face.FaceUnlockController(this, scope).also { it.start() }
         networkRateMonitor = NetworkRates.monitor().also { it.start(scope) }
 
@@ -542,6 +551,11 @@ class IslandService : AccessibilityService() {
         val attachment = object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) {
                 if (view === drawRoot) view.viewTreeObserver.addOnPreDrawListener(beforeDraw)
+                if (connected && windowsReady()) {
+                    IslandBus.serviceRunning.value = true
+                    scheduleTouchWindow()
+                    drawRoot.postInvalidateOnAnimation()
+                }
             }
 
             override fun onViewDetachedFromWindow(view: View) {
@@ -581,17 +595,25 @@ class IslandService : AccessibilityService() {
                         if (!IslandBus.screenOn.value || !SettingsRepo.current.enabled) return@launch
                     }
                     val manager = wm ?: return@launch
-                    if (display == null) runCatching { manager.addView(drawRoot, displayParams) }.onSuccess {
+                    // Reuse a still-attached root. addView returning successfully does
+                    // not mean that Android completed the first traversal.
+                    fun ensureAttached(root: View, params: WindowManager.LayoutParams): Boolean {
+                        if (root.isAttachedToWindow) return true
+                        if (root.parent != null) return true // waiting for an attach/detach callback
+                        return runCatching { manager.addView(root, params) }.isSuccess
+                    }
+                    if (display == null && ensureAttached(drawRoot, displayParams)) {
                         display = drawRoot
                         applyCurrentSettings()
                     }
-                    if (display != null && touch == null) runCatching { manager.addView(touchRoot, touchParams) }
-                        .onSuccess { touch = touchRoot }
-                    if (touch != null && display != null) {
+                    if (display != null && touch == null && ensureAttached(touchRoot, touchParams)) touch = touchRoot
+                    if (windowsReady()) {
                         IslandBus.serviceRunning.value = true
                         scheduleTouchWindow()
                         return@launch
                     }
+                    if (display?.parent == null && !drawRoot.isAttachedToWindow) display = null
+                    if (touch?.parent == null && !touchRoot.isAttachedToWindow) touch = null
                 }
             }
         }
@@ -604,18 +626,19 @@ class IslandService : AccessibilityService() {
                         return@collectLatest
                     }
                     if ((display == null || touch == null) && attachJob?.isActive != true) attachWindows?.invoke()
+                    // Check soon after wake/re-enable, then leave the normal idle interval alone.
+                    delay(1_500)
                     while (connected && isActive) {
-                        // Allow the first layout pass before looking for a missing detach callback.
-                        delay(60_000)
                         KeepAliveService.recoverIfNeeded(this@IslandService)
                         if (attachJob?.isActive != true) {
                             if (display?.let { !it.isAttachedToWindow && it.parent == null } == true) display = null
                             if (touch?.let { !it.isAttachedToWindow && it.parent == null } == true) touch = null
-                            if (display == null || touch == null) {
+                            if (!windowsReady()) {
                                 IslandBus.serviceRunning.value = false
                                 attachWindows?.invoke()
                             }
                         }
+                        delay(60_000)
                     }
                 }
         }
@@ -782,7 +805,8 @@ class IslandService : AccessibilityService() {
         val checkShade = s.watchShade
         if (!checkShade) IslandBus.shadeOpen.value = false
         serviceInfo?.let { info ->
-            val wanted = if (checkShade) info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+            val needIds = checkShade || (s.autoScores && ExtrasRepo.state.value.pinnedGoogleScore)
+            val wanted = if (needIds) info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
                 else info.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS.inv()
             if (wanted != info.flags) {
                 info.flags = wanted
@@ -904,7 +928,7 @@ class IslandService : AccessibilityService() {
         val right = origin[0] + ceil(area.right).toInt()
         val bottom = origin[1] + ceil(area.bottom).toInt()
         val top = maxOf(origin[1] + floor(area.top).toInt(), if (IslandBus.contentRotation.value == 0) dp(STATUS_BAR_SWIPE_DP) else 0)
-        val usable = visible && IslandBus.screenOn.value && !area.isEmpty && bottom > top && right > left
+        val usable = visible && IslandBus.screenOn.value && !shadeBlocksTouch && !area.isEmpty && bottom > top && right > left
         val x = if (usable) left else -10
         val y = if (usable) top else -10
         val w = if (usable) right - left else 1
@@ -926,10 +950,12 @@ class IslandService : AccessibilityService() {
         if (connected && retry && touchUpdateFailed) scheduleTouchWindow()
     }
 
+    private val shadeBlocksTouch get() = SettingsRepo.current.collapseOnShade && IslandBus.shadeOpen.value
+
     // Keep the gap beside the neck and the status bar transparent to input.
     // The forwarding view exists only once the visible card reaches its hit bounds.
     private fun updateBannerTouch(origin: IntArray) {
-        if (banner.isEmpty || !visible || !IslandBus.screenOn.value) {
+        if (banner.isEmpty || !visible || !IslandBus.screenOn.value || shadeBlocksTouch) {
             bannerTouch?.let { runCatching { wm?.removeViewImmediate(it) } }
             bannerTouch = null
             bannerUpdateFailed = false
@@ -1090,10 +1116,11 @@ class IslandService : AccessibilityService() {
     private fun deferShadeScan(now: Long): Boolean {
         // Window position changes may arrive every frame during a shade drag. Bound
         // SystemUI tree walks, always sampling the final state even on a short drag.
-        if (now - lastShadeScan < 80L) {
+        val interval = if (IslandBus.shadeOpen.value) 100L else 40L
+        if (now - lastShadeScan < interval) {
             if (!shadeScanPending) {
                 shadeScanPending = true
-                handler.postAtTime(trailingShadeScan, lastShadeScan + 80L)
+                handler.postAtTime(trailingShadeScan, lastShadeScan + interval)
             }
             return true
         }
@@ -1107,13 +1134,18 @@ class IslandService : AccessibilityService() {
         shadeScanPending = false
         lastShadeScan = now
         if (!IslandBus.screenOn.value || keyguard?.isKeyguardLocked == true) {
-            IslandBus.shadeOpen.value = false
+            setShadeOpen(false, collapseOnShade)
             return
         }
         val detected = runCatching { openWindows.any(::isShadeWindow) }.getOrDefault(false)
         val open = shadeVisibility.sample(IslandBus.shadeOpen.value, detected)
         if (shadeVisibility.confirmingClose) deferShadeScan(now)
+        setShadeOpen(open, collapseOnShade)
+    }
+
+    private fun setShadeOpen(open: Boolean, collapseOnShade: Boolean) {
         if (open != IslandBus.shadeOpen.value) {
+            scheduleTouchWindow()
             IslandBus.shadeOpen.value = open
             if (open && collapseOnShade) {
                 endTextInput()
@@ -1124,7 +1156,7 @@ class IslandService : AccessibilityService() {
 
     @Suppress("DEPRECATION") // Node recycling is still useful on Android 12 and earlier.
     private fun isShadeWindow(window: AccessibilityWindowInfo): Boolean {
-        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !window.isActive) return false
+        if (window.type != AccessibilityWindowInfo.TYPE_SYSTEM || !(window.isActive || window.isFocused)) return false
         val root = window.root ?: return false
         val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
         pending.add(root)
@@ -1213,6 +1245,15 @@ class IslandService : AccessibilityService() {
     private fun onWindowState(event: AccessibilityEvent) {
         if (!IslandBus.screenOn.value) return
         val settings = SettingsRepo.current
+        // Some SystemUI builds send the panel class before the tree becomes visible.
+        if (settings.watchShade && event.packageName?.toString() == "com.android.systemui" &&
+            keyguard?.isKeyguardLocked == false && ShadeDetection.isPanel("", event.className?.toString().orEmpty())) {
+            shadeVisibility.sample(IslandBus.shadeOpen.value, true)
+            setShadeOpen(true, settings.collapseOnShade)
+            lastShadeScan = SystemClock.uptimeMillis()
+            deferShadeScan(lastShadeScan)
+            return
+        }
         withWindowSnapshot { openWindows ->
             if (settings.watchShade) updateShadeState(openWindows, settings.collapseOnShade)
             val pkg = event.packageName?.toString() ?: return

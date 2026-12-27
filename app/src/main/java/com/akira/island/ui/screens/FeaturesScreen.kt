@@ -253,6 +253,10 @@ fun BehaviorScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.LibraryMusic, tr("Приоритет музыки", "Prefer music"),
                 tr("Играющая музыка выше фоновых таймеров и событий; звонки и сигналы важнее", "Playing music takes priority over background timers and events; calls and alarms still come first"),
                 s.preferMusic, color = Tile.Pink) { v -> previewScene = PreviewScene.MUSIC; expandedPreview = null; SettingsRepo.update { copy(preferMusic = v) } }
+            GroupToggle(Pos.Middle, Icons.Rounded.LibraryMusic, tr("Совместимость плеера", "Player compatibility"),
+                tr("Если кнопки не работают, отправлять медиаклавиши выбранному плееру. Разрешить перемотку треков известной длины",
+                    "If controls fail, send media keys to the selected player. Allow seeking on tracks of known length"),
+                s.preferMediaKeys, color = Tile.Pink) { v -> SettingsRepo.update { copy(preferMediaKeys = v) } }
             GroupToggle(Pos.Middle, Icons.Rounded.BatteryFull, tr("Заряд в плеере", "Battery in the player"),
                 tr("Процент заряда рядом с эквалайзером раскрытого плеера", "Battery percentage beside the expanded player's equalizer"),
                 s.showPlayerBattery, color = Tile.Green) { value ->

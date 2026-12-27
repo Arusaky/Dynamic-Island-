@@ -29,6 +29,7 @@ import com.akira.island.ui.Perms
  */
 class KeepAliveService : Service() {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main.immediate)
+    private var statusUpdates: kotlinx.coroutines.Job? = null
     private var maintenance: kotlinx.coroutines.Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -49,6 +50,17 @@ class KeepAliveService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        statusUpdates?.cancel()
+        statusUpdates = scope.launch {
+            IslandBus.serviceRunning.collectLatest { attached ->
+                if (!attached) delay(3_000) // tolerate a short rebind without flashing a warning
+                if (running && (Build.VERSION.SDK_INT < 33 ||
+                        checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                        android.content.pm.PackageManager.PERMISSION_GRANTED)) runCatching {
+                    getSystemService(NotificationManager::class.java)?.notify(ID, notification())
+                }
+            }
+        }
         maintenance?.cancel()
         maintenance = scope.launch {
             IslandBus.screenOn.collectLatest { screenOn ->
@@ -81,10 +93,14 @@ class KeepAliveService : Service() {
         val open = PendingIntent.getActivity(this, 0, LauncherVisibility.settingsIntent(this), PendingIntent.FLAG_IMMUTABLE)
         val restore = PendingIntent.getActivity(this, 1,
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+        val attached = IslandBus.serviceRunning.value
         return Notification.Builder(this, CHANNEL)
+            .setOnlyAlertOnce(true)
             .setSmallIcon(R.drawable.ic_tab_island)
-            .setContentTitle(tr("Остров работает", "The island is running"))
-            .setContentText(tr("Уведомление не даёт системе закрыть остров", "This notification keeps the system from closing the island"))
+            .setContentTitle(if (attached) tr("Остров работает", "The island is running")
+                else tr("Остров подключается", "Connecting the island"))
+            .setContentText(if (attached) tr("Уведомление не даёт системе закрыть остров", "This notification keeps the system from closing the island")
+                else tr("Если остров не появился, нажмите «Восстановить остров»", "If the island stays hidden, tap Restore island"))
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null,
                 tr("Восстановить остров", "Restore island"), restore).build())

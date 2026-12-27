@@ -42,6 +42,8 @@ data class ExtraSettings(
     val autoExpandMessages: Boolean = false,
     val oppositeBubbles: Boolean = false,
     val followVocals: Boolean = false,
+    /** Local opt-in only. Never import an authorization to read the Google score window. */
+    val pinnedGoogleScore: Boolean = false,
     val vocalSensitivity: Int = 50,
     val cardLooks: Map<String, CardLook> = emptyMap(),
     val eventLights: Map<String, EventLight> = emptyMap(),

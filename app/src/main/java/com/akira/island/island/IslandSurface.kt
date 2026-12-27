@@ -3,6 +3,10 @@ package com.akira.island.island
 import androidx.compose.foundation.background
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -39,15 +43,26 @@ fun Modifier.islandSurface(
         else -> 0
     }
     fun widthAt(edge: Int) = outline.edges[(edge + edgeShift) % 4].dp
+    // A native outline cannot express the inward corners. On older Android
+    // versions keep the resizing surface out of the platform outline layer too.
+    val canvasClip = (shape is AnimatedIslandShape && shape.notch) ||
+        (android.os.Build.VERSION.SDK_INT <= 30 && shape is AnimatedIslandShape)
     val shadow = if ((s.shadow || s.usesBackdropBlur) && !s.reduceEffects) {
         val elevation = if (s.usesBackdropBlur) 6.dp else 10.dp
         val alpha = if (s.usesBackdropBlur) base.alpha * glassBodyDensity(s.glassOpacity / 100f) else fill.alpha
-        if (alpha < 1f) Modifier.outsideSurfaceShadow(shape, elevation)
+        if (alpha < 1f || canvasClip) Modifier.outsideSurfaceShadow(shape, elevation)
         else Modifier.shadow(elevation, shape, clip = false)
     } else Modifier
     return this
         .then(shadow)
-        .clip(shape)
+        .then(if (canvasClip) Modifier.drawWithCache {
+            val path = when (val outline = shape.createOutline(size, layoutDirection, this)) {
+                is Outline.Generic -> outline.path
+                is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                is Outline.Rectangle -> Path().apply { addRect(outline.rect) }
+            }
+            onDrawWithContent { clipPath(path) { this@onDrawWithContent.drawContent() } }
+        } else Modifier.clip(shape))
         .then(when (s.material) {
             com.akira.island.data.IslandMaterial.GLASS -> Modifier.glassSurface(shape, base, s.glassOpacity / 100f,
                 tilt = { if (s.reduceEffects) GlassTilt.Zero else tilt() },

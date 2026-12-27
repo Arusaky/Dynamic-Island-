@@ -50,7 +50,7 @@ object SettingsBackupCodec {
     ): String = json.encodeToString(
         SettingsBackup.serializer(),
         SettingsBackup(SettingsBackup.FORMAT, appVersion, exportedAt, settings.forBackup(),
-            (if (includePrivate) extras else extras.withPersonalDataFrom(ExtraSettings())).copy(followVocals = false),
+            (if (includePrivate) extras else extras.withPersonalDataFrom(ExtraSettings())).copy(followVocals = false, pinnedGoogleScore = false),
             privateFieldsOmitted = !includePrivate),
     )
 
@@ -102,7 +102,7 @@ object SettingsBackupCodec {
         // Imported shortcuts cannot opt this device into acting on notifications.
         ExtrasRepo.update {
             val imported = if (backup.privateFieldsOmitted) backup.extras.withPersonalDataFrom(this) else backup.extras
-            imported.copy(followVocals = followVocals, vpnAction = vpnAction && vpnPackage == imported.vpnPackage && imported.vpnAction)
+            imported.copy(followVocals = followVocals, pinnedGoogleScore = pinnedGoogleScore, vpnAction = vpnAction && vpnPackage == imported.vpnPackage && imported.vpnAction)
         }
         SettingsRepo.flush()
         ExtrasRepo.flush()

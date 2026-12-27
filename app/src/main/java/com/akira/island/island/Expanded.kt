@@ -269,6 +269,19 @@ private fun InboxExpanded(items: List<InboxItem>, badgesOnly: Boolean, shape: St
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                if (!restricted) {
+                    val hint = when {
+                        badgesOnly -> tr("Только значки. Для текста включите «Историю уведомлений» до получения сообщений.",
+                            "Icons only. Turn on Notification history before messages arrive to see text.")
+                        items.any { it.partialHistory } -> tr("Здесь видна часть сообщений. Нажмите на строку, чтобы открыть приложение.",
+                            "Only some messages are available here. Tap a row to open the app.")
+                        items.any { it.conversation.size > 1 } -> tr("Нажмите на число, чтобы прочитать сообщения.",
+                            "Tap a count to read the messages.")
+                        else -> null
+                    }
+                    if (hint != null) Text(hint, color = Dim, fontSize = 12.sp, lineHeight = 16.sp,
+                        modifier = Modifier.padding(bottom = 5.dp))
+                }
                 items.asReversed().forEach { item ->
                     val hidden = (locked || keyguard) && item.sensitive
                     Row(
@@ -458,7 +471,7 @@ private fun MediaSeek(m: MediaInfo, clock: State<Long>, secondaryText: Color, s:
             fraction = { m.positionAt(clock.value).toFloat() / m.durationMs },
             accessibleFraction = (pos.toFloat() / m.durationMs).coerceIn(0f, 1f),
             color = if (waves) androidx.compose.ui.graphics.lerp(m.accent, Color.White, 0.4f) else Color.White,
-            enabled = m.canSeek,
+            enabled = com.akira.island.core.canSeekTrack(m.canSeek, s.preferMediaKeys, m.durationMs),
             waveTime = if (waves) waveTime else null,
             onSeek = { f -> Controls.seekTo((f * m.durationMs).toLong(), m.pkg, m.sessionToken) },
             modifier = Modifier.weight(1f),

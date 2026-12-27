@@ -219,6 +219,7 @@ object Messages {
         }.getOrNull()
         val canAct = s.messageStyle != com.akira.island.data.MessageStyle.MILK || SourceActions.eligible(sbn)
         val actions = if (!standalone && s.msgActions && canAct) buttons(n) else emptyList()
+        val lines = history(ex)
         val message = AppMessage(
             key = sbn.key,
             pkg = sbn.packageName,
@@ -230,7 +231,8 @@ object Messages {
             actions = actions,
             // Разбор палитры нужен только для цвета кнопок «Из аватара»
             accent = if (s.accentMode == AccentMode.ADAPTIVE) accentOf(avatar ?: NotificationParser.icon(service, sbn.packageName)) else null,
-            history = history(ex),
+            history = lines,
+            partialHistory = n.category == Notification.CATEGORY_MESSAGE && n.number > maxOf(1, lines.size),
             sensitive = sensitive,
             clearable = !standalone && sbn.isClearable,
         )

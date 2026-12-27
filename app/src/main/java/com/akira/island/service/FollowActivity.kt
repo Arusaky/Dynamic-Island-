@@ -43,9 +43,16 @@ internal fun followActivity(sbn: StatusBarNotification, ongoing: Boolean, value:
         title, text, ongoing || (max > 0 && value != null && value in 0 until max) || indefinite,
         value, max, indefinite, previous?.followed as? Followed.Share) else null
     val oldFlight = all.values.firstOrNull { it.kind == LiveKind.FLIGHT && it.pkg == pkg }
+    fun score(): Followed.Game? {
+        if (!f.game(pkg)) return null
+        FollowParser.detectGame(text)?.let { return it }
+        if (pkg != GOOGLE_SCORES) return null
+        val lines = n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty().take(8)
+            .map { it.take(100).toString() }
+        return GoogleScore.parse(listOf(text) + lines, identified = false)
+    }
     val card = share ?: (if (f.flight(pkg)) FollowParser.detectFlight(text,
-        oldFlight?.followed as? Followed.Flight, posted) else null)
-        ?: (if (f.game(pkg)) FollowParser.detectGame(text) else null) ?: return null
+        oldFlight?.followed as? Followed.Flight, posted) else null) ?: score() ?: return null
     val kind = when (card) {
         is Followed.Share -> LiveKind.SHARE
         is Followed.Flight -> LiveKind.FLIGHT

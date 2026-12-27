@@ -55,8 +55,8 @@ fun ExtrasScreen(onBack: () -> Unit) {
         if (s.briefEnabled) {
             GroupItem(Pos.Single, Icons.Rounded.Schedule, tr("Стиль часов", "Clock style"), s.briefClockStyle.title,
                 color = Tile.Purple, onClick = { clockStyle = true })
-            SettingsHint(tr("Сводка использует включённый шагомер и погоду выбранного города. Ярлыки и управление остаются ниже. Шаги, погода и ярлыки скрыты до разблокировки.",
-                "Brief uses your enabled step counter and selected city's weather. Shortcuts and controls stay below. Steps, weather and shortcuts are hidden until unlocked."))
+            SettingsHint(tr("Листайте сводку вверх и вниз. Нажмите на часы, чтобы сменить их вид. Для шагов включите шагомер, для погоды выберите город. Шаги, погода и ярлыки скрыты до разблокировки.",
+                "Swipe up or down through Brief. Tap the clock to change its style. Enable the step counter and select a city for weather. Steps, weather and shortcuts are hidden until unlocked."))
         }
         GroupToggle(Pos.Single, Icons.Rounded.Tune, tr("Элементы управления", "Controls"),
             tr("Громкость, яркость и журнал звонков в раскрытом пустом острове", "Volume, brightness and call history in the expanded idle island"), s.controls, color = Tile.Indigo) {
