@@ -20,7 +20,6 @@ import com.akira.island.core.IslandBus
 import com.akira.island.core.MediaInfo
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
-import com.akira.island.service.TrackRhythm
 
 @Composable
 internal fun PlayerIndicator(
@@ -37,16 +36,16 @@ internal fun PlayerIndicator(
     }
     val background = islandFill(s)
     val tint = remember(accent, background) { equalizerTint(accent, background) }
-    val followTrack = !LocalIslandPreview.current && !egg && s.liveEqualizer && media.playing && !media.loading && media.hasPlaybackPosition
-    val beats = if (followTrack && s.trackRhythmEqualizer) {
-        TrackRhythm.beats.collectAsState().value?.takeIf { it.trackKey == media.key }
-    } else null
-    val timing = remember(beats) { beats?.let { EqualizerTiming(it.positionsMs) } }
+    val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
+    val preview = LocalIslandPreview.current
+    val vocal = extras.followVocals && s.liveEqualizer && media.playing && !media.loading && !egg
+    val spectrum = if (vocal && !preview) com.akira.island.service.VoiceMeter.frames.collectAsState() else null
     Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         when {
             egg && !media.loading -> SoulHeart(Modifier.fillMaxHeight().aspectRatio(1f))
             media.loading -> ProgressRing(null, tint, Modifier.size(14.dp), stroke = 1.7.dp, animate = !s.reduceEffects)
-            media.playing -> Equalizer(accent, true, s.liveEqualizer, Modifier.fillMaxSize(), media = media, timing = timing, background = background)
+            media.playing -> Equalizer(accent, true, s.liveEqualizer,
+                Modifier.fillMaxSize(), media = media, background = background, spectrum = spectrum)
             else -> Icon(Ios.pause, null, tint = tint, modifier = Modifier.size(13.dp))
         }
     }

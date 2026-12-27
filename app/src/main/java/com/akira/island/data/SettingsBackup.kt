@@ -50,7 +50,7 @@ object SettingsBackupCodec {
     ): String = json.encodeToString(
         SettingsBackup.serializer(),
         SettingsBackup(SettingsBackup.FORMAT, appVersion, exportedAt, settings.forBackup(),
-            if (includePrivate) extras else extras.withPersonalDataFrom(ExtraSettings()),
+            (if (includePrivate) extras else extras.withPersonalDataFrom(ExtraSettings())).copy(followVocals = false),
             privateFieldsOmitted = !includePrivate),
     )
 
@@ -72,7 +72,7 @@ object SettingsBackupCodec {
         val s = backup.settings
         val x = backup.extras
         val priority = IslandSettings().glowPriority
-        if (s.cutoutWidth !in 18..90 || s.bubbleScale !in 65..130 || s.thirdScale !in 65..130 ||
+        if (!x.validAppearance() || s.cutoutWidth !in 18..90 || s.bubbleScale !in 65..130 || s.thirdScale !in 65..130 ||
             s.alarmDisplayOffset !in -120..120 || s.width !in 1..1000 || s.height !in 1..300 || s.activeExtra !in 0..100 ||
             s.activeWidth !in 0..1000 || s.cameraGap !in 0..500 || s.contentScale !in 30..300 ||
             s.quickActions.distinct().size != s.quickActions.size || s.glowSpread !in 0..500 ||
@@ -102,7 +102,7 @@ object SettingsBackupCodec {
         // Imported shortcuts cannot opt this device into acting on notifications.
         ExtrasRepo.update {
             val imported = if (backup.privateFieldsOmitted) backup.extras.withPersonalDataFrom(this) else backup.extras
-            imported.copy(vpnAction = vpnAction && vpnPackage == imported.vpnPackage && imported.vpnAction)
+            imported.copy(followVocals = followVocals, vpnAction = vpnAction && vpnPackage == imported.vpnPackage && imported.vpnAction)
         }
         SettingsRepo.flush()
         ExtrasRepo.flush()

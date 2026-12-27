@@ -40,11 +40,11 @@ internal fun milkInk(base: Color): Color {
     return if (lightness / (ink.luminance() + .05f) > 1.05f / lightness) ink else Color.White
 }
 
-private fun Modifier.milkMaterial(s: IslandSettings, shape: Shape, tilt: () -> GlassTilt): Modifier {
+private fun Modifier.milkMaterial(s: IslandSettings, shape: Shape, tilt: () -> GlassTilt, custom: Boolean): Modifier {
     val base = milkBase(s)
     val opacity = s.glassOpacity / 100f
     return when (s.material) {
-        IslandMaterial.PLAIN -> background(base, shape)
+        IslandMaterial.PLAIN -> background(if (custom) base.copy(alpha = base.alpha * s.islandOpacity / 100f) else base, shape)
         IslandMaterial.GLASS -> glassSurface(shape, base, opacity, tilt)
         IslandMaterial.FROSTED -> frostedSurface(shape, base, opacity)
     }
@@ -62,7 +62,7 @@ private fun LayoutCoordinates.windowRect(r: Rect): Rect {
 @Composable
 internal fun BoxScope.MilkSurface(
     s: IslandSettings, origin: Float, gap: Float, rise: () -> Float, swap: () -> Float,
-    onBannerSampler: (((() -> Rect)?) -> Unit)?, touch: MilkTouch?,
+    onBannerSampler: (((() -> Rect)?) -> Unit)?, touch: MilkTouch?, custom: Boolean = false,
 ) {
     val light = remember { MilkLight() }
     val local = LocalGlassTilt.current
@@ -77,7 +77,7 @@ internal fun BoxScope.MilkSurface(
     val shape = RoundedCornerShape(MILK_CORNER_DP.dp)
     val base = milkBase(s)
     val glass = s.usesBackdropBlur
-    val fluid = if (glass) base.copy(alpha = base.alpha * glassBodyDensity(s.glassOpacity / 100f)) else base
+    val fluid = if (glass) base.copy(alpha = base.alpha * glassBodyDensity(s.glassOpacity / 100f)) else if (custom) base.copy(alpha = base.alpha * s.islandOpacity / 100f) else base
     val coordinates = remember { mutableStateOf<LayoutCoordinates?>(null) }
     val latestSampler by rememberUpdatedState(onBannerSampler)
     val unit = androidx.compose.ui.platform.LocalDensity.current.density
@@ -184,7 +184,13 @@ internal fun BoxScope.MilkSurface(
                 if (touch != null) contact(shapePath, touch)
             }
         }
-    }.milkMaterial(s, shape, tilt))
+    }.milkMaterial(s, shape, tilt, custom).then(
+        if (custom && s.expandedOutlineWidth > 0) {
+            val width = s.expandedOutlineWidth.dp
+            Modifier.islandEdgeOutline(shape, Color(s.expandedOutlineColor).copy(alpha = s.expandedOutlineOpacity / 100f),
+                width, width, width, width)
+        } else Modifier
+    ))
 }
 
 private fun DrawScope.drawNeck(p: Path, x: Float, top: Float, end: Float, radius: Float, fill: Color, endX: Float = x) {

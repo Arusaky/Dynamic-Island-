@@ -168,7 +168,7 @@ class MediaMonitor(private val context: Context) {
                 }
             }
         }
-        scope.launch { TrackRhythm.monitor() }
+        scope.launch { VoiceMeter.monitor(context.applicationContext) }
         // Listener access may still be settling immediately after a service reconnect.
         subscribeSessions()
         if (!observingSessions) retrySessionScan()

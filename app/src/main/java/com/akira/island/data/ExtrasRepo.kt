@@ -41,6 +41,10 @@ data class ExtraSettings(
     val autoExpandActivities: Boolean = false,
     val autoExpandMessages: Boolean = false,
     val oppositeBubbles: Boolean = false,
+    val followVocals: Boolean = false,
+    val vocalSensitivity: Int = 50,
+    val cardLooks: Map<String, CardLook> = emptyMap(),
+    val eventLights: Map<String, EventLight> = emptyMap(),
 )
 
 /** Optional panel preferences are separate from the island layout migration. */

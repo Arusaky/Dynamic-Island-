@@ -180,7 +180,10 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val attached = !currentAnchor.isEmpty
     val top = if (attached) with(density) { currentAnchor.bottom.toDp() } else (safe - 16.dp).coerceAtLeast(0.dp)
     val y = maxOf(top + 18.dp, safe + 6.dp)
-    val base = milkBase(s)
+    val extras by ExtrasRepo.state.collectAsState()
+    val look = extras.cardLooks[CardKind.MESSAGE.name]
+    val surface = remember(s, look) { s.withCardLook(look) }
+    val base = milkBase(surface)
     val ink = milkInk(base)
     val requested = rememberAccent(s, m.accent)
     val accent = remember(base, requested) { milkAccent(base, requested) }
@@ -253,7 +256,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                 }
             }.observeMilkTouch(touch, enabled, n.deliveryId).milkPress(touch)
             .then(gestures)) {
-            MilkSurface(s, origin, gap, enter, change, onBannerSampler, touch)
+            MilkSurface(surface, origin, gap, enter, change, onBannerSampler, touch, look != null)
             Column(Modifier.milkReveal(origin, gap, enter, change, old = false, switching = outgoing != null)
                 // History already animates its height. A second size animation
                 // would lag behind it and cut off the latest message.

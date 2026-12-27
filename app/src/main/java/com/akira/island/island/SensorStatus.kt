@@ -18,11 +18,11 @@ import androidx.compose.ui.unit.dp
 
 /** System state only. Camera availability is not evidence that a specific app is filming. */
 @Composable
-internal fun SensorStatus(left: Boolean, gap: Int, visible: Boolean, bounds: () -> Rect) {
+internal fun SensorStatus(left: Boolean, gap: Int, visible: Boolean, sensors: Boolean = true, gps: Boolean = false, bounds: () -> Rect) {
     val context = LocalContext.current
     var cameraBusy by remember { mutableStateOf(false) }
     var recording by remember { mutableStateOf(false) }
-    DisposableEffect(context) {
+    if (sensors) DisposableEffect(context) {
         val audio = context.getSystemService(AudioManager::class.java)
         val cameras = context.getSystemService(CameraManager::class.java)
         val main = Handler(Looper.getMainLooper())
@@ -55,12 +55,20 @@ internal fun SensorStatus(left: Boolean, gap: Int, visible: Boolean, bounds: () 
             runCatching { audio?.unregisterAudioRecordingCallback(sound) }
         }
     }
-    if (visible && (cameraBusy || recording)) Canvas(Modifier.fillMaxSize()) {
+    val sensorActive = sensors && (cameraBusy || recording)
+    if (visible && (sensorActive || gps)) Canvas(Modifier.fillMaxSize()) {
         val rect = bounds()
         if (rect.isEmpty) return@Canvas
         val offset = (gap / 2f - 4f).coerceIn(9f, 22f).dp.toPx()
         val point = rect.center + Offset(if (left) -offset else offset, 0f)
-        drawCircle(Color.Black, 4.dp.toPx(), point)
-        drawCircle(if (cameraBusy) Color(0xFF34C759) else Color(0xFFFF9500), 2.8.dp.toPx(), point)
+        if (sensorActive) {
+            drawCircle(Color.Black, 4.dp.toPx(), point)
+            drawCircle(if (cameraBusy) Color(0xFF34C759) else Color(0xFFFF9500), 2.8.dp.toPx(), point)
+        }
+        if (gps) {
+            val position = if (sensorActive) rect.center * 2f - point else point
+            drawCircle(Color.Black, 4.dp.toPx(), position)
+            drawCircle(Color(0xFF409CFF), 2.8.dp.toPx(), position)
+        }
     }
 }

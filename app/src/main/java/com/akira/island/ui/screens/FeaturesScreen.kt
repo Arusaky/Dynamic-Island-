@@ -98,6 +98,7 @@ import com.akira.island.data.QuickAction
  */
 @Composable
 fun FeaturesScreen(open: (Screen) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val s by SettingsRepo.state.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
     var languageDialog by remember { mutableStateOf(false) }
@@ -163,6 +164,7 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
             },
             confirmButton = {
                 TextButton(onClick = {
+                    com.akira.island.service.GpsIndicatorService.stop(context)
                     SettingsRepo.reset()
                     confirmReset = false
                 }) { Text(tr("Сбросить", "Reset"), color = Ui.Primary) }

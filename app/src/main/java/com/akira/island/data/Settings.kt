@@ -391,8 +391,6 @@ data class IslandSettings(
     val fxBlur: Boolean = true,
     /** Полоски эквалайзера пляшут под музыку; выключено — стоят ровно, так экономнее */
     val fxEqualizer: Boolean = true,
-    /** Загружать метки ударов из каталога для текущей записи. */
-    val trackRhythmEqualizer: Boolean = false,
     /** Частота кадров эквалайзера и свечения: 60 — плавно и вдвое легче, чем 120 у экрана */
     val fxRate: FxRate = FxRate.SMOOTH,
     /** Мягкое свечение цвета обложки вокруг острова, пока играет музыка */
@@ -794,7 +792,8 @@ object SettingsRepo {
         update { IslandSettings() }
         // Keep personal shortcuts and location, reset only the island presentation.
         ExtrasRepo.update { copy(alarmIconSeconds = 0, autoExpandActivities = false,
-            autoExpandMessages = false, oppositeBubbles = false) }
+            autoExpandMessages = false, oppositeBubbles = false, cardLooks = emptyMap(),
+            eventLights = emptyMap(), followVocals = false, vocalSensitivity = 50) }
     }
 
     fun resetAnimations() = update {
@@ -806,20 +805,25 @@ object SettingsRepo {
             liquidExpand = d.liquidExpand,
             elasticity = d.elasticity,
             reduceEffects = d.reduceEffects,
+            sensorStatus = d.sensorStatus, sensorStatusLeft = d.sensorStatusLeft,
         )
     }
 
-    fun resetEffects() = update {
+    fun resetEffects() {
+        ExtrasRepo.update { copy(eventLights = emptyMap(), followVocals = false, vocalSensitivity = 50) }
+        resetBaseEffects()
+    }
+
+    private fun resetBaseEffects() = update {
         val d = IslandSettings()
         copy(
-            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, trackRhythmEqualizer = d.trackRhythmEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
+            fxBlur = d.fxBlur, fxEqualizer = d.fxEqualizer, fxRate = d.fxRate, fxGlow = d.fxGlow, fxPay = d.fxPay,
             fxShake = d.fxShake, batterySaver = d.batterySaver, backdropBlur = d.backdropBlur,
             glowStrength = d.glowStrength, glowSpread = d.glowSpread, glowSoftness = d.glowSoftness,
             glowPulse = d.glowPulse, glowCustomColor = d.glowCustomColor, glowAmbient = d.glowAmbient,
             glowBalance = d.glowBalance, glowColor = d.glowColor,
             stateGlow = d.stateGlow, stateGlowPulse = d.stateGlowPulse, chargingGlowColor = d.chargingGlowColor,
             torchGlowColor = d.torchGlowColor, downloadGlowColor = d.downloadGlowColor,
-            sensorStatus = d.sensorStatus, sensorStatusLeft = d.sensorStatusLeft,
             vpnGlowColor = d.vpnGlowColor, appGlowColor = d.appGlowColor, glowApps = d.glowApps,
             vpnGlow = d.vpnGlow, gradientGlow = d.gradientGlow, glowPriority = d.glowPriority,
         )

@@ -160,12 +160,17 @@ internal fun DrawScope.ambientIslandGlow(
 ) {
     val reach = spread.toPx()
     if (reach <= 0f || alpha <= 0f || strength <= 0f || !glow.ready) return
+    glowRings(glow.brush(size, reach), glow.scratchPath, alpha, corner, notch, strength, spread, softness)
+}
+
+internal fun DrawScope.glowRings(brush: ShaderBrush, path: Path, alpha: Float, corner: Float,
+    notch: Boolean, strength: Float, spread: Dp, softness: Int) {
+    val reach = spread.toPx()
+    if (reach <= 0f || alpha <= 0f || strength <= 0f) return
     val peak = (1f - 0.94f.pow(20f * strength.coerceIn(0f, 1f))) * alpha.coerceIn(0f, 1f)
     val rings = (spread.value / 1.25f).roundToInt().coerceIn(10, 32)
     val falloff = 2f.pow((50 - softness.coerceIn(0, 100)) / 25f)
     fun target(k: Int) = if (k > rings) 0f else peak * (1f - (k - 1f) / rings).pow(falloff)
-    val brush = glow.brush(size, reach)
-    val path = glow.scratchPath
     for (k in 1..rings) {
         val ring = 1f - (1f - target(k)) / (1f - target(k + 1))
         if (ring <= 0.001f) continue

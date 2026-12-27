@@ -53,20 +53,37 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
     private var bindingTimeout: Job? = null
     private var presenceCheck: Job? = null
     private var connectionRetry: Job? = null
-    private var retriedThisWake = false
+    private var retryIndex = 0
     private var generation = 0L
     private var started = false
     private var lastReconnect = FaceUnlockState.reconnectRequest.value
     private val args = Shizuku.UserServiceArgs(ComponentName(context, FaceSourceService::class.java))
         .tag("island-face-events-v1").version(1).daemon(false).debuggable(false).processNameSuffix("face_events")
-    private val binderReceived = Shizuku.OnBinderReceivedListener { FaceUnlockState.refresh() }
-    private val binderDead = Shizuku.OnBinderDeadListener { FaceUnlockState.refresh() }
+    private val binderReceived = Shizuku.OnBinderReceivedListener {
+        scope.launch {
+            if (started) {
+                retryIndex = 0
+                FaceUnlockState.refresh()
+            }
+        }
+    }
+    private val binderDead = Shizuku.OnBinderDeadListener {
+        scope.launch {
+            if (started) {
+                // Invalidate callbacks immediately, even if the manager restarts in this frame.
+                disconnect()
+                wake.clear()
+                publish()
+                FaceUnlockState.refresh()
+            }
+        }
+    }
     private val permission = Shizuku.OnRequestPermissionResultListener { _, _ -> FaceUnlockState.refresh() }
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_SCREEN_OFF -> {
-                    retriedThisWake = false
+                    retryIndex = 0
                     wake.screenOff(SettingsRepo.current.faceUnlockOnly && SettingsRepo.current.enabled,
                         keyguard?.isDeviceSecure == true, SystemClock.elapsedRealtime())
                     publish(); disconnect(); FaceUnlockState.refresh()
@@ -93,9 +110,10 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                 .collect { (enabled, retry) ->
                     if (retry != lastReconnect) {
                         lastReconnect = retry
-                        retriedThisWake = false
+                        retryIndex = 0
                         disconnect()
                     }
+                    if (!enabled) retryIndex = 0
                     beginLock()
                     val status = when {
                         !enabled -> FaceAvailability.OFF
@@ -103,7 +121,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                         else -> FaceUnlockState.access()
                     }
                     if (status == FaceAvailability.CONNECTING) {
-                        if (connection == null) connect()
+                        if (connection == null && connectionRetry?.isActive != true) connect()
                     } else {
                         disconnect()
                         if (status != FaceAvailability.PAUSED) wake.clear()
@@ -165,7 +183,7 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
                         if (FaceUnlockState.availability.value != FaceAvailability.EVENTS_SEEN)
                             FaceUnlockState.availability.value = FaceAvailability.WAITING_FOR_EVENTS
                     } else {
-                        failSource(FaceAvailability.SOURCE_UNAVAILABLE)
+                        failSource(FaceAvailability.SOURCE_UNAVAILABLE, retryable = state == 3)
                     }
                 }
             }
@@ -207,20 +225,21 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
             session.tick(SystemClock.elapsedRealtime()); publish()
         }
     }
-    private fun failSource(status: FaceAvailability = FaceAvailability.CONNECTION_FAILED) {
+    private fun failSource(status: FaceAvailability = FaceAvailability.CONNECTION_FAILED, retryable: Boolean = true) {
         disconnect(); wake.clear(); publish()
         FaceUnlockState.availability.value = status
-        // Retry one transient binder failure per wake, only on the secure lock
-        // screen. Never reuse evidence from a disconnected source.
-        if (status == FaceAvailability.CONNECTION_FAILED && !retriedThisWake && started) {
-            retriedThisWake = true
-            val epoch = generation
-            connectionRetry = scope.launch {
-                delay(500L)
-                if (started && epoch == generation && power?.isInteractive == true &&
-                    keyguard?.isKeyguardLocked == true && keyguard.isDeviceLocked &&
-                    SettingsRepo.current.faceUnlockOnly && SettingsRepo.current.enabled) FaceUnlockState.refresh()
-            }
+        // A dead user service or a closed stream is transient. A rejected
+        // access check is not. Back off and stop until the next wake / binder.
+        if (!retryable || !started) return
+        val wait = faceRetryDelay(retryIndex) ?: return
+        retryIndex++
+        val epoch = generation
+        connectionRetry = scope.launch {
+            delay(wait)
+            if (!started || epoch != generation) return@launch
+            connectionRetry = null
+            val s = SettingsRepo.current
+            if (power?.isInteractive == true && s.faceUnlockOnly && s.enabled) FaceUnlockState.refresh()
         }
     }
     private fun disconnect() {
@@ -248,4 +267,11 @@ class FaceUnlockController(private val context: Context, parent: CoroutineScope)
         FaceUnlockState.availability.value = FaceAvailability.SERVICE_OFF
         scope.cancel()
     }
+}
+
+internal fun faceRetryDelay(attempt: Int): Long? = when (attempt) {
+    0 -> 500L
+    1 -> 2_000L
+    2 -> 8_000L
+    else -> null
 }

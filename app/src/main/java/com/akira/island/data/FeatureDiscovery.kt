@@ -8,7 +8,7 @@ enum class NewFeature {
     SOFT_EXPANSION,
     HYPEROS_EXPANSION,
     PLAYER_GRADIENT,
-    TRACK_RHYTHM,
+    FOLLOW_VOCALS,
     FINE_SIZE,
     FINE_POSITION,
     MEDIA_FILTER,
@@ -26,7 +26,7 @@ enum class NewFeature {
         val events = setOf(CHARGING_EVENT, WIFI_EVENT, HEADSET_EVENT, USB_EVENT, AIRPLANE_EVENT)
         val functions = cards + events + TURKISH
         val placement = setOf(FINE_SIZE, FINE_POSITION)
-        val appearance = expansion + placement + setOf(PLAYER_GRADIENT, TRACK_RHYTHM)
+        val appearance = expansion + placement + setOf(PLAYER_GRADIENT, FOLLOW_VOCALS)
     }
 }
 

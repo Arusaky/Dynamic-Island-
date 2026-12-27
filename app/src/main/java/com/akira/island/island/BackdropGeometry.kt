@@ -9,4 +9,5 @@ data class BackdropGeometry(
     val topRadius: Float,
     val usable: Boolean,
     val card: Boolean,
+    val look: com.akira.island.data.CardLook? = null,
 )

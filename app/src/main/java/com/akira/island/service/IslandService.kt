@@ -51,6 +51,7 @@ import com.akira.island.data.LandscapeMode
 import com.akira.island.data.LockScreenMode
 import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.SettingsRepo
+import com.akira.island.data.CardKind
 import com.akira.island.data.shouldUpdateDeadlines
 import com.akira.island.island.Egg
 import com.akira.island.island.ISLAND_PAD_DP
@@ -459,7 +460,7 @@ class IslandService : AccessibilityService() {
                                 onBannerBounds = { r -> val q = r.snapped(); if (q != banner) { banner = q; scheduleTouchWindow() } },
                                 onBannerSampler = { sampler ->
                                     bannerSampler = sampler
-                                    if (sampler == null && !bannerArea.isEmpty) scheduleBackdrop()
+                                    scheduleBackdrop()
                                 },
                                 onIslandVisible = { shown ->
                                     islandVisible = shown
@@ -469,11 +470,12 @@ class IslandService : AccessibilityService() {
                                 rotation = rotation,
                                 onCircleSampler = { third, sampler ->
                                     if (third) thirdSampler = sampler else circleSampler = sampler
-                                    if (sampler == null) scheduleBackdrop()
+                                    scheduleBackdrop()
                                 },
                                 onBackdropSampler = { sampler ->
                                     backdropSampler = sampler
-                                    if (sampler == null) { backdropGeometry = null; scheduleBackdrop() }
+                                    if (sampler == null) backdropGeometry = null
+                                    scheduleBackdrop()
                                 },
                                 onBackdropShape = { geometry ->
                                     if (backdropGeometry != geometry) {
@@ -618,6 +620,9 @@ class IslandService : AccessibilityService() {
                 }
         }
         scope.launch {
+            ExtrasRepo.state.map { it.cardLooks }.distinctUntilChanged().collect { scheduleBackdrop() }
+        }
+        scope.launch {
             combine(SettingsRepo.state, IslandBus.expanded, IslandBus.screenOn, IslandBus.powerSave, IslandBus.locked) {
                     _, _, _, _, _ -> Unit
             }.collect { scheduleBackdrop() }
@@ -714,7 +719,8 @@ class IslandService : AccessibilityService() {
             hideBackdrops()
             return
         }
-        if (backdropPending) return
+        // An earlier draw may have set pending without scheduling another frame.
+        // Invalidate even when geometry is unchanged (material or density switch).
         backdropPending = true
         val view = display
         if (view?.isAttachedToWindow == true) view.postInvalidateOnAnimation()
@@ -733,12 +739,13 @@ class IslandService : AccessibilityService() {
         }
         val view = display ?: return
         val area = bannerArea
-        if (!area.isEmpty && s.glassBlurStrength > 0 && backdropTransmits(s, card = true)) {
+        if (!area.isEmpty && s.glassBlurStrength > 0 &&
+            backdropTransmits(s, card = true, look = ExtrasRepo.state.value.cardLooks[CardKind.MESSAGE.name])) {
             val layer = bannerBackdrop ?: IslandBackdropBlur(this, view).also { bannerBackdrop = it }
             layer.update(android.graphics.Rect(area.left.toInt(), area.top.toInt(), area.right.toInt(), area.bottom.toInt()),
                 bannerBlurRadius(area, resources.displayMetrics.density), true, strengthPercent = s.glassBlurStrength)
         } else bannerBackdrop?.hide()
-        if (geometry?.usable == true && backdropTransmits(s, geometry.card) && !body.isEmpty && !geometry.area.isEmpty) {
+        if (geometry?.usable == true && backdropTransmits(s, geometry.card, geometry.look) && !body.isEmpty && !geometry.area.isEmpty) {
             val layer = backdrop ?: IslandBackdropBlur(this, view).also { backdrop = it }
             layer.update(android.graphics.Rect(ceil(geometry.area.left).toInt(), ceil(geometry.area.top).toInt(),
                 floor(geometry.area.right).toInt(), floor(geometry.area.bottom).toInt()), geometry.bottomRadius, true,

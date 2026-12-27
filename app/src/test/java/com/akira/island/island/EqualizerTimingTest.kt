@@ -15,17 +15,6 @@ class EqualizerTimingTest {
         assertTrue(media.copy(positionMs = 0).hasPlaybackPosition)
     }
 
-    @Test fun pulseFollowsUnevenBeatPositionsAndSeeksBackToPreviousBeat() {
-        val timing = EqualizerTiming(listOf(460L, 920L, 1_530L))
-        assertEquals(0f, timing.pulseAt(0), 0f)
-        assertTrue(timing.pulseAt(442) in 0.1f..0.9f)
-        assertEquals(1f, timing.pulseAt(460), 0f)
-        assertTrue(timing.pulseAt(545) in 0.1f..0.9f)
-        assertEquals(0f, timing.pulseAt(1_275), 0f)
-        assertEquals(1f, timing.pulseAt(1_530), 0f)
-        assertEquals(1f, timing.pulseAt(920), 0f)
-    }
-
     @Test fun stableMotionCyclesOnItsOwnClockWithEachBarOffset() {
         assertEquals(0.25f, stableEqualizerBar(0, 0), 0f)
         assertTrue(stableEqualizerBar(420, 0) > 0.9f)

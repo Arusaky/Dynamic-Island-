@@ -42,6 +42,14 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
         Shizuku.addRequestPermissionResultListener(result)
         onDispose { Shizuku.removeBinderReceivedListener(received); Shizuku.removeBinderDeadListener(dead); Shizuku.removeRequestPermissionResultListener(result) }
     }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) FaceUnlockState.refresh()
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
     val access=remember(revision,runtime,service,enabled) { if(enabled) FaceUnlockState.access() else FaceAvailability.OFF }
     val status=when {
         !enabled -> tr("Выключено", "Off")
@@ -51,8 +59,8 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
         access == FaceAvailability.BACKEND_UNSUPPORTED -> tr("Нужен Shizuku 13+ в режиме ADB, без root", "Requires Shizuku 13+ with the ADB backend")
         runtime == FaceAvailability.PAUSED -> tr("Приостановлено: экран выключен", "Paused while the screen is off")
         runtime == FaceAvailability.EVENTS_SEEN -> tr("События лица обнаружены. Проверьте вход лицом, PIN и отпечатком", "Face events detected. Test face, PIN and fingerprint unlock")
-        runtime == FaceAvailability.CONNECTION_FAILED -> tr("Сбой подключения к Shizuku. Перезапустите Shizuku и нажмите «Проверить».",
-            "Shizuku connection failed. Restart Shizuku and tap Check.")
+        runtime == FaceAvailability.CONNECTION_FAILED -> tr("Связь прервана. Если она не восстановится, нажмите «Проверить».",
+            "Lost connection. If it does not recover, tap Check.")
         runtime == FaceAvailability.SOURCE_UNAVAILABLE -> tr("Shizuku подключён, но поток системных событий недоступен.",
             "Shizuku is connected, but the system event stream is unavailable.")
         runtime == FaceAvailability.WAITING_FOR_EVENTS -> tr("Доступ Shizuku есть, сигнал о лице пока не получен. Проверьте разблокировку лицом в системе, нажмите «Проверить», погасите экран и войдите лицом без PIN и отпечатка.",
@@ -64,8 +72,16 @@ fun FaceSettings(enabled: Boolean, onEnabled: (Boolean) -> Unit) {
         tr("Анимация при подтверждённой разблокировке лицом. Требуется Shizuku", "Animation for verified face unlock. Requires Shizuku"), enabled,color=Tile.Indigo) { onEnabled(it) }
     SettingsHint(status)
     if (enabled) {
-        SettingsHint(tr("Shizuku подключается отдельно и обычно требует запуска после перезагрузки. При неизвестном способе входа эффект не показывается. Общая плашка «Разблокировка устройства» при этом режиме не используется.",
-            "Set up Shizuku separately; it usually needs restarting after a reboot. Unknown unlock methods show no effect. The general Device unlock banner is suppressed in this mode."))
+        SettingsHint(tr("При обрыве связи остров сам переподключится к запущенной службе. После перезагрузки телефона запустите Shizuku вручную.",
+            "The island reconnects to a running service after a disconnection. After reboot, start Shizuku manually."))
+        if (access == FaceAvailability.SHIZUKU_STOPPED) {
+            val launch = context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+            if (launch != null) TextButton(onClick = {
+                runCatching { context.startActivity(launch) }.onFailure { requestFailed = true }
+            }) { Text(tr("Открыть Shizuku", "Open Shizuku")) }
+        }
+        SettingsHint(tr("При неизвестном способе входа эффект не показывается. Общая плашка «Разблокировка устройства» при этом режиме не используется.",
+            "Unknown unlock methods show no effect. The general Device unlock banner is suppressed in this mode."))
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             TextButton(onClick={
                 requestFailed=false

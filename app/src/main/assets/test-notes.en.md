@@ -1,5 +1,11 @@
 ## New in this test build
 
+• Appearance → Effects → Follow Vocals. Enable Live equalizer, allow audio access and play a song. Bars respond to vocal frequencies in playback. Adjust sensitivity to taste. This replaces the catalog rhythm option.
+• Appearance → Color and border → Island material. Switch between Plain fill, Frosted glass and Liquid Glass without opening the island. The surface changes immediately.
+• On the same screen, open Individual cards, choose Timer and enable Use a custom appearance. Adjust fill and border width, then compare the timer with the player.
+• Appearance → Effects → Activity glow → Motion per activity. Set Flashlight to Rainbow and turn on the flashlight. Make sure Reduce effects is off.
+• Appearance → Island expansion → GPS indicator. Enable the island, allow precise location, then start navigation. A blue dot appears in the compact island. Stop it from the notification. Enable it again after restarting.
+• Features → Events → Face recognition. The island reconnects if the Shizuku service is running. Start Shizuku manually after a reboot.
 • Edit buttons has been removed from the island and player menu. Go to Features → Behavior → Tapping the empty island, enable Expand and choose actions. Tap the empty island to check.
 • Go to Features → Events → Other → Alarm set. Set Banner duration to 10 seconds and tap Replay. The sample shows the wake-up time for 10 seconds. Auto adds 2 seconds to Time on screen. Your alarm stays the same.
 • Go to Features → Behavior → Expanded island → Expand new activities. Turn it on to preview a player card. To test it while unlocked, start a new download with a progress notification. Leave the island untouched for 5 seconds and the card will collapse.

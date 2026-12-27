@@ -35,6 +35,7 @@ import com.akira.island.core.tr
 import com.akira.island.service.IslandBackdropBlur
 import com.akira.island.data.*
 import com.akira.island.island.PreviewScene
+import com.akira.island.island.islandSurface
 import com.akira.island.ui.*
 
 private val fillColors = listOf(0xFF000000, 0xFF111114, 0xFF1C1C22, 0xFF26233A, 0xFF1A2238, 0xFF102A2A,
@@ -47,9 +48,24 @@ fun ColorsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     var card by rememberSaveable { mutableStateOf(false) }
     var scene by rememberSaveable { mutableStateOf(PreviewScene.MUSIC) }
+    var selected by rememberSaveable { mutableStateOf<CardKind?>(null) }
+    var choose by rememberSaveable { mutableStateOf(false) }
+    val kind = selected
+    val title = tr("Карточки по отдельности", "Individual cards")
+    val common = tr("Общее оформление", "Shared appearance")
+    if (choose) ChoiceDialog(title, listOf(null) + CardKind.entries, kind, { it?.title ?: common },
+        { selected = it }) { choose = false }
     Page(tr("Цвет и рамка", "Color and border"), onBack, preview = {
-        SettingsPreview(card, scene, onScene = { scene = it }, onCardChange = { card = it })
+        if (kind == null) CompositionLocalProvider(com.akira.island.island.LocalGlobalAppearance provides true) {
+            SettingsPreview(card, scene, onScene = { scene = it }, onCardChange = { card = it })
+        } else IndividualCardPreview(s, kind)
     }) {
+        GroupItem(Pos.Single, Icons.Rounded.Layers, title, kind?.title ?: common,
+            color = Tile.Blue, onClick = { choose = true }) { Arrow() }
+        if (kind != null) {
+            IndividualCardEditor(s, kind)
+            return@Page
+        }
         SurfaceSettings(s, card)
         BorderSettings(s, card)
         SectionHeader(tr("Текст и кнопки", "Text and controls"))
@@ -280,6 +296,76 @@ fun Swatches(colors: List<Long>, selected: Long, modifier: Modifier = Modifier, 
                 contentAlignment = Alignment.Center) {
                 Icon(Icons.Rounded.Colorize, tr("Выбрать свой цвет", "Choose a custom color"),
                     tint = Ui.Primary, modifier = Modifier.size(19.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndividualCardPreview(s: IslandSettings, kind: CardKind) {
+    val scene = when (kind) {
+        CardKind.MUSIC -> PreviewScene.MUSIC
+        CardKind.MESSAGE -> PreviewScene.MESSAGE
+        CardKind.TIMER -> PreviewScene.TIMER
+        CardKind.CLOCK -> PreviewScene.IDLE
+        else -> null
+    }
+    if (scene != null) {
+        SettingsPreview(card = true, scene = scene, previewTitle = kind.title, footer = {})
+        return
+    }
+    val extras by ExtrasRepo.state.collectAsState()
+    val look = extras.cardLooks[kind.name]
+    val preview = remember(s, look) { s.withCardLook(look) }
+    Box(Modifier.fillMaxWidth().background(Ui.PreviewStart, RoundedCornerShape(22.dp)).padding(18.dp)) {
+        Box(Modifier.fillMaxWidth().islandSurface(preview, true, RoundedCornerShape(34.dp))
+            .padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
+            Text(kind.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+@Composable
+private fun IndividualCardEditor(s: IslandSettings, kind: CardKind) {
+    val x by ExtrasRepo.state.collectAsState()
+    val look = x.cardLooks[kind.name]
+    fun modify(change: CardLook.() -> CardLook) {
+        ExtrasRepo.update {
+            val current = cardLooks[kind.name] ?: return@update this
+            copy(cardLooks = cardLooks + (kind.name to current.change()))
+        }
+    }
+    SectionHeader(kind.title)
+    GroupToggle(Pos.Single, Icons.Rounded.FormatColorFill,
+        tr("Свой вид карточки", "Use a custom appearance"),
+        tr("Выключите, чтобы вернуть общее оформление.", "Turn off to restore the shared appearance."),
+        look != null, color = Tile.Purple) { on ->
+        ExtrasRepo.update {
+            copy(cardLooks = if (on) cardLooks + (kind.name to CardLook.from(s)) else cardLooks - kind.name)
+        }
+    }
+    if (look == null) return
+    if (kind == CardKind.MUSIC) SettingsHint(tr("Свой фон заменяет градиент обложки.", "Custom fill replaces the artwork background."))
+    SectionHeader(tr("Заливка", "Fill"))
+    Swatches(fillColors.take(10), look.fill) { color -> modify { copy(fill = color) } }
+    val glass = s.usesBackdropBlur
+    val opacity = if (glass) look.density else look.opacity
+    GroupSlider(Pos.Single, Icons.Rounded.Opacity,
+        if (glass) tr("Плотность стекла", "Glass density") else tr("Непрозрачность заливки", "Fill opacity"),
+        opacity.toFloat(), if (glass) 40f..100f else 20f..100f, "$opacity%", color = Tile.Teal) { v ->
+        modify { if (glass) copy(density = v.toInt()) else copy(opacity = v.toInt()) }
+    }
+    SectionHeader(tr("Рамка", "Border"))
+    Group {
+        GroupSlider(if (look.width > 0) Pos.First else Pos.Single, Icons.Rounded.LineWeight,
+            tr("Толщина рамки", "Border width"), look.width, 0f..6f,
+            if (look.width > 0) formatDp(look.width) + " dp" else tr("Без рамки", "No border"),
+            steps = 11, color = Tile.Blue) { v -> modify { copy(width = half(v)) } }
+        if (look.width > 0) {
+            Swatches(lineColors, look.edge) { color -> modify { copy(edge = color) } }
+            GroupSlider(Pos.Last, Icons.Rounded.Opacity, tr("Непрозрачность рамки", "Border opacity"),
+                look.edgeOpacity.toFloat(), 0f..100f, "${look.edgeOpacity}%", color = Tile.Gray) { v ->
+                modify { copy(edgeOpacity = v.toInt()) }
             }
         }
     }

@@ -142,6 +142,8 @@ import com.akira.island.data.MessageStyle
 import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.ExtrasRepo
+import com.akira.island.data.EventLight
+import com.akira.island.data.withCardLook
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.shouldTimeOutIdle
 import com.akira.island.data.shouldUpdateDeadlines
@@ -628,9 +630,12 @@ fun IslandOverlay(
                     onBody, onBubble, onBackdropShape, onBackdropSampler, rotation, onCircleSampler = onCircleSampler)
             }
         }
-        if (s.sensorStatus && s.enabled && screenOn && rotation == 0 && !LocalIslandPreview.current) {
+        val gps by com.akira.island.service.GpsIndicatorService.status.collectAsState()
+        val satellite = gps == com.akira.island.service.GpsStatus.ACTIVE && !privateScreen
+        if ((s.sensorStatus || satellite) && s.enabled && screenOn && rotation == 0 && !LocalIslandPreview.current) {
             SensorStatus(s.sensorStatusLeft, compactGap(s).value.toInt(),
-                !hidden && !showExpanded && !calibrating && !shadeOpen && !primary.transient && !eggOn) { body.value }
+                !hidden && !showExpanded && !calibrating && !shadeOpen && !primary.transient && !eggOn,
+                sensors = s.sensorStatus, gps = satellite) { body.value }
         }
         if (timedHidden) CameraWakeTarget(s, onBounds = { r ->
             wakeBounds.value = r
@@ -791,16 +796,8 @@ internal fun islandBodyWidthLimit(viewportWidth: Int, padding: Int, bubbleSpace:
     (viewportWidth - 2 * (padding + bubbleSpace)).coerceAtLeast(0)
 
 internal fun activityGlow(s: IslandSettings, torch: Boolean, download: Boolean, charging: Boolean,
-    vpn: Boolean = false, app: String? = null): Long? = s.glowPriority.firstNotNullOfOrNull {
-    when {
-        it == "torch" && torch -> s.torchGlowColor
-        it == "download" && download -> s.downloadGlowColor
-        it == "charging" && charging -> s.chargingGlowColor
-        it == "vpn" && vpn && s.vpnGlow -> s.vpnGlowColor
-        it == "app" && app in s.glowApps -> s.appGlowColor
-        else -> null
-    }
-}
+    vpn: Boolean = false, app: String? = null): Long? =
+    s.glowingEvent(emptyMap(), torch, download, charging, vpn, app)?.let(s::eventColor)
 
 /** Both sides share one touch window. Each circle still has its own hit target and blur. */
 private class BubbleAreas(val report: (Rect) -> Unit) {
@@ -930,6 +927,9 @@ internal fun IslandBody(
     val detail = realDetail && !preview && primary is Act.NoticeA && primary.n.message != null
     val large = primary is Act.PayA || (primary is Act.CallA && primary.c.incoming) ||
         s.usesCardSurface(expanded, (primary as? Act.NoticeA)?.n?.style, detail)
+    val extras by ExtrasRepo.state.collectAsState()
+    val look = if (large && !LocalGlobalAppearance.current) extras.cardLooks[primary.cardKind().name] else null
+    val surface = remember(s, look) { s.withCardLook(look) }
     val radius = if (large) s.expandedCornerRadius else s.cornerRadius
     val cornerTarget = if (radius >= 0) radius.dp else cornerDefault
     // Скругление читается при рисовании: кадр раскрытия перерисовывает рамку и стекло, а не пересобирает остров
@@ -947,17 +947,20 @@ internal fun IslandBody(
     val opening = if (liquid) frames.animateFloat(
         transitionSpec = { islandSpec(s, settle = !targetState.expanded) }, label = "liquidOpen"
     ) { if (it.expanded) 1f else 0f } else null
-    val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { (expanded || liquid) && s.playerGradient && !calibrating }
+    val gradientMedia = (primary as? Act.MediaA)?.m?.takeIf { look == null && (expanded || liquid) && s.playerGradient && !calibrating }
     val playerLightActive = expanded && gradientMedia != null
     val playerTouch = remember(playerLightActive) { mutableStateOf(PlayerLightTouch()) }
     val cardRotation = if (s.expandStyle == ExpandStyle.SOFT &&
         (frames.currentState.expanded || frames.targetState.expanded)) rotation else 0
     val waveArtwork = (primary as? Act.MediaA)?.m?.art?.takeIf {
-        (expanded || liquid && (frames.currentState.expanded || frames.isRunning)) && !calibrating && s.playerStyle == PlayerStyle.WAVES
+        (expanded || liquid && (frames.currentState.expanded || frames.isRunning)) && look == null && !calibrating && s.playerStyle == PlayerStyle.WAVES
     }
     val animateBackdrop = !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
-    val playerBackdrop = wavesArtworkBackdrop(waveArtwork, animate = animateBackdrop, rotation = cardRotation, opening = opening)
-        .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = animateBackdrop, rotation = cardRotation, opening = opening))
+    // Discard the previous material's artwork opacity on selection, not the content or gestures.
+    val playerBackdrop = androidx.compose.runtime.key(s.material, look != null) {
+        wavesArtworkBackdrop(waveArtwork, animate = animateBackdrop, rotation = cardRotation, opening = opening)
+            .then(playerGradient(gradientMedia, s.usesBackdropBlur, animated = animateBackdrop, rotation = cardRotation, opening = opening))
+    }
     val playerHighlight = if (expanded && gradientMedia != null)
         Modifier.playerTouchHighlight(gradientMedia, playerTouch, s.reduceEffects) else Modifier
 
@@ -965,7 +968,9 @@ internal fun IslandBody(
     val playingMedia = (primary as? Act.MediaA)?.m?.takeIf { it.playing }
     val lastArt = remember { arrayOf(Color.White) }
     if (playingMedia != null) lastArt[0] = playingMedia.accent
-    val stateTint = if (s.stateGlow) {
+    val sample = if (preview) LocalEventSample.current else null
+    val event = if (s.stateGlow && sample != null) sample.takeUnless { extras.eventLights[it] == EventLight.OFF }
+    else if (s.stateGlow) {
         val torchOn = if (preview) primary is Act.TorchA else IslandBus.torch.collectAsState().value.on
         val downloading = if (preview) primary is Act.ProgressA else IslandBus.progress.collectAsState().value.values.any {
             it.transferDetails?.direction == com.akira.island.core.TransferDirection.DOWN &&
@@ -974,14 +979,23 @@ internal fun IslandBody(
         val vpn = s.vpnGlow && !preview && com.akira.island.service.SystemEventObservation.state.collectAsState().value.vpn == true
         val app = if (!preview && s.glowApps.isNotEmpty() && !IslandBus.keyguard.collectAsState().value)
             IslandBus.foregroundPackage.collectAsState().value else null
-        activityGlow(s, torchOn, downloading, battery.charging, vpn, app)
+        s.glowingEvent(extras.eventLights, torchOn, downloading, battery.charging, vpn, app)
     } else null
-    val pulse = if (stateTint != null) s.stateGlowPulse else s.glowPulse
+    val stateTint = event?.let(s::eventColor)
+    val motion = extras.eventLights[event] ?: EventLight.DEFAULT
+    val pulse = when {
+        stateTint == null -> s.glowPulse
+        motion == EventLight.DEFAULT -> s.stateGlowPulse
+        else -> motion == EventLight.BREATHE
+    }
     val glowOn = !s.reduceEffects && !calibrating && (stateTint != null || s.fxGlow && playingMedia != null)
     val glowAlpha = animateFloatAsState(if (glowOn) 1f else 0f, tween(500), label = "glowAlpha")
     val glowTint = animateColorAsState(stateTint?.let { Color(it) } ?: if (s.glowCustomColor) Color(s.glowColor) else lastArt[0], tween(500), label = "glowTint")
-    val glowClock = rememberFxClock(glowOn && pulse)
-    val ambientOn = glowOn && (if (stateTint != null) s.gradientGlow else s.glowAmbient && !s.glowCustomColor)
+    val glowClock = rememberFxClock(glowOn && (pulse || motion.moves))
+    val moving = if (glowOn && motion.moves && stateTint != null) remember(motion, stateTint) {
+        MovingLight(motion, Color(stateTint))
+    } else null
+    val ambientOn = glowOn && (if (stateTint != null) motion == EventLight.DEFAULT && s.gradientGlow else s.glowAmbient && !s.glowCustomColor)
     val ambient = if (ambientOn) remember { AmbientGlow() } else null
     val ambientBitmap = if (stateTint == null) playingMedia?.art else null
     val ambientFallback = stateTint?.let { Color(it) } ?: playingMedia?.accent
@@ -1029,9 +1043,9 @@ internal fun IslandBody(
     val tilt = IslandBus.glassTilt.collectAsState()
     val previewTilt = LocalGlassTilt.current
     val sheen = remember { Animatable(-1f) }
-    LaunchedEffect(primary.id, expanded, s.liquidGlass, animateBackdrop) {
+    LaunchedEffect(primary.id, expanded, s.material, s.reduceEffects) {
         sheen.snapTo(-1f)
-        if (!s.liquidGlass || !animateBackdrop) return@LaunchedEffect
+        if (!s.liquidGlass || s.reduceEffects) return@LaunchedEffect
         sheen.snapTo(0f)
         sheen.animateTo(1f, tween(850, easing = FastOutSlowInEasing))
         sheen.snapTo(-1f)
@@ -1069,7 +1083,7 @@ internal fun IslandBody(
             val geometry = BackdropGeometry(c.boundsInWindow(),
                 with(backdropDensity) { corner.value.coerceAtLeast(0.dp).toPx() }*scale,
                 with(backdropDensity) { (if (s.notch) s.notchTopRadius.coerceAtLeast(0).dp else corner.value.coerceAtLeast(0.dp)).toPx() }*scale,
-                !calibrating && !egg && scale.isFinite(), large)
+                !calibrating && !egg && scale.isFinite(), large, look)
             if (reportedBackdrop[0] != geometry) {
                 reportedBackdrop[0] = geometry
                 onBackdropShape(geometry)
@@ -1078,9 +1092,12 @@ internal fun IslandBody(
     }
     val trackBackdrop = s.usesBackdropBlur && !preview && onBackdropShape != null
     if (trackBackdrop && onBackdropSampler != null) {
-        DisposableEffect(onBackdropSampler, onBackdropShape, s.notch, s.notchTopRadius, large, calibrating, egg, backdropDensity) {
+        DisposableEffect(onBackdropSampler, onBackdropShape, s.material, s.notch, s.notchTopRadius,
+            large, calibrating, egg, backdropDensity, look, corner) {
             reportedBackdrop[0] = null
             onBackdropSampler { reportBackdrop() }
+            // Even when the pill is static, seed the first frame from the last layout.
+            reportBackdrop()
             onDispose { onBackdropSampler(null) }
         }
     }
@@ -1104,11 +1121,12 @@ internal fun IslandBody(
                     transformOrigin = TransformOrigin(.5f, if (s.notch) 0f else (h.toPx() / (2 * size.height)).coerceIn(0f, .5f))
                 }
             }
-            .then(if (trackBackdrop) Modifier.onGloballyPositioned {
+            // Keep the post-transform coordinates while solid, too. Changing the material
+            // alone does not guarantee a layout pass or a fresh positioning callback.
+            .onGloballyPositioned {
                 backdropCoordinates[0] = it
-                // Also seed the first contour for hosts before their first pre-draw callback.
-                if (onBackdropSampler == null || reportedBackdrop[0] == null) reportBackdrop()
-            } else Modifier)
+                if (trackBackdrop) reportBackdrop()
+            }
             .then(if (trackBackdrop && onBackdropSampler == null) Modifier.drawWithContent {
                 reportBackdrop()
                 drawContent()
@@ -1120,7 +1138,11 @@ internal fun IslandBody(
                 val breath = if (pulse) glowBreath(glowClock.value) else 1f
                 val balance = if (s.glowBalance) glowBalance(glowTint.value, compact = !large) else 1f
                 val alpha = (opacity * breath * balance).coerceAtMost(1f)
-                if (ambientOn && ambient?.ready == true) {
+                if (moving != null) {
+                    moving.position(size, glowClock.value)
+                    glowRings(moving.brush, moving.path, alpha, radiusPx, s.notch,
+                        s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
+                } else if (ambientOn && ambient?.ready == true) {
                     ambientIslandGlow(ambient, alpha, radiusPx, s.notch, s.glowStrength / 100f, s.glowSpread.dp, s.glowSoftness)
                 } else {
                     islandGlow(glowTint.value, alpha, radiusPx, s.notch, s.glowStrength, s.glowSpread, s.glowSoftness)
@@ -1128,7 +1150,7 @@ internal fun IslandBody(
             } else Modifier)
             .then(
                 if (calibrating) Modifier.clip(shape).background(CalibrationRed).border(2.dp, Color.White, shape)
-                else Modifier.islandSurface(s, large, shape, accent,
+                else Modifier.islandSurface(surface, large, shape, accent,
                     tilt = { previewTilt ?: tilt.value }, sheen = { sheen.value },
                     artworkBackdrop = playerBackdrop, touchHighlight = playerHighlight, rotation = cardRotation),
             )

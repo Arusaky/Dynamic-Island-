@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import com.akira.island.core.IslandBus
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -281,9 +282,12 @@ fun rememberHaptic(kind: HapticKind = HapticKind.TAP): () -> Unit {
 /** Draws playback-synced pulses without recomposing the island each frame. */
 @Composable
 internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifier: Modifier = Modifier, bars: Int = 7,
-    media: MediaInfo? = null, timing: EqualizerTiming? = null, endColor: Color? = null, background: Color = Color.Black) {
+    media: MediaInfo? = null, endColor: Color? = null, background: Color = Color.Black,
+    spectrum: androidx.compose.runtime.State<com.akira.island.service.VoiceAnalyzer.Frame?>? = null) {
     val moving = playing && animate
-    val time = rememberFxClock(moving)
+    // Spectrum updates drive their own frames. Restart the fallback clock only on signal loss.
+    val hasSignal = if (spectrum != null) remember(spectrum) { derivedStateOf { spectrum.value != null } }.value else false
+    val time = rememberFxClock(moving && !hasSignal)
     val tint = remember(color, background) { equalizerTint(color, background) }
     val brush = remember(tint, media != null, endColor) {
         if (endColor != null) Brush.horizontalGradient(listOf(tint, equalizerTint(endColor)))
@@ -291,20 +295,18 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
     }
     Canvas(modifier) {
         val w = size.width / (bars + (bars - 1) * 0.75f)
-        val frame = if (moving) time.value else 0L
-        val pulse = if (moving && timing != null && media?.hasPlaybackPosition == true)
-            timing.pulseAt(media.positionAt(SystemClock.elapsedRealtime())) else null
+        // Observe FFT levels only in the draw phase. No recomposition for individual beats.
+        val voice = spectrum?.value
+        val frame = if (moving && voice == null) time.value else 0L
         for (i in 0 until bars) {
             val edge = minOf(i, bars - 1 - i)
             val envelope = when (edge) { 0 -> 0.48f; 1 -> 0.8f; else -> 1f }
             val h = when {
-                moving -> {
-                    val motion = if (media != null) musicBar(frame, i) else stableEqualizerBar(frame, i)
-                    if (pulse == null) motion else {
-                        val weight = 0.58f - 0.065f * kotlin.math.abs(i - (bars - 1) / 2f)
-                        0.18f + 0.21f * motion + weight * pulse
-                    }
+                voice != null -> {
+                    val band = voice.bands[i * voice.bands.lastIndex / (bars - 1).coerceAtLeast(1)]
+                    .14f + .86f * (.57f * band + .43f * voice.level).coerceIn(0f, 1f)
                 }
+                moving -> if (media != null) musicBar(frame, i) else stableEqualizerBar(frame, i)
                 playing -> 0.3f + 0.45f * ((i * 37) % 10) / 10f
                 else -> 0f
             }
@@ -319,7 +321,7 @@ internal fun Equalizer(color: Color, playing: Boolean, animate: Boolean, modifie
     }
 }
 
-/** Free-running bars from the stable player, also used between experimental beat accents. */
+/** Free-running bars from the stable player, also used when a device disallows FFT. */
 internal fun stableEqualizerBar(time: Long, bar: Int): Float =
     0.25f + 0.75f * (0.6f * pingPong(time, 420 + (bar * 173) % 380) +
         0.4f * pingPong(time + bar * 211L, 700 + (bar * 97) % 400))

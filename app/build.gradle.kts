@@ -13,8 +13,8 @@ android {
         applicationId = "com.akira.island"
         minSdk = 26
         targetSdk = 35
-        versionCode = 70
-        versionName = "1.7.5-test.17"
+        versionCode = 71
+        versionName = "1.7.5-test.18"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

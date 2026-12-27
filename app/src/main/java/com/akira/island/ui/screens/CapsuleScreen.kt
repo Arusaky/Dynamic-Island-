@@ -77,6 +77,8 @@ import com.akira.island.data.FxRate
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
+import com.akira.island.data.EventLight
+import com.akira.island.island.LocalEventSample
 import com.akira.island.ui.ChoiceDialog
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupItem
@@ -135,7 +137,7 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
                 "${s.expandStyle.title} · ${s.durationPercent}%",
                 color = Tile.Blue, newFeatures = NewFeature.expansion, onClick = { open(Screen.ANIM) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.AutoAwesome, tr("Эффекты", "Effects"), effectsSummary(s),
-                color = Tile.Purple, newFeatures = setOf(NewFeature.TRACK_RHYTHM), onClick = { open(Screen.EFFECTS) }) { Arrow() }
+                color = Tile.Purple, newFeatures = setOf(NewFeature.FOLLOW_VOCALS), onClick = { open(Screen.EFFECTS) }) { Arrow() }
         }
     }
 }
@@ -207,6 +209,7 @@ fun LookScreen(onBack: () -> Unit) {
 /** «Раскрытие острова»: как остров раскрывается, насколько пружинит и сколько видно события. */
 @Composable
 fun AnimScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
     val s by SettingsRepo.state.collectAsState()
     val workInProgress = tr("В работе", "Work in progress")
     var styleDialog by remember { mutableStateOf(false) }
@@ -218,7 +221,10 @@ fun AnimScreen(onBack: () -> Unit) {
     }
 
     Page(tr("Раскрытие острова", "Island expansion"), onBack, action = {
-        Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { SettingsRepo.resetAnimations() })
+        Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable {
+            com.akira.island.service.GpsIndicatorService.stop(context)
+            SettingsRepo.resetAnimations()
+        })
     }, preview = {
         SettingsPreview(previewOpen, onExpand = { previewOpen = !previewOpen }, previewPlacement = true)
     }) {
@@ -226,7 +232,7 @@ fun AnimScreen(onBack: () -> Unit) {
         GroupToggle(Pos.Single, Icons.Rounded.Height, tr("Карточки под строкой состояния", "Cards below the status bar"),
             tr("В портретной ориентации опускает широкие карточки ниже выреза", "Move wide cards below the cutout in portrait"),
             s.expandBelowStatusBar, color = Tile.Blue) { SettingsRepo.update { copy(expandBelowStatusBar = it) } }
-        SectionHeader(tr("Состояние камеры и звука", "Camera and audio status"))
+        SectionHeader(tr("Индикаторы в капсуле", "Capsule indicators"))
         Group {
             GroupToggle(if (s.sensorStatus) Pos.First else Pos.Single, Icons.Rounded.BlurCircular,
                 tr("Точка в капсуле", "Indicator in the capsule"),
@@ -236,6 +242,7 @@ fun AnimScreen(onBack: () -> Unit) {
             if (s.sensorStatus) GroupToggle(Pos.Last, Icons.Rounded.BlurCircular, tr("Слева от камеры", "Left of the camera"),
                 null, s.sensorStatusLeft, color = Tile.Teal) { v -> SettingsRepo.update { copy(sensorStatusLeft = v) } }
         }
+        GpsSettings()
 
         SectionHeader(tr("Движение", "Motion"))
         Group {
@@ -304,9 +311,18 @@ private fun effectsSummary(s: IslandSettings): String {
 fun EffectsScreen(onBack: () -> Unit) {
     val s by SettingsRepo.state.collectAsState()
     var rateDialog by remember { mutableStateOf(false) }
+    var sample by rememberSaveable { mutableStateOf<String?>(null) }
+    val event = sample.takeIf { s.stateGlow }
     Page(tr("Эффекты", "Effects"), onBack, action = {
-        Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { SettingsRepo.resetEffects() })
-    }, preview = { SettingsPreview(scene = PreviewScene.MUSIC) }) {
+        Text(tr("Сброс", "Reset"), color = Ui.Sub, fontSize = 16.sp, modifier = Modifier.clickable { sample = null; SettingsRepo.resetEffects() })
+    }, preview = {
+        androidx.compose.runtime.CompositionLocalProvider(LocalEventSample provides event) {
+            if (event == null) SettingsPreview(scene = PreviewScene.MUSIC)
+            else SettingsPreview(scene = PreviewScene.IDLE, headerAction = {
+                androidx.compose.material3.TextButton(onClick = { sample = null }) { Text(tr("К музыке", "Music")) }
+            })
+        }
+    }) {
         if (s.reduceEffects) {
             Text(
                 tr("Сейчас включено «Уменьшить эффекты» в «Раскрытии острова» — пока оно включено, эффектов нет",
@@ -325,12 +341,7 @@ fun EffectsScreen(onBack: () -> Unit) {
                 tr("Полоски у музыки и звонка пляшут. Выключено — стоят ровно, так экономнее",
                     "The music and call bars dance. Off — they stand still, which saves power"),
                 s.fxEqualizer, color = Tile.Pink) { v -> SettingsRepo.update { copy(fxEqualizer = v) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.GraphicEq, tr("Ритм трека из каталога", "Track rhythm from catalog"),
-                tr("MusicBrainz ищет запись по названию, исполнителю, альбому и длительности. AcousticBrainz даёт метки ударов для найденных записей из своего каталога.",
-                    "MusicBrainz matches the title, artist, album, and duration. AcousticBrainz provides beat timings for recordings in its catalog."),
-                s.trackRhythmEqualizer, color = Tile.Teal, badge = tr("Экспериментально", "Experimental"), newFeature = NewFeature.TRACK_RHYTHM) { enabled ->
-                SettingsRepo.update { copy(trackRhythmEqualizer = enabled) }
-            }
+            VocalSettings()
             // Раскрытие и смена содержимого всегда идут с частотой экрана — это только для того, что движется постоянно
             GroupItem(Pos.Middle, Icons.Rounded.Speed, tr("Частота эквалайзера", "Equalizer frame rate"),
                 trf(
@@ -344,7 +355,7 @@ fun EffectsScreen(onBack: () -> Unit) {
                 s.fxShake, color = Tile.Orange) { v -> SettingsRepo.update { copy(fxShake = v) } }
         }
 
-        ArtworkGlowSettings(s)
+        ArtworkGlowSettings(s) { sample = it }
 
         SectionHeader(tr("Системные эффекты", "System effects"))
         Group {
@@ -375,11 +386,22 @@ private enum class GlowColorMode {
 }
 
 @Composable
-private fun ArtworkGlowSettings(s: IslandSettings) {
+private fun ArtworkGlowSettings(s: IslandSettings, showSample: (String?) -> Unit) {
+    val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
+    var editLight by rememberSaveable { mutableStateOf<String?>(null) }
     var pickGlowApps by remember { mutableStateOf(false) }
     var order by remember { mutableStateOf(false) }
     val names = mapOf("torch" to tr("Фонарик", "Flashlight"), "download" to tr("Загрузка", "Download"),
         "charging" to tr("Зарядка", "Charging"), "vpn" to "VPN", "app" to tr("Приложения", "Apps"))
+    editLight?.let { key ->
+        ChoiceDialog(names[key].orEmpty(), EventLight.entries, extras.eventLights[key] ?: EventLight.DEFAULT,
+            { it.title }, { mode ->
+                com.akira.island.data.ExtrasRepo.update {
+                    copy(eventLights = if (mode == EventLight.DEFAULT) eventLights - key else eventLights + (key to mode))
+                }
+                showSample(key)
+            }) { editLight = null }
+    }
     if (pickGlowApps) com.akira.island.ui.AppPicker(tr("Свечение в приложениях", "App glow"), s.glowApps,
         onDismiss = { pickGlowApps = false },
         onApply = { packages -> SettingsRepo.update { copy(glowApps = packages) }; pickGlowApps = false })
@@ -434,7 +456,10 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
         GroupToggle(if (s.stateGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
             tr("Свечение событий", "Activity glow"),
             tr("Цвет события заменяет цвет обложки.", "Activity color overrides artwork."),
-            s.stateGlow, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlow = v) } }
+            s.stateGlow, color = Tile.Purple) { v ->
+            SettingsRepo.update { copy(stateGlow = v) }
+            showSample(if (v) "torch" else null)
+        }
         SettingsDisclosure(s.stateGlow, s.reduceEffects) {
             val palette = listOf(0xFF30D158, 0xFFFFD60A, 0xFF64D2FF, 0xFFBF5AF2, 0xFFFF375F, 0xFFFFFFFF)
             GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Фонарик", "Flashlight"), color = Color(s.torchGlowColor))
@@ -458,6 +483,19 @@ private fun ArtworkGlowSettings(s: IslandSettings) {
             GroupToggle(Pos.Last, Icons.Rounded.Waves, tr("Пульсация", "Pulse"),
                 null, s.stateGlowPulse, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlowPulse = v) } }
         }
+    }
+    if (s.stateGlow) {
+        SectionHeader(tr("Анимация каждого события", "Motion per activity"))
+        val keys = s.glowPriority.filter { (it != "vpn" || s.vpnGlow) && (it != "app" || s.glowApps.isNotEmpty()) }
+        Group {
+            keys.forEachIndexed { index, key ->
+                GroupItem(when (index) { 0 -> Pos.First; keys.lastIndex -> Pos.Last; else -> Pos.Middle },
+                    Icons.Rounded.Flare, names[key].orEmpty(), (extras.eventLights[key] ?: EventLight.DEFAULT).title,
+                    color = Tile.Purple, onClick = { editLight = key; showSample(key) }) { Arrow() }
+            }
+        }
+        SettingsHint(tr("Выберите событие, чтобы увидеть его свечение в примере. «Общие настройки» применяют градиент и пульсацию выше.",
+            "Select an activity to preview its glow. Defaults use the gradient and pulse settings above."))
     }
     if (pickColorMode && s.fxGlow) ChoiceDialog(colorTitle, GlowColorMode.entries, colorMode, { it.title }, { mode ->
         SettingsRepo.update { copy(glowCustomColor = mode == GlowColorMode.CUSTOM, glowAmbient = mode == GlowColorMode.AMBIENT) }

@@ -1,0 +1,30 @@
+# Startup and first visible island. Adapted from fatxlist's proposal in PR #91.
+# Keep startup rules narrow. Do not mark every notification parser or editor hot.
+Lcom/akira/island/IslandApp;
+HSPLcom/akira/island/IslandApp;->onCreate()V
+Lcom/akira/island/data/SettingsRepo;
+HSPLcom/akira/island/data/SettingsRepo;->init(Landroid/content/Context;)V
+Lcom/akira/island/data/IslandSettings;
+Lcom/akira/island/data/ExtrasRepo;
+HSPLcom/akira/island/data/ExtrasRepo;->init(Landroid/content/Context;)V
+Lcom/akira/island/ui/MainActivity;
+HSPLcom/akira/island/ui/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/akira/island/ui/MainActivityKt;->AppRoot**(**)**
+Lcom/akira/island/core/IslandBus;
+Lcom/akira/island/service/IslandService;
+HSPLcom/akira/island/service/IslandService;->onServiceConnected()V
+HSPLcom/akira/island/service/IslandService;->createWindows()V
+Lcom/akira/island/service/NotifListener;
+HSPLcom/akira/island/service/NotifListener;->onListenerConnected()V
+Lcom/akira/island/service/MediaMonitor;
+HPLcom/akira/island/service/MediaMonitor;->start()V
+Lcom/akira/island/island/IslandOverlayKt;
+HSPLcom/akira/island/island/IslandOverlayKt;->IslandOverlay**(**)**
+HSPLcom/akira/island/island/IslandOverlayKt;->IslandRow**(**)**
+HSPLcom/akira/island/island/IslandOverlayKt;->IslandBody**(**)**
+HPLcom/akira/island/island/IslandSurfaceKt;->islandSurface**(**)**
+HPLcom/akira/island/island/CompactKt;->CompactContent**(**)**
+HPLcom/akira/island/island/ExpandedKt;->ExpandedContent**(**)**
+HPLcom/akira/island/island/PlayerIndicatorKt;->PlayerIndicator**(**)**
+HPLcom/akira/island/island/GlassSurfaceKt;->glassSurface**(**)**
+HPLcom/akira/island/island/GlassSurfaceKt;->frostedSurface**(**)**
