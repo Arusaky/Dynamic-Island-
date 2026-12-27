@@ -8,14 +8,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class IslandSixteenTest {
-    @Test fun reorderKeepsTimerAtItsOwnPositionAndDoesNotMutateDraft() {
-        val old = listOf(TIMER, LOCK, MY_TIMERS, CAMERA)
-        val moved = old.moveButton(LOCK, -1)
-        assertEquals(listOf(listOf(LOCK), listOf(TIMER), listOf(MY_TIMERS, CAMERA)), quickActionRows(moved))
-        assertEquals(TIMER, old.first())
-        assertEquals(old, old.moveButton(TIMER, -1))
-        assertEquals(old, old.moveButton(CAMERA, 1))
-        assertEquals(old, old.moveButton(DND, 1))
+    @Test fun savedButtonOrderKeepsTimerAtItsOwnPosition() {
+        val actions = listOf(LOCK, TIMER, MY_TIMERS, CAMERA)
+        assertEquals(listOf(listOf(LOCK), listOf(TIMER), listOf(MY_TIMERS, CAMERA)), quickActionRows(actions))
+        assertEquals(actions, quickActionRows(actions).flatten())
         assertTrue(quickActionRows(emptyList()).isEmpty())
         assertEquals(listOf(listOf(CAMERA, LOCK), listOf(MY_TIMERS)), quickActionRows(listOf(CAMERA, LOCK, MY_TIMERS)))
     }

@@ -1,6 +1,8 @@
 ## New in this test build
 
-• Choose Edit buttons on the expanded island to add and reorder actions. From the player, open the … menu. Stop is available if the player supports it.
+• Edit buttons has been removed from the island and player menu. Go to Features → Behavior → Tapping the empty island, enable Expand and choose actions. Tap the empty island to check.
+• Go to Features → Events → Other → Alarm set. Set Banner duration to 10 seconds and tap Replay. The sample shows the wake-up time for 10 seconds. Auto adds 2 seconds to Time on screen. Your alarm stays the same.
+• Go to Features → Behavior → Expanded island → Expand new activities. Turn it on to preview a player card. To test it while unlocked, start a new download with a progress notification. Leave the island untouched for 5 seconds and the card will collapse.
 • New messages and activities can expand automatically while unlocked. Both options are off by default.
 • Place circles on opposite sides of the island. When text would be clipped around the camera in landscape, tap the compact count to read the message.
 • Hide the next alarm icon manually or after a delay. Your alarm will still ring.

@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.akira.island.core.tr
 import com.akira.island.R
 import com.akira.island.core.AlarmInfo
+import com.akira.island.core.displayDurationMs
 import com.akira.island.core.Notice
 import com.akira.island.core.PayReady
 import com.akira.island.data.IslandSettings
@@ -212,10 +213,16 @@ fun EventsScreen(onBack: () -> Unit) {
             GroupToggle(Pos.First, Icons.Rounded.Alarm, strings.getString(R.string.events_alarm_set),
                 strings.getString(R.string.events_alarm_set_hint),
                 s.evAlarmSet, color = Tile.Orange) { set { copy(evAlarmSet = it) } }
-            if (s.evAlarmSet) GroupSlider(Pos.Middle, null, tr("После установки будильника", "After setting an alarm"),
-                s.alarmBannerSeconds.toFloat(), 0f..60f,
-                if (s.alarmBannerSeconds == 0) tr("Авто", "Auto") else s.alarmBannerSeconds.toString() + tr(" с", " s"),
-                steps = 11, color = Tile.Orange) { v -> set { copy(alarmBannerSeconds = v.roundToInt()) } }
+            if (s.evAlarmSet) {
+                val duration = if (s.alarmBannerSeconds == 0) {
+                    val sample = remember(notices) { notices.sampleAlarm() }
+                    tr("Авто", "Auto") + " · " + seconds(sample.displayDurationMs(s).toInt())
+                } else s.alarmBannerSeconds.toString() + tr(" с", " s")
+                GroupSlider(Pos.Middle, null, tr("Сколько показывать плашку", "Banner duration"),
+                    s.alarmBannerSeconds.toFloat(), 0f..60f, duration, steps = 11, color = Tile.Orange) { v ->
+                    set { copy(alarmBannerSeconds = v.roundToInt()) }
+                }
+            }
             GroupToggle(if (s.faceUnlockOnly) Pos.Last else Pos.Middle, Icons.Rounded.Lock, strings.getString(R.string.events_lock),
                 strings.getString(R.string.events_lock_hint),
                 s.evLock, color = Tile.Indigo) { set { copy(evLock = it) } }
@@ -258,12 +265,12 @@ private fun EventExamplePreview(example: EventExample, s: IslandSettings, playba
     var phase by remember(playback, waitMs) {
         mutableStateOf(if (playback > 0 && waitMs > 0) PreviewPhase.WAITING else PreviewPhase.VISIBLE)
     }
-    LaunchedEffect(playback, waitMs, s.noticeDurationMs) {
+    val duration = (example.activity as? Act.NoticeA)?.n?.displayDurationMs(s) ?: s.noticeDurationMs.toLong()
+    LaunchedEffect(playback, waitMs, duration) {
         if (playback == 0) return@LaunchedEffect
         if (waitMs > 0) delay(waitMs)
         phase = PreviewPhase.VISIBLE
-        val extra = (example.activity as? Act.NoticeA)?.n?.extraMs ?: 0L
-        delay(s.noticeDurationMs + extra)
+        delay(duration)
         phase = PreviewPhase.FINISHED
     }
     SettingsPreview(
@@ -290,6 +297,9 @@ private fun EventExamplePreview(example: EventExample, s: IslandSettings, playba
     )
 }
 
+private fun SystemEventNotices.sampleAlarm() =
+    alarm(AlarmInfo(System.currentTimeMillis() + 6 * 3_600_000L, null, null))
+
 private fun eventExample(old: IslandSettings, current: IslandSettings, notices: SystemEventNotices): EventExample? = when {
     old.evCharging != current.evCharging ->
         if (current.evCharging) EventExample(scene = PreviewScene.CHARGING) else EventExample(notices.unplugged(75))
@@ -311,8 +321,8 @@ private fun eventExample(old: IslandSettings, current: IslandSettings, notices: 
     current.evPayReady && (old.evPayReady != current.evPayReady || old.payHintOnOpen != current.payHintOnOpen) ->
         EventExample(Act.PayA(PayReady("preview", null)))
     old.evPaySuccess != current.evPaySuccess -> EventExample(notices.paid("250 ₽"))
-    old.evAlarmSet != current.evAlarmSet ->
-        EventExample(notices.alarm(AlarmInfo(System.currentTimeMillis() + 6 * 3_600_000L, null, null)))
+    old.evAlarmSet != current.evAlarmSet || old.alarmBannerSeconds != current.alarmBannerSeconds ->
+        EventExample(notices.sampleAlarm())
     old.evLock != current.evLock -> EventExample(activity = Act.Idle, scene = PreviewScene.IDLE, keyguard = true)
     old.evUnlock != current.evUnlock -> EventExample(notices.unlocked())
     else -> null

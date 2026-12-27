@@ -68,7 +68,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -1001,10 +1000,6 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val timersEnabled = QuickAction.MY_TIMERS in s.quickActions
     var editor by remember(editable, timersEnabled) { mutableStateOf<IdleEditor?>(null) }
     if (editable) when (editor) {
-        IdleEditor.BUTTONS -> {
-            QuickActionEditor(s) { editor = null }
-            return
-        }
         IdleEditor.ALARM -> if (s.showAlarmCreator) {
             AlarmEditor { editor = null }
             return
@@ -1083,7 +1078,7 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
             else -> s.quickActions
         }
         val alarmCreator = s.showAlarmCreator && unlocked
-        if (actions.isEmpty() && !alarmCreator && !editable) return@Column
+        if (actions.isEmpty() && !alarmCreator) return@Column
         Spacer(Modifier.height(if (weatherInMenu) 8.dp else 16.dp))
         val spacing = if (weatherInMenu) 6.dp else 10.dp
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
@@ -1101,12 +1096,18 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
                     }
                 }
             }
-            if (editable) PillButton(Icons.Rounded.Tune, tr("Настроить кнопки", "Edit buttons"),
-                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("edit-quick-actions"),
-                bg = Color.White.copy(alpha = 0.08f), fg = Tints.Lavender, compact = true) {
-                if (!IslandBus.locked.value && !IslandBus.keyguard.value) editor = IdleEditor.BUTTONS
-            }
         }
+    }
+}
+
+// A timer needs the entire row for the stepper. Respect its position in the list.
+internal fun quickActionRows(actions: List<QuickAction>): List<List<QuickAction>> = buildList {
+    val timer = actions.indexOf(QuickAction.TIMER)
+    if (timer < 0) addAll(actions.chunked(2))
+    else {
+        addAll(actions.take(timer).chunked(2))
+        add(listOf(QuickAction.TIMER))
+        addAll(actions.drop(timer + 1).chunked(2))
     }
 }
 

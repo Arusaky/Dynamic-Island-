@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal const val AUTO_ACTIVITY_MS = 5_000L
+
 /** Only an arrival from the service can open a card. Recomposition, resuming
  * an old session, rotating or returning from the source app cannot replay it. */
 internal fun Act.matchesArrival(instance: Long): Boolean = instance > 0 && when (this) {
@@ -40,7 +42,7 @@ internal fun ActivityArrivals(activities: List<Act>, allowed: Boolean) {
     }
     LaunchedEffect(automatic, allowed) {
         val id = automatic ?: return@LaunchedEffect
-        if (allowed) delay(5_000)
+        if (allowed) delay(AUTO_ACTIVITY_MS)
         // Touch or a manual change of focus transfers control to the user.
         if (IslandBus.automaticActivity.value == id && IslandBus.focus.value == id) Controls.collapse()
     }

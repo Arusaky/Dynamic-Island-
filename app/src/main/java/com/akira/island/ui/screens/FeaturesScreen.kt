@@ -1,7 +1,10 @@
 package com.akira.island.ui.screens
 
 import com.akira.island.data.*
+import com.akira.island.island.AUTO_ACTIVITY_MS
 import com.akira.island.island.PreviewScene
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.LaunchedEffect
 
 import androidx.compose.foundation.background
 import androidx.compose.material.icons.rounded.BatteryFull
@@ -186,11 +189,18 @@ fun BehaviorScreen(onBack: () -> Unit) {
         { mode -> SettingsRepo.update { withSourceVisibility(mode) } }) { sourceDialog = false }
     var previewScene by remember { mutableStateOf(PreviewScene.IDLE) }
     var expandedPreview by remember { mutableStateOf<PreviewScene?>(null) }
+    var demoActivity by remember { mutableStateOf(false) }
+    LaunchedEffect(demoActivity, previewScene, expandedPreview) {
+        if (!demoActivity) return@LaunchedEffect
+        if (previewScene == PreviewScene.MUSIC && expandedPreview == null) delay(AUTO_ACTIVITY_MS)
+        demoActivity = false
+    }
     if (emptyDialog) ChoiceDialog(tr("Когда нет активностей", "When no activities are active"), EmptyCapsule.entries, s.emptyCapsule, ::emptyLabel,
         { mode -> SettingsRepo.update { withEmptyCapsule(mode) } }) { emptyDialog = false }
     Page(tr("Поведение", "Behavior"), onBack, preview = {
-        SettingsPreview(card = expandedPreview == previewScene, scene = previewScene,
-            onScene = { previewScene = it; expandedPreview = null }, twoActivities = true, respectVisibility = true)
+        SettingsPreview(card = expandedPreview == previewScene || demoActivity && previewScene == PreviewScene.MUSIC,
+            scene = previewScene, onScene = { demoActivity = false; previewScene = it; expandedPreview = null },
+            twoActivities = !demoActivity, respectVisibility = true)
     }) {
         SectionHeader(tr("Когда показывать", "When to show"))
         Group {
@@ -282,9 +292,14 @@ fun BehaviorScreen(onBack: () -> Unit) {
             GroupItem(Pos.First, Icons.Rounded.UnfoldLess, tr("Сворачивать раскрытый остров", "Collapse the expanded island"), collapseLabel(s.autoCollapseSec),
                 color = Tile.Indigo, onClick = { collapseDialog = true })
             GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Раскрывать новые активности", "Expand new activities"),
-                tr("Плеер, загрузки и Live Activities. Без касания свернутся через 5 секунд. Только на разблокированном экране.",
-                    "Players, downloads and Live Activities open for 5 seconds unless touched. Only while unlocked."),
-                extras.autoExpandActivities, color = Tile.Blue) { v -> ExtrasRepo.update { copy(autoExpandActivities = v) } }
+                tr("Если экран разблокирован, остров сам покажет новую карточку плеера, загрузки или поездки. Без касания свернётся через 5 секунд.",
+                    "While unlocked, the island opens a new player, download or trip card. It collapses after 5 seconds unless touched."),
+                extras.autoExpandActivities, color = Tile.Blue) { v ->
+                ExtrasRepo.update { copy(autoExpandActivities = v) }
+                previewScene = PreviewScene.MUSIC
+                expandedPreview = null
+                demoActivity = v
+            }
             GroupToggle(if (s.bubble) Pos.Middle else Pos.Last, Icons.Rounded.Circle, tr("Вторая активность рядом", "Second activity alongside"),
                 tr("Когда активностей две, вторая — кружком рядом с капсулой, как на iPhone",
                     "With two activities, the second one is a small circle next to the capsule, like on iPhone"),
@@ -337,12 +352,16 @@ fun BehaviorScreen(onBack: () -> Unit) {
                         a.hint, a in s.quickActions, color = Tile.Orange) { v ->
                         previewScene = PreviewScene.IDLE
                         expandedPreview = PreviewScene.IDLE
-                        // Preserve the order chosen in the island's editor.
+                        // Keep the user's existing order. Newly enabled buttons go last.
                         SettingsRepo.update { copy(quickActions = if (v) (quickActions + a).distinct() else quickActions - a) }
                     }
                 }
             }
         }
+
+        if (s.idleExpand) SettingsHint(tr(
+            "Кнопки появляются в порядке включения. Чтобы переместить кнопку в конец, выключите и снова включите её.",
+            "Buttons appear in the order you enable them. To move one to the end, switch it off and back on."))
 
         SectionHeader(tr("Отклик", "Feedback"))
         Group {

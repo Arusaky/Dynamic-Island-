@@ -122,6 +122,53 @@ class SettingsExperienceTest {
         screenshot("events-debugging")
     }
 
+    @Test fun alarmSliderPreviewsTheAlarmWithItsOwnTimeout() {
+        val real = IslandBus.notice.value
+        val alarm = IslandBus.nextAlarm.value
+        openFeature("События")
+        val slider = compose.onNodeWithContentDescription("Сколько показывать плашку").performScrollTo()
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Авто · 4,5 с"))
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(10f) }
+        compose.runOnIdle { assertEquals(10, SettingsRepo.current.alarmBannerSeconds) }
+        compose.onNodeWithContentDescription("VPN, Вкл").assertDoesNotExist()
+        compose.onNodeWithText("Повторить").performClick()
+        compose.mainClock.advanceTimeBy(6_000)
+        compose.onNodeWithText("Пример завершён").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(4_200)
+        compose.onNodeWithText("Пример завершён").assertExists()
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        compose.mainClock.advanceTimeBy(4_700)
+        compose.onNodeWithText("Пример завершён").assertExists()
+        compose.runOnIdle {
+            assertEquals(0, SettingsRepo.current.alarmBannerSeconds)
+            assertEquals(real, IslandBus.notice.value)
+            assertEquals(alarm, IslandBus.nextAlarm.value)
+        }
+    }
+
+    @Test fun autoActivityExampleIsTemporaryAndDoesNotActuallyOpenTheIsland() {
+        val before = ExtrasRepo.state.value
+        val expanded = IslandBus.expanded.value
+        try {
+            compose.runOnIdle { ExtrasRepo.update { copy(autoExpandActivities = false) } }
+            openFeature("Поведение")
+            val toggle = compose.onNode(hasText("Раскрывать новые активности") and hasClickAction())
+            toggle.performScrollTo().assertIsOff().performClick()
+            toggle.assertIsOn()
+            compose.onNodeWithText("Раскрытая карточка").assertExists()
+            compose.mainClock.advanceTimeBy(5_300)
+            compose.onNodeWithText("Раскрытая карточка").assertDoesNotExist()
+            compose.runOnIdle {
+                assertTrue(ExtrasRepo.state.value.autoExpandActivities)
+                assertEquals(expanded, IslandBus.expanded.value)
+            }
+            toggle.performScrollTo().performClick()
+            toggle.assertIsOff()
+        } finally {
+            compose.runOnUiThread { ExtrasRepo.update { copy(autoExpandActivities = before.autoExpandActivities) } }
+        }
+    }
+
     @Test fun eventPreviewAndTimingKeepRealEventsSeparate() {
         compose.runOnIdle { SettingsRepo.update { copy(messageSeconds = 7) } }
         openFeature("События")

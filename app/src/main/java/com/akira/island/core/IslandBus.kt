@@ -3,6 +3,7 @@ package com.akira.island.core
 import android.os.SystemClock
 import android.view.Display
 import com.akira.island.data.ExtrasRepo
+import com.akira.island.data.IslandSettings
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+
+// The settings sample uses exactly the same timeout as the real banner.
+internal fun Notice.displayDurationMs(settings: IslandSettings): Long = when {
+    alarm != null && settings.alarmBannerSeconds > 0 -> settings.alarmBannerSeconds.coerceIn(5, 60) * 1000L
+    style == NoticeStyle.MESSAGE && settings.messageSeconds > 0 -> settings.messageSeconds * 1000L
+    else -> settings.noticeDurationMs + extraMs
+}
 
 internal fun Notice.sameMilkContent(other: Notice?) = other != null && deliveryId == other.deliveryId &&
     message?.key == other.message?.key && title == other.title && message?.text == other.message?.text
@@ -158,11 +166,7 @@ object IslandBus {
                 noticeHold.value = false
                 notice.value = n
                 val message = n.style == NoticeStyle.MESSAGE
-                val duration = when {
-                    n.alarm != null && s.alarmBannerSeconds > 0 -> s.alarmBannerSeconds.coerceIn(5, 60) * 1000L
-                    message && s.messageSeconds > 0 -> s.messageSeconds * 1000L
-                    else -> s.noticeDurationMs + n.extraMs
-                }
+                val duration = n.displayDurationMs(s)
                 // Уведомление уходит по времени или раньше, если его смахнули кликом
                 // Android can reuse the same notification id for another message.
                 // Give that message its own reading time, without restarting on metadata updates.

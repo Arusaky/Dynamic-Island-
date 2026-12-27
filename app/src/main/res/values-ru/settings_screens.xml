@@ -43,7 +43,7 @@
     <string name="events_paid_hint">Галочка и сумма — с экрана кошелька, из уведомления или СМС банка</string>
     <string name="events_other">Другое</string>
     <string name="events_alarm_set">Будильник поставлен</string>
-    <string name="events_alarm_set_hint">Время подъёма и сколько осталось спать</string>
+    <string name="events_alarm_set_hint">Плашка с временем подъёма. В режиме «Авто» к общему времени показа прибавляются 2 секунды. Сам будильник не меняется.</string>
     <string name="events_lock">Замок на экране блокировки</string>
     <string name="events_lock_hint">Пока телефон заблокирован, в капсуле замок</string>
     <string name="events_unlock">Разблокировка устройства</string>

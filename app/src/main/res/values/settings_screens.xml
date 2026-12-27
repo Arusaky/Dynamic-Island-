@@ -43,7 +43,7 @@
     <string name="events_paid_hint">A check mark and the amount — from the wallet screen, a notification or a bank SMS</string>
     <string name="events_other">Other</string>
     <string name="events_alarm_set">Alarm set</string>
-    <string name="events_alarm_set_hint">Wake-up time and how long you can sleep</string>
+    <string name="events_alarm_set_hint">Shows your wake-up time. Auto adds 2 seconds to the event display time. Your alarm stays the same.</string>
     <string name="events_lock">Lock on the lock screen</string>
     <string name="events_lock_hint">While the phone is locked, the capsule shows a lock</string>
     <string name="events_unlock">Device unlock</string>
