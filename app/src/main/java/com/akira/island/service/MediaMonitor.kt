@@ -93,6 +93,8 @@ class MediaMonitor(private val context: Context) {
         refresh()
     }
     private var started = false
+    private var connectedAt = 0L
+    private var startedPlayback = false
     private var observingSessions = false
     private var retrySessions: Job? = null
 
@@ -155,6 +157,7 @@ class MediaMonitor(private val context: Context) {
     fun start() {
         if (started) return
         started = true
+        connectedAt = SystemClock.elapsedRealtime()
         Controls.switchPlayer = ::switchSource
         scope.launch { loadArtwork() }
         scope.launch {
@@ -333,7 +336,7 @@ class MediaMonitor(private val context: Context) {
         val candidates = controllers.map { controller ->
             val playback = runCatching { controller.playbackState }.getOrNull()
             val st = playback?.state
-            val rank = mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
+            val rank = if (st == PlaybackState.STATE_STOPPED) -1 else mediaSessionPriority(st == PlaybackState.STATE_PLAYING, isPlaybackLoading(st),
                 st == PlaybackState.STATE_PAUSED, true)
             Triple(controller, playback, rank)
         }
@@ -367,6 +370,7 @@ class MediaMonitor(private val context: Context) {
         }
         val sameSession = chosen != null && current?.sessionToken == chosen.sessionToken
         if (!sameSession) {
+            startedPlayback = false
             missingMetadataJob?.cancel()
             hideJob?.cancel()
             hiddenKey = null
@@ -387,7 +391,7 @@ class MediaMonitor(private val context: Context) {
             return
         }
         missingMetadataJob?.cancel()
-        if (chosen == null || metadata == null && !showUntitledSession(playing, loading,
+        if (chosen == null || state?.state == PlaybackState.STATE_STOPPED || metadata == null && !showUntitledSession(playing, loading,
                 state?.state == PlaybackState.STATE_PAUSED, sameSession && prev != null)) {
             publish(null)
             return
@@ -437,6 +441,7 @@ class MediaMonitor(private val context: Context) {
             speed = speed,
             hasTrackTitle = metadata != null,
             sourceCount = sources.size,
+            canStop = (state?.actions ?: 0L) and PlaybackState.ACTION_STOP != 0L,
             playing = playing,
             canSeek = (state?.actions ?: 0L) and PlaybackState.ACTION_SEEK_TO != 0L,
             like = like,
@@ -474,6 +479,11 @@ class MediaMonitor(private val context: Context) {
         }
 
         publish(info)
+        // Initial session enumeration after a reconnect is not a new playback event.
+        if (playing && !startedPlayback) {
+            startedPlayback = true
+            if (settings.cardMedia && now - connectedAt >= 1_500L) IslandBus.offerActivity(info.instance)
+        }
         requestArtwork(key, art)
         // Текст ищем один раз на трек, а не после каждого скрытия карточки на паузе
         if (key != lyricsKey) loadLyrics(info)

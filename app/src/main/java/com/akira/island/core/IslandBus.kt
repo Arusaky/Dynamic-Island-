@@ -2,6 +2,7 @@ package com.akira.island.core
 
 import android.os.SystemClock
 import android.view.Display
+import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.SettingsRepo
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +33,18 @@ object IslandBus {
 
     val serviceRunning = MutableStateFlow(false)
     val expanded = MutableStateFlow(false)
+    internal val automaticActivity = MutableStateFlow<String?>(null)
+    internal val automaticMessage = MutableStateFlow<Long?>(null)
+    internal val arrivals = MutableSharedFlow<Long>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    internal fun canAutoOpen() = overlayVisible.value && screenOn.value && !keyguard.value &&
+        !locked.value && !shadeOpen.value && !calibrating.value && reply.value == null && clockInput.value == null
+
+    internal fun offerActivity(instance: Long): Boolean {
+        if (instance <= 0L || !ExtrasRepo.state.value.autoExpandActivities || !canAutoOpen() ||
+            expanded.value || notice.value != null || arrivals.subscriptionCount.value == 0) return false
+        return arrivals.tryEmit(instance)
+    }
     /** id активности, которую пользователь выбрал (например, кликом по пузырю) */
     val focus = MutableStateFlow<String?>(null)
     val pinnedActivity = MutableStateFlow<String?>(null)
@@ -53,6 +66,13 @@ object IslandBus {
     val payReady = MutableStateFlow<PayReady?>(null)
     /** Ближайший будильник любого приложения «Часы» */
     val nextAlarm = MutableStateFlow<AlarmInfo?>(null)
+    internal val hiddenAlarm = MutableStateFlow<HiddenAlarm?>(null)
+
+    internal fun hideAlarmIcon(alarm: AlarmInfo, timeoutSeconds: Int? = null) {
+        val actual = nextAlarm.value ?: return
+        val hidden = HiddenAlarm(alarm.reportedAt, alarm.pkg, timeoutSeconds)
+        if (hidden.matches(actual, ExtrasRepo.state.value.alarmIconSeconds)) hiddenAlarm.value = hidden
+    }
     /** Звонящие будильники и таймеры других приложений («Часы»): ключи их уведомлений */
     val ringingAlarms = MutableStateFlow<Set<String>>(emptySet())
     val torch = MutableStateFlow(TorchState())
@@ -131,7 +151,10 @@ object IslandBus {
                 // «Задержка появления»; подтверждения того, что вы только что сделали (отправлено, оплачено), — сразу
                 if (s.noticeDelayMs > 0 && n.style != NoticeStyle.SENT && n.style != NoticeStyle.PAY_DONE) delay(s.noticeDelayMs.toLong())
                 if (removed()) continue
-                messageDetail.value = false
+                val auto = n.message != null && ExtrasRepo.state.value.autoExpandMessages &&
+                    canAutoOpen() && !expanded.value && calls.value.values.none { it.incoming }
+                automaticMessage.value = n.id.takeIf { auto }
+                messageDetail.value = auto
                 noticeHold.value = false
                 notice.value = n
                 val message = n.style == NoticeStyle.MESSAGE
@@ -169,6 +192,7 @@ object IslandBus {
                     if (changed == null) break
                 }
                 if (notice.value?.id == n.id) notice.value = null
+                if (automaticMessage.compareAndSet(n.id, null)) messageDetail.value = false
                 // Короткая пауза между плашками, чтобы они не слипались, — но без заметного ожидания
                 if (!milk) delay(110)
             }
@@ -218,6 +242,7 @@ object IslandBus {
         messageRevisions.remove(key)
         if (notice.value?.message?.key == key) {
             notice.value = null
+            automaticMessage.value = null
             messageDetail.value = false
             noticeHold.value = false
             reply.value = null

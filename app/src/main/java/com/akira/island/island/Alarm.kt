@@ -290,7 +290,8 @@ fun AlarmExpanded(a: AlarmInfo, s: IslandSettings) {
     val now = rememberWallNow(15_000)
     val left = (a.triggerAt - now).coerceAtLeast(0)
     val wake = isWakeUp(a.triggerAt)
-    Row(Modifier.fillMaxWidth().clickable { openAlarm(context, a) }, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = !LocalIslandPreview.current) { openAlarm(context, a) },
+        verticalAlignment = Alignment.CenterVertically) {
         SleepDial(now, a.triggerAt, Modifier.size(88.dp), animate = !s.reduceEffects)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -310,6 +311,16 @@ fun AlarmExpanded(a: AlarmInfo, s: IslandSettings) {
                 Text(if (wake) trf("Сон — {0}", "Sleep — {0}", durationWords(left))
                     else trf("Через {0}", "In {0}", durationWords(left)),
                     color = AlarmTint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold.island, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (!LocalIslandPreview.current && !IslandBus.locked.collectAsState().value &&
+                !IslandBus.keyguard.collectAsState().value) {
+                Spacer(Modifier.height(8.dp))
+                PillButton(Ios.remove, tr("Скрыть значок", "Hide icon"), compact = true) {
+                    if (!IslandBus.locked.value && !IslandBus.keyguard.value && IslandBus.nextAlarm.value == a) {
+                        IslandBus.hideAlarmIcon(a)
+                        Controls.collapse()
+                    }
+                }
             }
         }
     }

@@ -1,5 +1,10 @@
 ## New in this test build
 
+• Choose Edit buttons on the expanded island to add and reorder actions. From the player, open the … menu. Stop is available if the player supports it.
+• New messages and activities can expand automatically while unlocked. Both options are off by default.
+• Place circles on opposite sides of the island. When text would be clipped around the camera in landscape, tap the compact count to read the message.
+• Hide the next alarm icon manually or after a delay. Your alarm will still ring.
+• On Android 12 and later, the USB banner shows the battery level of a connected input device when Android reports it.
 • The island waits for the shade to finish closing. Blur follows each bubble independently. Gestures do less work on the main thread.
 • The player checks for a replacement session after a disconnect. Lyrics keep their place when a player briefly stops reporting progress.
 • Improved notification service and Face Unlock reconnection. Incoming messages replace temporary group summaries in the island.

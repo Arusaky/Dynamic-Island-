@@ -68,6 +68,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -348,6 +349,12 @@ private fun MediaExpanded(m: MediaInfo, s: IslandSettings, lyrics: Lyrics?, batt
                 Spacer(Modifier.width(10.dp))
                 Text(m.title, Modifier.weight(1f), color = Dim, fontSize = 14.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (m.canStop && m.sessionToken != null) {
+                    Spacer(Modifier.width(6.dp))
+                    RoundButton(Ios.stop, Modifier.testTag("stop-player"), size = 38.dp,
+                        bg = Tints.Red.copy(alpha = .18f), fg = Tints.Red,
+                        label = tr("Остановить воспроизведение", "Stop playback")) { Controls.stopPlayer(m) }
+                }
             }
             Spacer(Modifier.height(8.dp))
             IdleExpanded(s, battery)
@@ -992,13 +999,17 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
     val unlocked = !locked && !IslandBus.keyguard.collectAsState().value
     val editable = unlocked && !LocalIslandPreview.current
     val timersEnabled = QuickAction.MY_TIMERS in s.quickActions
-    var editor by remember(editable, timersEnabled) { mutableStateOf<ClockEditor?>(null) }
+    var editor by remember(editable, timersEnabled) { mutableStateOf<IdleEditor?>(null) }
     if (editable) when (editor) {
-        ClockEditor.ALARM -> if (s.showAlarmCreator) {
+        IdleEditor.BUTTONS -> {
+            QuickActionEditor(s) { editor = null }
+            return
+        }
+        IdleEditor.ALARM -> if (s.showAlarmCreator) {
             AlarmEditor { editor = null }
             return
         }
-        ClockEditor.TIMERS -> if (timersEnabled) {
+        IdleEditor.TIMERS -> if (timersEnabled) {
             TimerEditor(s) { editor = null }
             return
         }
@@ -1029,7 +1040,7 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
                 // Ближайший будильник в пределах суток — под датой, как на экране блокировки iPhone
                 alarm?.takeIf { it.triggerAt - now in 1..86_400_000L }?.let { a ->
                     Row(
-                        Modifier.padding(top = 3.dp).clickable { openAlarm(context, a) },
+                        Modifier.padding(top = 3.dp).clickable(enabled = editable) { openAlarm(context, a) },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(Ios.alarm, null, tint = AlarmTint, modifier = Modifier.size(14.dp))
@@ -1071,26 +1082,29 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
             !unlocked -> s.quickActions - QuickAction.MY_TIMERS
             else -> s.quickActions
         }
-        val alarmCreator = s.showAlarmCreator && !locked
-        if (actions.isEmpty() && !alarmCreator) return@Column
+        val alarmCreator = s.showAlarmCreator && unlocked
+        if (actions.isEmpty() && !alarmCreator && !editable) return@Column
         Spacer(Modifier.height(if (weatherInMenu) 8.dp else 16.dp))
         val spacing = if (weatherInMenu) 6.dp else 10.dp
         Column(verticalArrangement = Arrangement.spacedBy(spacing)) {
             if (alarmCreator) PillButton(Ios.alarm, tr("Новый будильник", "New alarm"),
                 bg = Tints.Orange.copy(alpha = 0.2f), fg = Tints.Orange, modifier = Modifier.fillMaxWidth(), compact = weatherInMenu) {
-                if (editable) editor = ClockEditor.ALARM
+                if (editable) editor = IdleEditor.ALARM
             }
-            // Таймер от 1 до 99 минут
-            if (QuickAction.TIMER in actions) IdleTimerPicker(s, compact = weatherInMenu)
-            // Остальные кнопки — по две в ряд, в порядке из настроек
-            actions.filter { it != QuickAction.TIMER }.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
+            remember(actions) { quickActionRows(actions) }.forEach { row ->
+                if (row.first() == QuickAction.TIMER) IdleTimerPicker(s, compact = weatherInMenu)
+                else Row(horizontalArrangement = Arrangement.spacedBy(spacing)) {
                     row.forEach { action ->
                         QuickButton(action, context, Modifier.weight(1f), compact = weatherInMenu) {
-                            if (editable) editor = ClockEditor.TIMERS
+                            if (editable) editor = IdleEditor.TIMERS
                         }
                     }
                 }
+            }
+            if (editable) PillButton(Icons.Rounded.Tune, tr("Настроить кнопки", "Edit buttons"),
+                modifier = Modifier.align(Alignment.CenterHorizontally).testTag("edit-quick-actions"),
+                bg = Color.White.copy(alpha = 0.08f), fg = Tints.Lavender, compact = true) {
+                if (!IslandBus.locked.value && !IslandBus.keyguard.value) editor = IdleEditor.BUTTONS
             }
         }
     }

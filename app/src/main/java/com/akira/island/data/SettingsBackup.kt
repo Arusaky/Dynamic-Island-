@@ -80,7 +80,7 @@ object SettingsBackupCodec {
             s.offsetY !in -1000..1000 || s.offsetX !in -1000..1000 || s.alarmBannerSeconds !in 0..60 ||
             s.durationPercent !in 0..100 || s.expandedMaxHeight !in 1..3000 || s.msgLines !in 1..6 ||
             s.scheduleFrom !in 0..23 || s.scheduleTo !in 0..23 || s.timerMinutes !in 1..99 ||
-            s.alarmLeadHours !in 1..24 || s.notchOffsetY !in -1000..1000 ||
+            x.alarmIconSeconds !in 0..300 || s.alarmLeadHours !in 1..24 || s.notchOffsetY !in -1000..1000 ||
             s.expandedWidthPercent !in 1..100 || s.compactMediaMaxWidth !in 0..1000 ||
             s.islandOpacity !in 0..100 || s.glassOpacity !in 0..100 || s.glowStrength !in 0..100 ||
             listOf(s.outlineWidth, s.expandedOutlineWidth, s.outlineTopWidth, s.outlineRightWidth,

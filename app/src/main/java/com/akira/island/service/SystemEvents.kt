@@ -33,12 +33,20 @@ import com.akira.island.core.IslandBus
 import com.akira.island.core.Notice
 import com.akira.island.data.SettingsRepo
 import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+
+internal fun usbBatteryPercent(present: Boolean, capacity: Float): Int? =
+    if (present && capacity in 0f..1f) (capacity * 100f).roundToInt() else null
 
 /** Системные события, которые остров показывает короткими уведомлениями. */
 class SystemEvents(private val context: Context) {
@@ -72,6 +80,7 @@ class SystemEvents(private val context: Context) {
 
     private var lowWarned = false
     private var usbConnected: Boolean? = null
+    private var usbBatteryJob: kotlinx.coroutines.Job? = null
     private var brightnessMode = -1
     private var dnd: Boolean? = null
     private val headsetBattery = HeadsetBatteryTracker()
@@ -248,6 +257,7 @@ class SystemEvents(private val context: Context) {
 
     fun stop() {
         active = false
+        usbBatteryJob?.cancel()
         main.removeCallbacks(vpnRefresh)
         main.removeCallbacks(chargeCue)
         IslandBus.chargingPulse.value = null
@@ -389,10 +399,24 @@ class SystemEvents(private val context: Context) {
 
             UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
                 val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
-                notice(s.evUsb, notices.usb(on = true, name = dev?.productName))
+                val n = notices.usb(on = true, name = dev?.productName)
+                notice(s.evUsb, n)
+                usbBatteryJob?.cancel()
+                if (active && !warmingUp && s.evUsb && dev != null && Build.VERSION.SDK_INT >= 31) {
+                    usbBatteryJob = IslandBus.scope.launch {
+                        // Only query while this specific banner is shown, once input registration has settled.
+                        withTimeoutOrNull(8_000L) { IslandBus.notice.first { it?.id == n.id } } ?: return@launch
+                        delay(450L)
+                        if (IslandBus.notice.value?.id != n.id) return@launch
+                        val level = withContext(Dispatchers.IO) { readUsbBattery(dev) } ?: return@launch
+                        val current = IslandBus.notice.value?.takeIf { it.id == n.id } ?: return@launch
+                        IslandBus.notice.compareAndSet(current, current.copy(ring = HeadsetBatteryTracker.ring(level)))
+                    }
+                }
             }
 
             UsbManager.ACTION_USB_DEVICE_DETACHED -> {
+                usbBatteryJob?.cancel()
                 val dev = IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)
                 notice(s.evUsb, notices.usb(on = false, name = dev?.productName))
             }
@@ -427,6 +451,24 @@ class SystemEvents(private val context: Context) {
         lastUnlock = now
         notice(s.evUnlock && !s.faceUnlockOnly, notices.unlocked())
     }
+
+    // Android exposes battery state only for some input devices. Never open a USB
+    // connection or request permission. Ambiguous devices keep the ordinary banner.
+    @androidx.annotation.RequiresApi(31)
+    private fun readUsbBattery(dev: UsbDevice): Int? = runCatching {
+        if (dev.vendorId <= 0 || dev.productId <= 0) return null
+        val usb = context.getSystemService(UsbManager::class.java) ?: return null
+        val attached = usb.deviceList.values.singleOrNull {
+            it.vendorId == dev.vendorId && it.productId == dev.productId
+        } ?: return null
+        if (attached.deviceName != dev.deviceName) return null
+        val inputs = context.getSystemService(android.hardware.input.InputManager::class.java) ?: return null
+        val input = inputs.inputDeviceIds.asSequence().mapNotNull { inputs.getInputDevice(it) }.singleOrNull {
+            it.isExternal && !it.isVirtual && it.vendorId == dev.vendorId && it.productId == dev.productId
+        } ?: return null
+        val state = input.batteryState
+        usbBatteryPercent(state.isPresent, state.capacity)
+    }.getOrNull()
 
     private fun updateVisibleHeadsetBattery() {
         val current = IslandBus.notice.value ?: return

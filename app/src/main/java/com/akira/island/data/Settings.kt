@@ -249,6 +249,8 @@ enum class TouchStrength(private val ru: String, private val en: String) {
     val title get() = tr(ru, en)
 }
 
+// The generated default constructor uses all 255 JVM parameter slots.
+// Add optional preferences to ExtraSettings to preserve the existing JSON format.
 @Serializable
 data class IslandSettings(
     val enabled: Boolean = true,
@@ -788,7 +790,12 @@ object SettingsRepo {
         _state.value = next
     }
 
-    fun reset() = update { IslandSettings() }
+    fun reset() {
+        update { IslandSettings() }
+        // Keep personal shortcuts and location, reset only the island presentation.
+        ExtrasRepo.update { copy(alarmIconSeconds = 0, autoExpandActivities = false,
+            autoExpandMessages = false, oppositeBubbles = false) }
+    }
 
     fun resetAnimations() = update {
         val d = IslandSettings()

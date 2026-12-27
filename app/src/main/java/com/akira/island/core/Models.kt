@@ -33,6 +33,7 @@ data class MediaInfo(
     val instance: Long = 0L,
     val hasTrackTitle: Boolean = true,
     val sourceCount: Int = 1,
+    val canStop: Boolean = false,
 ) {
     val activityId get() = if (instance == 0L) "media" else "media:$instance"
     internal fun focused(id: String?) = id == activityId || id == "media"
@@ -269,6 +270,12 @@ enum class NoticeStyle {
 
 /** На экране — оплата телефоном: в каком приложении и его значок. Держится, пока не заплатили или не ушли. */
 data class PayReady(val pkg: String, val icon: ImageBitmap?)
+
+/** This is only an island presentation choice. A new alarm has a new identity. */
+internal data class HiddenAlarm(val reportedAt: Long, val pkg: String?, val timeoutSeconds: Int? = null) {
+    fun matches(alarm: AlarmInfo, timeout: Int) = alarm.reportedAt == reportedAt && alarm.pkg == pkg &&
+        (timeoutSeconds == null || timeoutSeconds == timeout && timeout > 0)
+}
 
 /**
  * Ближайший будильник (AlarmManager.getNextAlarmClock): когда прозвенит, какое приложение его поставило

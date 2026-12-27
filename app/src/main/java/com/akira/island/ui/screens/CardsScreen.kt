@@ -31,6 +31,7 @@ import com.akira.island.core.tr
 import com.akira.island.island.NetworkRateExample
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.NewFeature
+import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.AppPicker
 import com.akira.island.ui.Group
@@ -49,6 +50,7 @@ import com.akira.island.ui.settingsStrings
 fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () -> Unit) {
     val strings = settingsStrings()
     val s by SettingsRepo.state.collectAsState()
+    val extras by ExtrasRepo.state.collectAsState()
     var pickMediaApps by rememberSaveable { mutableStateOf(false) }
     fun set(block: IslandSettings.() -> IslandSettings) = SettingsRepo.update(block)
 
@@ -99,6 +101,10 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
                 GroupSlider(Pos.Middle, null, tr("До звонка", "Alarm lead time"),
                     s.alarmLeadHours.toFloat(), 1f..24f, s.alarmLeadHours.toString() + tr(" ч", " h"),
                     steps = 22, color = Tile.Time) { value -> set { copy(alarmLeadHours = Math.round(value)) } }
+                GroupSlider(Pos.Middle, null, tr("Скрывать значок через", "Hide alarm icon after"),
+                    extras.alarmIconSeconds.toFloat(), 0f..300f,
+                    if (extras.alarmIconSeconds == 0) tr("Не скрывать", "Keep visible") else extras.alarmIconSeconds.toString() + tr(" с", " s"),
+                    steps = 59, color = Tile.Time) { v -> ExtrasRepo.update { copy(alarmIconSeconds = Math.round(v)) } }
                 GroupSlider(Pos.Last, null, tr("Поправка времени на острове", "Island alarm offset"),
                     s.alarmDisplayOffset.toFloat(), -120f..120f,
                     (if (s.alarmDisplayOffset > 0) "+" else "") + s.alarmDisplayOffset + tr(" мин", " min"),

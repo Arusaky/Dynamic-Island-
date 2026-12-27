@@ -39,12 +39,14 @@ object Controls {
     var torchOff: () -> Unit = {}
     var torchLevel: (Int) -> Unit = {}
 
-    fun expand(id: String) {
+    fun expand(id: String, automatic: Boolean = false) {
+        IslandBus.automaticActivity.value = id.takeIf { automatic }
         IslandBus.focus.value = id
         IslandBus.expanded.value = true
     }
 
     fun collapse() {
+        IslandBus.automaticActivity.value = null
         IslandBus.expanded.value = false
         IslandBus.focus.value = null
     }
@@ -100,6 +102,21 @@ object Controls {
         val destination = target?.packageName ?: tr("Сессия сменилась", "Session changed")
         lastMediaCommand.value = "$command · $destination · " + java.text.DateFormat.getTimeInstance().format(java.util.Date())
         return target
+    }
+
+    /** Stop only the session that exposed Stop, even if the player switches while a finger is down. */
+    fun stopPlayer(track: MediaInfo) {
+        val token = track.sessionToken ?: return
+        val current = IslandBus.media.value ?: return
+        if (!track.canStop || !current.canStop || current.sessionToken != token || current.key != track.key ||
+            IslandBus.locked.value || IslandBus.keyguard.value) return
+        val controller = commandTarget(tr("Стоп", "Stop"), track.pkg, token) ?: return
+        runCatching {
+            val actions = controller.playbackState?.actions ?: return
+            if (actions and PlaybackState.ACTION_STOP == 0L) return
+            controller.transportControls.stop()
+            collapse()
+        }
     }
 
     fun playPause(pkg: String? = null, token: MediaSession.Token? = null) {

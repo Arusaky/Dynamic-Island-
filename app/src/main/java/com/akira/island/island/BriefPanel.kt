@@ -181,7 +181,7 @@ private fun ColumnScope.BriefClockPage(
         val remaining = durationWords(next.triggerAt - now)
         val description = trf("{0} · через {1}", "{0} · in {1}", alarmTime, remaining)
         Row(Modifier.fillMaxWidth().testTag("brief-alarm")
-            .then(if (!locked) Modifier.clickable { openAlarm(context, next) } else Modifier)
+            .then(if (!locked && !LocalIslandPreview.current) Modifier.clickable { openAlarm(context, next) } else Modifier)
             .semantics(mergeDescendants = true) { contentDescription = description },
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Ios.alarm, null, tint = AlarmTint, modifier = Modifier.size(16.dp))
@@ -245,7 +245,7 @@ private fun ColumnScope.BriefWeatherPage(details: BriefDetails, fahrenheit: Bool
                         Color.LightGray, 11.sp, 8.sp, FontWeight.Normal.island, Modifier.fillMaxWidth(), Digits)
                 }
             }
-            IconButton(onClick = refresh, enabled = !details.weatherLoading,
+            IconButton(onClick = refresh, enabled = !details.weatherLoading && !LocalIslandPreview.current,
                 modifier = Modifier.size(40.dp).testTag("brief-weather-refresh")) {
                 Icon(Icons.Rounded.Refresh, tr("Обновить погоду", "Refresh weather"), tint = Color.White.copy(alpha = if (details.weatherLoading) 0.3f else 0.8f), modifier = Modifier.size(18.dp))
             }

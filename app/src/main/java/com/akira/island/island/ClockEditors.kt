@@ -29,7 +29,7 @@ import com.akira.island.core.*
 import com.akira.island.core.system.*
 import com.akira.island.data.IslandSettings
 
-internal enum class ClockEditor { TIMERS, ALARM }
+internal enum class IdleEditor { TIMERS, ALARM, BUTTONS }
 
 private val fieldColor = Color.White.copy(alpha = 0.12f)
 private val secondary = Color.White.copy(alpha = 0.65f)

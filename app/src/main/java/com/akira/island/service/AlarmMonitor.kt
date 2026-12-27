@@ -76,6 +76,9 @@ class AlarmMonitor(private val context: Context) {
                     reportedAt = it.triggerTime)
             }
         val prev = IslandBus.nextAlarm.value
+        if (next == null || prev?.reportedAt != next.reportedAt || prev.pkg != next.pkg) {
+            IslandBus.hiddenAlarm.value = null
+        }
         IslandBus.nextAlarm.value = next
         // Follow a corrected system timestamp in an already visible banner without
         // ever moving the real Android alarm or changing its PendingIntent.

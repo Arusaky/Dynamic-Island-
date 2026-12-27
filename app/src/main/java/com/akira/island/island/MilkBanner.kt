@@ -127,6 +127,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     val settled by remember(rise) { derivedStateOf { rise.value >= MILK_BOUNDS_SETTLED } }
     val enabled = (ready || settled && outgoing == null && !inkMotion.closing) && target === n && !preview
     val inlineDetail = !preview && target?.id == n.id && IslandBus.messageDetail.collectAsState().value
+    val automatic = inlineDetail && IslandBus.automaticMessage.collectAsState().value == n.id
     // A dismissed card must leave in the shape the reader saw. Interaction
     // and the hold still end immediately, even during the exit animation.
     var lastDetail by remember(n.id) { mutableStateOf(false) }
@@ -144,7 +145,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
     if (!preview) {
         SideEffect {
             if (n.matchesMilkDelivery(IslandBus.notice.value)) {
-                IslandBus.noticeHold.value = inlineDetail || editing
+                IslandBus.noticeHold.value = inlineDetail && !automatic || editing
             }
         }
         DisposableEffect(n.id) {
@@ -234,6 +235,7 @@ internal fun MilkBanner(target: Notice?, s: IslandSettings, anchor: Rect, onBoun
                 )
             }
         Box(Modifier.width(width).testTag("milk-banner")
+            .claimMessageOnTouch(n, automatic && enabled)
             .onGloballyPositioned {
                 val rect = it.boundsInWindow()
                 if (rect != area) {

@@ -49,6 +49,7 @@ import com.akira.island.core.LangScope
 import com.akira.island.data.IslandSettings
 import com.akira.island.data.LandscapeMode
 import com.akira.island.data.LockScreenMode
+import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.shouldUpdateDeadlines
 import com.akira.island.island.Egg
@@ -283,6 +284,16 @@ class IslandService : AccessibilityService() {
             SettingsRepo.state.map { it.alarmDisplayOffset }.distinctUntilChanged().drop(1).collect {
                 alarmMonitor?.onWake()
             }
+        }
+        scope.launch {
+            ExtrasRepo.state.map { it.alarmIconSeconds }.distinctUntilChanged().drop(1).collect {
+                val hidden = IslandBus.hiddenAlarm.value
+                if (hidden?.timeoutSeconds != null) IslandBus.hiddenAlarm.compareAndSet(hidden, null)
+            }
+        }
+        scope.launch {
+            ExtrasRepo.state.map { it.needsShadeState }
+                .distinctUntilChanged().drop(1).collect { applyCurrentSettings() }
         }
         WeatherRepo.start(this, scope)
         IslandBus.serviceRunning.value = display != null && touch != null
@@ -761,7 +772,7 @@ class IslandService : AccessibilityService() {
     private fun applySettings(s: IslandSettings, landscape: Boolean, keyguard: Boolean, rotation: Int) {
         IslandType.apply(this, s)
         // Read SystemUI panel identifiers only for features that react to the notification shade.
-        val checkShade = s.collapseOnShade || s.faceUnlockOnly
+        val checkShade = s.watchShade
         if (!checkShade) IslandBus.shadeOpen.value = false
         serviceInfo?.let { info ->
             val wanted = if (checkShade) info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
@@ -1063,7 +1074,7 @@ class IslandService : AccessibilityService() {
         shadeScanPending = false
         if (connected && IslandBus.screenOn.value) {
             val s = SettingsRepo.current
-            if (s.collapseOnShade || s.faceUnlockOnly) withWindowSnapshot {
+            if (s.watchShade) withWindowSnapshot {
                 updateShadeState(it, s.collapseOnShade, trailing = true)
             }
         }
@@ -1147,7 +1158,7 @@ class IslandService : AccessibilityService() {
         if (!IslandBus.screenOn.value) return
         checkUnlock()
         val settings = SettingsRepo.current
-        val checkShade = settings.collapseOnShade || settings.faceUnlockOnly
+        val checkShade = settings.watchShade
         val foregroundChanges = AccessibilityEvent.WINDOWS_CHANGE_ACTIVE or AccessibilityEvent.WINDOWS_CHANGE_FOCUSED or
             AccessibilityEvent.WINDOWS_CHANGE_ADDED or AccessibilityEvent.WINDOWS_CHANGE_REMOVED
         val checkForeground = !IslandBus.keyguard.value && (Build.VERSION.SDK_INT < 28 || event.windowChanges and foregroundChanges != 0)
@@ -1196,7 +1207,7 @@ class IslandService : AccessibilityService() {
         if (!IslandBus.screenOn.value) return
         val settings = SettingsRepo.current
         withWindowSnapshot { openWindows ->
-            if (settings.collapseOnShade || settings.faceUnlockOnly) updateShadeState(openWindows, settings.collapseOnShade)
+            if (settings.watchShade) updateShadeState(openWindows, settings.collapseOnShade)
             val pkg = event.packageName?.toString() ?: return
             // Шторка, клавиатура и сам остров не меняют «открытое приложение»
             val cls = event.className?.toString().orEmpty()
@@ -1362,7 +1373,10 @@ class TouchRoot(
             return true
         }
         val view = target() ?: return false
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && isAttachedToWindow) requestUnbufferedDispatch(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            IslandBus.automaticActivity.value = null
+            if (isAttachedToWindow) requestUnbufferedDispatch(ev)
+        }
         view.getLocationOnScreen(origin)
         val copy = MotionEvent.obtain(ev)
         // rawX - x — это левый верхний угол окна касаний на экране
@@ -1384,6 +1398,12 @@ private const val STATUS_BAR_SWIPE_DP = 8
 private fun Rect.snapped() = Rect(floor(left), floor(top), ceil(right), ceil(bottom))
 
 /** Что определяет, где и виден ли остров: настройки, поворот, экран блокировки. */
+private val com.akira.island.data.ExtraSettings.needsShadeState: Boolean
+    get() = autoExpandActivities || autoExpandMessages || alarmIconSeconds > 0
+
+private val IslandSettings.watchShade: Boolean
+    get() = collapseOnShade || faceUnlockOnly || ExtrasRepo.state.value.needsShadeState
+
 private data class Placement(val s: IslandSettings, val landscape: Boolean, val keyguard: Boolean, val rotation: Int)
 
 /** Immutable cache shared by the service callbacks and the scroll action worker. */

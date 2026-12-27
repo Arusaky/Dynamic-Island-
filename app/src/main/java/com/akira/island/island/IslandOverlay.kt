@@ -141,6 +141,7 @@ import com.akira.island.data.Elasticity
 import com.akira.island.data.MessageStyle
 import com.akira.island.data.ExpandStyle
 import com.akira.island.data.IslandSettings
+import com.akira.island.data.ExtrasRepo
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.shouldTimeOutIdle
 import com.akira.island.data.shouldUpdateDeadlines
@@ -219,9 +220,16 @@ fun IslandOverlay(
     onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)? = null,
 ) {
     val saved by SettingsRepo.state.collectAsState()
+    val extras by ExtrasRepo.state.collectAsState()
     val powerSave by IslandBus.powerSave.collectAsState()
     // В энергосбережении Android с «Экономией заряда» остров обходится без живых эффектов
-    val s = remember(saved, powerSave) { saved.forPowerSave(powerSave) }
+    val base = remember(saved, powerSave) { saved.forPowerSave(powerSave) }
+    val besideCamera = base.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
+        IslandBus.landscape.collectAsState().value
+    val countOnly = besideCamera && preferMessageCount(base.messageStyle,
+        expandedWidth(LocalConfiguration.current.screenWidthDp.dp, base).value,
+        compactGap(base).value, LocalDensity.current.fontScale)
+    val s = remember(base, countOnly) { if (countOnly) base.copy(messageStyle = MessageStyle.ICON) else base }
     val media by IslandBus.media.collectAsState()
     val lyrics by IslandBus.lyrics.collectAsState()
     val progress by IslandBus.progress.collectAsState()
@@ -239,6 +247,7 @@ fun IslandOverlay(
     val pinned by IslandBus.pinnedActivity.collectAsState()
     val calibrating by IslandBus.calibrating.collectAsState()
     val nextAlarm by IslandBus.nextAlarm.collectAsState()
+    val hiddenAlarm by IslandBus.hiddenAlarm.collectAsState()
     val egg by IslandBus.egg.collectAsState()
     val payReady by IslandBus.payReady.collectAsState()
     val keyguard by IslandBus.keyguard.collectAsState()
@@ -346,8 +355,7 @@ fun IslandOverlay(
         if (expanded) IslandBus.chargingPulse.value = null
     }
     val mode = contextMode(IslandBus.profilePackage.collectAsState().value.takeUnless { keyguard }, s.gameApps, s.mapApps)
-    val minimal = s.minimalCamera && s.landscape == com.akira.island.data.LandscapeMode.CAMERA &&
-        IslandBus.landscape.collectAsState().value
+    val minimal = s.minimalCamera && besideCamera
     val privateScreen = keyguard || IslandBus.locked.collectAsState().value
     val allowedLive = liveActive.filter { it.followed == null && (!it.experimentalOnly || s.structuredCards) && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
     val allowedProgress = progress.values.filter { (!it.experimentalOnly || s.structuredCards) && it.key !in live && s.msgAppRules[it.pkg] != com.akira.island.data.AppRule.NEVER }
@@ -414,7 +422,8 @@ fun IslandOverlay(
         if (history.isNotEmpty() || badges.isNotEmpty()) persistent += Act.InboxA(history, badges)
         // Ожидающий будильник остаётся доступен в пузырьке, не занимая основную капсулу.
         val alarm = nextAlarm
-        if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..alarmLeadMs) persistent += Act.AlarmA(alarm)
+        if (s.cardAlarm && alarm != null && alarm.triggerAt - alarmNow in 1..alarmLeadMs &&
+            hiddenAlarm?.matches(alarm, extras.alarmIconSeconds) != true) persistent += Act.AlarmA(alarm)
 
         if (s.hideWhenSourceOpen) persistent.removeAll {
             it.pkg != null && it.pkg == foreground && (it as? Act.ChronoA)?.c?.recordingKind != RecordingKind.VOICE
@@ -460,6 +469,16 @@ fun IslandOverlay(
         ?: charging?.takeIf { it.brief && primary !is Act.ChargingA }
     LaunchedEffect(minimal, expanded, primary.urgent) {
         if (minimal && expanded && !primary.urgent) Controls.collapse()
+    }
+    val overlayVisible by IslandBus.overlayVisible.collectAsState()
+    val canAutoShow = overlayVisible && screenOn && !privateScreen && !shadeOpen && !calibrating &&
+        !minimal && mode == ContextMode.NORMAL && !incoming && !primary.urgent && !LocalIslandPreview.current
+    ActivityArrivals(acts, extras.autoExpandActivities && canAutoShow)
+    LaunchedEffect(canAutoShow, extras.autoExpandMessages, notice?.id) {
+        if ((!canAutoShow || !extras.autoExpandMessages) && IslandBus.automaticMessage.value != null) {
+            IslandBus.automaticMessage.value = null
+            IslandBus.messageDetail.value = false
+        }
     }
     val showExpanded = (!minimal || primary.urgent) && expanded && !primary.transient && !incoming && !calibrating && !(s.collapseOnShade && shadeOpen)
     val h = s.heightDp.dp
@@ -671,6 +690,7 @@ internal fun IslandRow(
     fixedViewport: Boolean = false,
     onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)? = null,
 ) {
+    val extras by ExtrasRepo.state.collectAsState()
     val compactWidth = remember { mutableIntStateOf(0) }
     val wrapPreview = LocalIslandPreview.current && !fixedViewport
     val left = s.bubbleSide == BubbleSide.LEFT
@@ -682,10 +702,13 @@ internal fun IslandRow(
     } else null
     val viewport = LocalConfiguration.current.screenWidthDp.dp
     val fitsThird = third != null && compactWidth.intValue > 0 && with(LocalDensity.current) {
-        compactWidth.intValue.toDp() + (bubbleDiameter + thirdDiameter + 12.dp) * 2 + ISLAND_PAD_DP.dp * 2 +
-            abs(s.offsetXDp).dp * 2 <= viewport
+        val margin = if (extras.oppositeBubbles) maxOf(bubbleDiameter, thirdDiameter) + 6.dp
+            else bubbleDiameter + thirdDiameter + 12.dp
+        compactWidth.intValue.toDp() + (margin + ISLAND_PAD_DP.dp + abs(s.offsetXDp).dp) * 2 <= viewport
     }
-    val extraSlot = animateDpAsState(if (fitsThird) thirdDiameter + 6.dp else 0.dp,
+    val split = extras.oppositeBubbles && fitsThird
+    val areas = remember(onBubbleBounds) { BubbleAreas(onBubbleBounds) }
+    val extraSlot = animateDpAsState(if (fitsThird && !split) thirdDiameter + 6.dp else 0.dp,
         if (s.reduceEffects || s.expandStyle == ExpandStyle.INSTANT) snap() else islandSpec(s), label = "third slot")
     val landscape = !LocalIslandPreview.current && IslandBus.landscape.collectAsState().value
     val moveBelow = !calibrating && !wrapPreview && !landscape && rotation == 0 &&
@@ -702,10 +725,16 @@ internal fun IslandRow(
     Layout(
         modifier = Modifier.padding(vertical = ISLAND_PAD_DP.dp),
         content = {
-            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, thirdDiameter, onBubbleBounds, left, third.takeIf { fitsThird }, onCircleSampler)
+            BubbleSlot(bubbleVisible, bubbleAct, s, bubbleDiameter, thirdDiameter, areas.main, left,
+                third.takeIf { fitsThird && !split }, onCircleSampler, extras.alarmIconSeconds)
             IslandBody(primary, showExpanded, s, lyrics, battery, calibrating, onBodyBounds,
                 onBackdropShape, onBackdropSampler, onCompactWidth = reportCompactWidth, rotation = rotation, belowStatusBar = moveBelow,
                 paired = paired, compactBubbleSpace = if (reserveBubble) bubbleDiameter + 6.dp else 0.dp)
+            if (split) {
+                DisposableEffect(areas) { onDispose { areas.opposite(Rect.Zero) } }
+                BubbleSlot(true, third, s, thirdDiameter, thirdDiameter, areas.opposite, !left, null,
+                    onCircleSampler, extras.alarmIconSeconds, thirdSlot = true)
+            }
         },
     ) { children, constraints ->
         val pad = ISLAND_PAD_DP.dp.roundToPx()
@@ -717,14 +746,21 @@ internal fun IslandRow(
         val bodyMaxHeight = if (constraints.hasBoundedHeight) (constraints.maxHeight - dy).coerceAtLeast(0) else Constraints.Infinity
         val body = children[1].measure(loose.copy(maxHeight = bodyMaxHeight))
         val bubble = children[0].measure(loose)
+        val opposite = children.getOrNull(2)?.measure(loose)
         val width = if (constraints.hasBoundedWidth && !wrapPreview) constraints.maxWidth
             else (body.width + 2 * (bubble.width + pad)).coerceIn(constraints.minWidth, constraints.maxWidth)
-        layout(width, maxOf(body.height + dy, bubble.height).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+        layout(width, maxOf(body.height + dy, bubble.height, opposite?.height ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            val oppositeSlot = if (opposite == null) 0 else opposite.width + 6.dp.roundToPx()
             val placement = islandPlacement(width, body.width, compactWidth.intValue, bubble.width,
-                (slot.value + extraSlot.value).roundToPx(), pad, offset, left)
+                (slot.value + extraSlot.value).roundToPx(), pad, offset, left, oppositeSlot)
             val anchorHeight = if (bubbleVisible && !primary.transient)
                 minOf(body.height, compactCapsuleHeight(primary, s).roundToPx()) else compactCapsuleHeight(primary, s).roundToPx()
             bubble.place(placement.bubbleX, ((anchorHeight - bubble.height) / 2).coerceAtLeast(-pad))
+            if (opposite != null) {
+                val x = if (left) placement.bodyX + body.width + 6.dp.roundToPx()
+                    else placement.bodyX - oppositeSlot
+                opposite.place(x, ((anchorHeight - opposite.height) / 2).coerceAtLeast(-pad))
+            }
             body.place(placement.bodyX, dy)
         }
     }
@@ -766,6 +802,20 @@ internal fun activityGlow(s: IslandSettings, torch: Boolean, download: Boolean, 
     }
 }
 
+/** Both sides share one touch window. Each circle still has its own hit target and blur. */
+private class BubbleAreas(val report: (Rect) -> Unit) {
+    private var a = Rect.Zero
+    private var b = Rect.Zero
+    val main: (Rect) -> Unit = { a = it; publish() }
+    val opposite: (Rect) -> Unit = { b = it; publish() }
+
+    private fun publish() = report(when {
+        a.isEmpty -> b
+        b.isEmpty -> a
+        else -> Rect(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
+    })
+}
+
 internal data class IslandPlacement(val bodyX: Int, val bubbleX: Int)
 
 internal fun islandPlacement(
@@ -777,10 +827,11 @@ internal fun islandPlacement(
     pad: Int,
     offset: Int,
     left: Boolean,
+    oppositeSlot: Int = 0,
 ): IslandPlacement {
     val anchor = if (compact > 0) minOf(body, compact) else body
     val extent = slot.coerceAtLeast(0)
-    val half = maxOf((body + 1) / 2, (anchor + 1) / 2 + extent)
+    val half = maxOf((body + 1) / 2, (anchor + 1) / 2 + maxOf(extent, oppositeSlot))
     val room = (width / 2 - half - pad).coerceAtLeast(0)
     val center = width / 2 + offset.coerceIn(-room, room)
     val bubbleX = if (left) center - anchor / 2 - extent else center + anchor / 2 + extent - bubble
@@ -789,8 +840,18 @@ internal fun islandPlacement(
 
 @Composable
 private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter: Dp, thirdDiameter: Dp, onBounds: (Rect) -> Unit, left: Boolean, third: Act?,
-    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)?) {
+    onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)?, alarmSeconds: Int, thirdSlot: Boolean = false) {
     val sampler = onCircleSampler.takeIf { visible && s.usesBackdropBlur }
+    // Count only time the icon is actually presented, including a third slot.
+    val alarm = (act as? Act.AlarmA)?.a ?: (third as? Act.AlarmA)?.a
+    if (visible && alarm != null && alarmSeconds > 0 && !LocalIslandPreview.current &&
+        IslandBus.screenOn.collectAsState().value && IslandBus.overlayVisible.collectAsState().value &&
+        !IslandBus.shadeOpen.collectAsState().value) {
+        LaunchedEffect(alarm.reportedAt, alarm.pkg, alarmSeconds) {
+            delay(alarmSeconds * 1_000L)
+            if (!IslandBus.expanded.value) IslandBus.hideAlarmIcon(alarm, alarmSeconds)
+        }
+    }
     LaunchedEffect(visible) { if (!visible) onBounds(Rect.Zero) }
     Box {
         val drop = TransformOrigin(if (left) 1f else 0f, 0.5f)
@@ -812,9 +873,9 @@ private fun BubbleSlot(visible: Boolean, act: Act?, s: IslandSettings, diameter:
             if (act != null) Row(Modifier.onGloballyPositioned {
                 onBounds(if (visible) it.boundsInWindow() else Rect.Zero)
             }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, sampler) } }
-                androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter, false, sampler) } }
-                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, sampler) } }
+                if (third != null && left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, left, sampler) } }
+                androidx.compose.runtime.key(act.id) { IslandTextTheme(s) { BubbleContent(act, s, diameter, thirdSlot, left, sampler) } }
+                if (third != null && !left) androidx.compose.runtime.key(third.id) { IslandTextTheme(s) { BubbleContent(third, s, thirdDiameter, true, left, sampler) } }
             }
         }
     }
@@ -1573,7 +1634,7 @@ private fun glowBreath(timeMs: Long): Float =
     0.85f + 0.15f * kotlin.math.sin(2 * Math.PI * (timeMs % 3_200L) / 3_200.0).toFloat()
 
 @Composable
-private fun BubbleContent(act: Act, s: IslandSettings, h: Dp, third: Boolean,
+private fun BubbleContent(act: Act, s: IslandSettings, h: Dp, third: Boolean, left: Boolean,
     onCircleSampler: ((Boolean, (() -> Rect)?) -> Unit)?) {
     // Sample each drawn circle independently. The row also contains the gap and
     // can be mirrored or rotated, and the two diameters need not be equal.
@@ -1594,7 +1655,7 @@ private fun BubbleContent(act: Act, s: IslandSettings, h: Dp, third: Boolean,
     val currentAct by rememberUpdatedState(act)
     val swipeHaptic = rememberHaptic(HapticKind.SWIPE)
     val latestSettings by rememberUpdatedState(s)
-    val isLeft by rememberUpdatedState(s.bubbleSide == BubbleSide.LEFT)
+    val isLeft by rememberUpdatedState(left)
     val gestures = s.bubbleGestures && !LocalIslandPreview.current
     val wave = (act as? Act.ChargingA)?.waveStartedAt?.let { chargingWave(s, it) } ?: Modifier
     Box(
@@ -1793,6 +1854,12 @@ internal class AnimatedIslandShape(private val corner: State<Dp>, private val no
 
 /** Заливка острова: цвет из «Цвета капсулы» с непрозрачностью из «Оформления». */
 fun islandFill(s: IslandSettings): Color = Color(s.color).let { it.copy(alpha = it.alpha * s.islandOpacity.coerceIn(10, 100) / 100f) }
+
+// Allow an avatar and a short readable text run on each side of the cutout.
+// Tapping the count still opens the full card. Never replace the separate fluid banner.
+internal fun preferMessageCount(style: MessageStyle, widthDp: Float, gapDp: Float, fontScale: Float): Boolean =
+    (style == MessageStyle.CARD || style == MessageStyle.PILL) &&
+        (widthDp - gapDp) / 2f < 48f + 64f * fontScale.coerceAtLeast(1f)
 
 /**
  * Ширина раскрытого острова и широких плашек: почти во всю ширину экрана, уже — по «Ширине раскрытого острова»,

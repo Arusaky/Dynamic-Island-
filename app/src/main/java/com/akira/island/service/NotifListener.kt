@@ -399,6 +399,7 @@ object NotificationParser {
         }
 
         val recorder = call == null && recording.recording
+        val progressWasKnown = sbn.key in IslandBus.progress.value
         IslandBus.progress.value = IslandBus.progress.value.toMutableMap().apply {
             if (hasProgress && !recorder && call == null) {
                 val detailText = listOf(Notification.EXTRA_TEXT, Notification.EXTRA_BIG_TEXT, Notification.EXTRA_SUB_TEXT)
@@ -506,8 +507,11 @@ object NotificationParser {
             } else remove(sbn.key)
         }
         // Новая «живая активность» сначала показывается широкой плашкой, потом сворачивается в капсулу
-        if (live != null && live.followed == null && !liveWasKnown && !initial && SettingsRepo.current.cardLive && SettingsRepo.current.liveBanner) {
-            LiveParser.postBannerLater(context, sbn.key)
+        if (!initial && live != null && !liveWasKnown && (SettingsRepo.current.cardLive || live.followed != null)) {
+            val expanded = IslandBus.live.value[sbn.key]?.let { IslandBus.offerActivity(it.instance) } == true
+            if (!expanded && live.followed == null && SettingsRepo.current.liveBanner) LiveParser.postBannerLater(context, sbn.key)
+        } else if (!initial && live == null && !progressWasKnown && SettingsRepo.current.cardProgress) {
+            IslandBus.progress.value[sbn.key]?.let { IslandBus.offerActivity(it.instance) }
         }
         // Навигатор и такси показываются своей карточкой, а не полоской прогресса или таймером
         if (live != null) {

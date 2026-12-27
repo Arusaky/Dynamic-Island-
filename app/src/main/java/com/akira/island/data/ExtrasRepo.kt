@@ -37,6 +37,10 @@ data class ExtraSettings(
     val longitude: Double = 0.0,
     val briefEnabled: Boolean = false,
     val briefClockStyle: BriefClockStyle = BriefClockStyle.DIGITAL,
+    val alarmIconSeconds: Int = 0,
+    val autoExpandActivities: Boolean = false,
+    val autoExpandMessages: Boolean = false,
+    val oppositeBubbles: Boolean = false,
 )
 
 /** Optional panel preferences are separate from the island layout migration. */

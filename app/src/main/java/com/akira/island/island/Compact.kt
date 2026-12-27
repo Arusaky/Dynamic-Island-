@@ -803,7 +803,8 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
     }
 
     // Пока отвечают или листают переписку, плашка не уходит по таймеру
-    val hold = showHistory || replyAction != null || detail
+    val automatic = detail && !preview && IslandBus.automaticMessage.collectAsState().value == n.id
+    val hold = replyAction != null || !automatic && (detail || showHistory)
     // A scrollable conversation can take the down event before the outer pill.
     // Handle the selected open action inside the scroll container. Nested controls
     // (message count, reply, dismiss) retain first refusal on their own touches.
@@ -837,6 +838,7 @@ internal fun MessageCard(n: Notice, m: AppMessage, s: IslandSettings, wideWidth:
 
     Column(
         Modifier
+            .claimMessageOnTouch(n, automatic)
             .swipeDownToDismiss(
                 delivery = n.deliveryId,
                 scroll = if (detail) scrollState else null,

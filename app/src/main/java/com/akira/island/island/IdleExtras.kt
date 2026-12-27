@@ -33,7 +33,8 @@ import com.akira.island.service.WeatherInfo
 fun IdleExtras(s: IslandSettings) {
     val context = LocalContext.current
     val extras by ExtrasRepo.state.collectAsState()
-    val locked by IslandBus.locked.collectAsState()
+    val locked = IslandBus.locked.collectAsState().value || IslandBus.keyguard.collectAsState().value
+    val interactive = !LocalIslandPreview.current && !locked
     val steps by com.akira.island.service.StepRepo.count.collectAsState()
     val standaloneInfo = !extras.briefEnabled && (extras.steps || extras.analogClock)
     if (!extras.controls && !standaloneInfo) return
@@ -44,7 +45,7 @@ fun IdleExtras(s: IslandSettings) {
     Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
         if (extras.analogClock && !extras.briefEnabled) AnalogClock(rememberWallNow(1000), Modifier.fillMaxWidth().height(110.dp))
         if (extras.steps && !locked && !extras.briefEnabled) Text(tr("Шаги сегодня", "Steps today") + ": " + (steps?.toString() ?: "…"), color = Color.White, fontSize = 14.sp)
-        if (extras.controls && !locked) {
+        if (extras.controls && interactive) {
             val audio = remember { context.getSystemService(AudioManager::class.java) }
             val maximum = audio?.getStreamMaxVolume(AudioManager.STREAM_MUSIC)?.coerceAtLeast(1) ?: 1
             var volume by remember { mutableFloatStateOf((audio?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 0).toFloat()) }

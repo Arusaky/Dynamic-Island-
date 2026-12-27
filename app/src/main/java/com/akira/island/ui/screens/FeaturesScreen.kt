@@ -172,6 +172,7 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
 /** «Поведение»: когда остров виден, как сворачивается и чем отзывается. */
 @Composable
 fun BehaviorScreen(onBack: () -> Unit) {
+    val extras by ExtrasRepo.state.collectAsState()
     val s by SettingsRepo.state.collectAsState()
     var collapseDialog by remember { mutableStateOf(false) }
     var landscapeDialog by remember { mutableStateOf(false) }
@@ -280,6 +281,10 @@ fun BehaviorScreen(onBack: () -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.UnfoldLess, tr("Сворачивать раскрытый остров", "Collapse the expanded island"), collapseLabel(s.autoCollapseSec),
                 color = Tile.Indigo, onClick = { collapseDialog = true })
+            GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Раскрывать новые активности", "Expand new activities"),
+                tr("Плеер, загрузки и Live Activities. Без касания свернутся через 5 секунд. Только на разблокированном экране.",
+                    "Players, downloads and Live Activities open for 5 seconds unless touched. Only while unlocked."),
+                extras.autoExpandActivities, color = Tile.Blue) { v -> ExtrasRepo.update { copy(autoExpandActivities = v) } }
             GroupToggle(if (s.bubble) Pos.Middle else Pos.Last, Icons.Rounded.Circle, tr("Вторая активность рядом", "Second activity alongside"),
                 tr("Когда активностей две, вторая — кружком рядом с капсулой, как на iPhone",
                     "With two activities, the second one is a small circle next to the capsule, like on iPhone"),
@@ -296,6 +301,11 @@ fun BehaviorScreen(onBack: () -> Unit) {
                     s.bubbleScale.toFloat(), 65f..130f, "${s.bubbleScale}%", steps = 12, color = Tile.Purple) { value ->
                     SettingsRepo.update { copy(bubbleScale = Math.round(value)) }
                 }
+                if (s.thirdActivity) GroupToggle(Pos.Middle, Icons.Rounded.Circle,
+                    tr("Кружки по обе стороны", "Circles on both sides"),
+                    tr("Третий кружок появится с противоположной стороны, если хватит места",
+                        "Show the third circle on the opposite side when there is room"),
+                    extras.oppositeBubbles, color = Tile.Purple) { v -> ExtrasRepo.update { copy(oppositeBubbles = v) } }
                 if (s.thirdActivity) GroupSlider(Pos.Middle, Icons.Rounded.Circle, tr("Размер третьего кружка", "Third bubble size"),
                     s.thirdScale.toFloat(), 65f..130f, "${s.thirdScale}%", steps = 12, color = Tile.Indigo) { value ->
                     SettingsRepo.update { copy(thirdScale = Math.round(value)) }
@@ -327,8 +337,8 @@ fun BehaviorScreen(onBack: () -> Unit) {
                         a.hint, a in s.quickActions, color = Tile.Orange) { v ->
                         previewScene = PreviewScene.IDLE
                         expandedPreview = PreviewScene.IDLE
-                        // Порядок кнопок — как в списке, что бы ни включали первым
-                        SettingsRepo.update { copy(quickActions = QuickAction.entries.filter { if (it == a) v else it in quickActions }) }
+                        // Preserve the order chosen in the island's editor.
+                        SettingsRepo.update { copy(quickActions = if (v) (quickActions + a).distinct() else quickActions - a) }
                     }
                 }
             }
@@ -399,6 +409,7 @@ private val accentColors = listOf(
 /** «Уведомления»: сообщения приложений в острове — что показывать, сколько текста и каким цветом кнопки. */
 @Composable
 fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
+    val extras by ExtrasRepo.state.collectAsState()
     val s by SettingsRepo.state.collectAsState()
     var accentDialog by remember { mutableStateOf(false) }
     var styleDialog by remember { mutableStateOf(false) }
@@ -447,6 +458,10 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
         Group {
             GroupItem(Pos.First, Icons.Rounded.ViewAgenda, tr("Вид уведомлений", "Notification style"),
                 "${s.messageStyle.title} — ${s.messageStyle.hint}", color = Tile.Blue, onClick = { styleDialog = true })
+            GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Раскрывать сообщения сразу", "Expand messages on arrival"),
+                tr("Показывать переписку на разблокированном экране. Время показа сохраняется.",
+                    "Show the conversation while unlocked. Your display timeout still applies."),
+                extras.autoExpandMessages, color = Tile.Blue) { v -> ExtrasRepo.update { copy(autoExpandMessages = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Сколько показывать", "How long to show"),
                 messageTimeLabel(s.messageSeconds), color = Tile.Orange, onClick = { timeDialog = true })
             GroupItem(Pos.Middle, Icons.Rounded.History, tr("История уведомлений", "Notification history"),
