@@ -303,8 +303,8 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 demoActivity = v
             }
             GroupToggle(if (s.bubble) Pos.Middle else Pos.Last, Icons.Rounded.Circle, tr("Вторая активность рядом", "Second activity alongside"),
-                tr("Когда активностей две, вторая — кружком рядом с капсулой, как на iPhone",
-                    "With two activities, the second one is a small circle next to the capsule, like on iPhone"),
+                tr("Диаметр второго кружка равен высоте капсулы",
+                    "The second circle matches the capsule height"),
                 s.bubble, color = Tile.Purple) { v ->
                 previewScene = PreviewScene.MUSIC
                 expandedPreview = null
@@ -314,10 +314,6 @@ fun BehaviorScreen(onBack: () -> Unit) {
                 GroupToggle(Pos.Middle, Icons.Rounded.Circle, tr("Третья активность", "Third activity"),
                     tr("Ещё один кружок, если хватает места", "Another small circle when space allows"),
                     s.thirdActivity, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
-                GroupSlider(Pos.Middle, Icons.Rounded.Circle, tr("Размер второго кружка", "Second bubble size"),
-                    s.bubbleScale.toFloat(), 65f..130f, "${s.bubbleScale}%", steps = 12, color = Tile.Purple) { value ->
-                    SettingsRepo.update { copy(bubbleScale = Math.round(value)) }
-                }
                 if (s.thirdActivity) GroupToggle(Pos.Middle, Icons.Rounded.Circle,
                     tr("Кружки по обе стороны", "Circles on both sides"),
                     tr("Третий кружок появится с противоположной стороны, если хватит места",

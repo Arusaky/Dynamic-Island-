@@ -26,13 +26,15 @@ class IslandThirteenTest {
     }
 
     @Test fun oldSettingsDefaultToPreservingMessagesAndBubblesTrackFractionalHeight() {
-        val s = Json.decodeIslandSettings("""{"height":36,"fineHeight":395,"activeExtra":2}""")
+        val s = Json.decodeIslandSettings("""{"height":36,"fineHeight":395,"activeExtra":2,"bubbleScale":80}""")
         assertFalse(s.swipeDismissSystem)
         assertEquals(41.5f, miniDiameter(timer, s).value, .001f)
-        val custom = s.copy(bubbleScale = 80, thirdScale = 120, cameraReveal = false, cameraRetract = true,
+        val custom = s.copy(thirdScale = 120, cameraReveal = false, cameraRetract = true,
             tapStrength = TouchStrength.LIGHT, swipeStrength = TouchStrength.OFF, alarmDisplayOffset = 60,
             notch = true, cutoutWidth = 72)
-        assertEquals(33.2f, miniDiameter(timer, custom).value, .01f)
+        assertEquals(41.5f, miniDiameter(timer, custom).value, .01f)
+        assertEquals(39.5f, miniDiameter(Act.Idle, custom).value, .01f)
+        assertEquals(48f, miniDiameter(timer, custom.copy(fineHeight = 460)).value, .01f)
         assertEquals(49.8f, miniDiameter(timer, custom, true).value, .01f)
         assertEquals(custom, Json.decodeIslandSettings(Json.encodeToString(custom)))
         assertFalse(custom.copy(swipeDismissSystem = true).withDeviceStateFrom(s).swipeDismissSystem)

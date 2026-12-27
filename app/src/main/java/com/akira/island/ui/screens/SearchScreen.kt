@@ -115,7 +115,6 @@ private fun searchCatalog(): List<SearchItem> {
         SearchItem(tr("Автоскрытие пустого острова", "Auto-hide the idle island"), features, Screen.BEHAVIOR, "таймер скрывать камера ожидание timer idle hide timeout camera"),
         SearchItem(tr("Появление из камеры", "Reveal from camera"), features, Screen.BEHAVIOR, "анимация скрывать раскрытие animation hide"),
         SearchItem(tr("Скрытие в камеру", "Retract into camera"), features, Screen.BEHAVIOR, "анимация скрывать автоскрытие animation hide"),
-        SearchItem(tr("Размер второго кружка", "Second bubble size"), features, Screen.BEHAVIOR, "активность пузырь масштаб scale activity"),
         SearchItem(tr("Размер третьего кружка", "Third bubble size"), features, Screen.BEHAVIOR, "активность пузырь масштаб scale activity"),
         SearchItem(tr("Вторая активность рядом", "Second activity alongside"), features, Screen.BEHAVIOR, "сторона пузырь слева справа bubble side left right"),
         SearchItem(tr("Скрывать при записи экрана", "Hide while recording the screen"), features, Screen.BEHAVIOR, "запись экрана screen recording capture hide"),

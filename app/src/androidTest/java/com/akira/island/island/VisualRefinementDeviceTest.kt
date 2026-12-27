@@ -71,7 +71,7 @@ class VisualRefinementDeviceTest {
         val b = Act.TimerA(TimerState(60000, android.os.SystemClock.elapsedRealtime() + 60000, id = "timer"))
         val c = Act.AlarmA(AlarmInfo(System.currentTimeMillis() + 3600000, null, null))
         val settings = mutableStateOf(IslandSettings(bubble = true, thirdActivity = true, liquidGlass = true,
-            width = 50, height = 36, bubbleScale = 65, thirdScale = 130, expandStyle = ExpandStyle.INSTANT))
+            width = 50, height = 36, thirdScale = 130, expandStyle = ExpandStyle.INSTANT))
         var second: (() -> Rect)? = null
         var third: (() -> Rect)? = null
         var touch = Rect.Zero
@@ -92,7 +92,8 @@ class VisualRefinementDeviceTest {
                 assertEquals(two.height, two.width, 1f)
                 assertEquals(three.height, three.width, 1f)
                 assertEquals(two.center.y, three.center.y, 1f)
-                assertEquals(two.height * 2f, three.height, 2f)
+                assertEquals(compactCapsuleHeight(a, settings.value).value * compose.activity.resources.displayMetrics.density, two.height, 1f)
+                assertEquals(two.height * 1.3f, three.height, 2f)
                 assertTrue(if (left) three.right < two.left else two.right < three.left)
                 assertEquals(touch.left, minOf(two.left, three.left), 1f)
                 assertEquals(touch.right, maxOf(two.right, three.right), 1f)

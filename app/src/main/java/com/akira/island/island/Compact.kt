@@ -165,8 +165,9 @@ val Digits: TextStyle
 fun activeHeight(s: IslandSettings): Dp = (s.heightDp + s.activeExtra).dp
 
 internal fun miniDiameter(act: Act, s: IslandSettings, third: Boolean = false): Dp {
-    val percent = if (third) s.thirdScale else s.bubbleScale
-    return (compactCapsuleHeight(act, s) * (percent.coerceIn(65, 130) / 100f)).coerceAtLeast(18.dp)
+    val height = compactCapsuleHeight(act, s)
+    if (!third) return height
+    return (height * (s.thirdScale.coerceIn(65, 130) / 100f)).coerceAtLeast(18.dp)
 }
 
 internal fun compactCapsuleHeight(act: Act, s: IslandSettings): Dp =

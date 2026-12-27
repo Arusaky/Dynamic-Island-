@@ -585,7 +585,6 @@ data class IslandSettings(
     val swipeDismissSystem: Boolean = false,
     val cameraReveal: Boolean = true,
     val cameraRetract: Boolean = true,
-    val bubbleScale: Int = 100,
     val thirdScale: Int = 100,
     val tapStrength: TouchStrength = TouchStrength.NORMAL,
     val holdStrength: TouchStrength = TouchStrength.NORMAL,
@@ -656,7 +655,7 @@ internal fun Json.decodeIslandSettings(raw: String): IslandSettings {
     val saved = parseToJsonElement(raw).jsonObject
     fun oldToggle(key: String) = (saved[key] as? JsonPrimitive)?.booleanOrNull ?: true
     val settings = buildJsonObject {
-        saved.forEach { (key, value) -> put(key, value) }
+        saved.forEach { (key, value) -> if (key != "bubbleScale") put(key, value) }
         for ((key, pair) in legacyEventPairs) {
             val (on, off) = pair
             if (key !in saved && (on in saved || off in saved)) {

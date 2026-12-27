@@ -1,5 +1,6 @@
 ## New in this test build
 
+• The second activity stays round and matches the capsule height automatically. Previous scaling is ignored.
 • Appearance → Effects → Follow Vocals. Enable Live equalizer, allow audio access and play a song. Bars respond to vocal frequencies in playback. Adjust sensitivity to taste. This replaces the catalog rhythm option.
 • Appearance → Color and border → Island material. Switch between Plain fill, Frosted glass and Liquid Glass without opening the island. The surface changes immediately.
 • On the same screen, open Individual cards, choose Timer and enable Use a custom appearance. Adjust fill and border width, then compare the timer with the player.
@@ -21,7 +22,7 @@
 • The player retries failed media session connections. Synced lyrics update more frequently with reduced effects enabled.
 • You can keep contacts and weather location out of backups. Payment screen detection has also been refined.
 • Swiping up hides the banner and keeps the message in Android. Under Gestures you can enable removal from Android and adjust haptic feedback.
-• In Behavior, adjust both bubble sizes and choose how the island appears and retracts at the camera. Set the V / U cutout width in Position and size.
+• In Behavior, adjust the third circle size and choose how the island appears and retracts at the camera. Set the V / U cutout width in Position and size.
 • Activities follow your finger when swiping. The equalizer adapts its contrast to the island background.
 • Charging respects the idle expansion setting. In Dynamic cards you can adjust the displayed alarm time without changing the Android alarm.
 • Tap the droplet as soon as it reaches full size. Choose the single-tap action under Gestures.
