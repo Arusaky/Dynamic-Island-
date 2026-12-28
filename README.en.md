@@ -1,6 +1,6 @@
 <!-- Aurora documentation design; images and links only -->
 <p align="center">
-  <img src="docs/readme-aurora/hero-en.jpg" width="854" alt="Dynamic Island — Arusaky Studio">
+  <img src="docs/1.7.5/gallery/hero-en.webp" width="854" alt="Dynamic Island 1.7.5 for Android. Music, flashlight and a timer together">
 </p>
 <p align="center">
   <a href="https://github.com/Arusaky/Dynamic-Island-/releases/latest/download/DynamicIsland.apk"><img src="docs/readme-aurora/download-en.svg" height="43" alt="Download APK"></a>&nbsp;
@@ -13,29 +13,23 @@
 
 <div align="center">
 
-# 🏝️ Dynamic Island for Android
-
-**An iPhone-style Dynamic Island around the camera of any Android phone**
-
-Notifications with reply · navigation · payments · music with lyrics · calls · timers · downloads · charging · flashlight · system events
+**Dynamic Island for Android 8+** · Free · No ads
 
 [![Version 1.7.5](https://img.shields.io/badge/version-1.7.5-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Arusaky/Dynamic-Island-/total?style=for-the-badge&label=downloads&color=34C759&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/Arusaky/Dynamic-Island-/android.yml?style=for-the-badge&label=build&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/actions)
-<br>
-![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
-![No ads](https://img.shields.io/badge/ads-0-black?style=flat-square)
-
-<img src="app/src/main/res/drawable-nodpi/release175_player.webp" width="820" alt="Expanded player with artwork and a waveform">
-
-### [⬇️ Download the latest version](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 
 [What's new](#-whats-new-in-175) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#%EF%B8%8F-settings) · [How it works](#-how-it-works)
 
 </div>
 
+<p align="center">
+  <img src="docs/1.7.5/gallery/replies-en.webp" width="854" alt="Fluid Milk notification with conversation history, Reply and Mark as read">
+</p>
+
+Read messages and reply right above the camera. Tap the drop to open the conversation. The Reply button appears when the messaging app supports quick replies.
+
+**Features → Notifications → Notification style → Fluid Milk**
 
 ---
 
@@ -47,7 +41,7 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 - Added Quick Share, flights, match scores and a GPS indicator. Back up your settings and follow the dots to find new features.
 
 <p align="center">
-  <img src="docs/1.7.5/appearance-en.webp" width="820" alt="Brief with quick actions and the adjustable flashlight">
+  <img src="docs/1.7.5/gallery/tools-en.webp" width="854" alt="Steps in the Brief notch and the adjustable flashlight beam">
 </p>
 
 Turn on **Features → Extra controls → Brief**, then tap the idle island. For the notch, choose **Appearance → Position and size → Like a notch**.
@@ -64,10 +58,13 @@ Turn on **Features → Extra controls → Brief**, then tap the idle island. For
 ## 📱 Features
 
 <p align="center">
-  <img src="docs/1.7.5/live-en.webp" width="820" alt="A flight, a Quick Share transfer and a match score, compact and expanded">
+  <img src="docs/1.7.5/gallery/live-en.webp" width="854" alt="Flight and gate, Quick Share progress and a live match score">
 </p>
 
 **Features → Dynamic cards → See examples**. Tap a capsule to expand it. Real cards use data from supported notifications.
+
+<details>
+<summary><b>All cards and actions</b></summary>
 
 <table>
 <tr><th>Card</th><th>In the capsule</th><th>On tap</th></tr>
@@ -88,11 +85,17 @@ Turn on **Features → Extra controls → Brief**, then tap the idle island. For
 <tr><td>⚽ <b>Sports</b></td><td>Teams and score</td><td>Match status and the latest event</td></tr>
 </table>
 
+</details>
+
 The second activity appears in a bubble as tall as the capsule. Tap it to open the card. Enable a third activity in **Features → Behavior** to show another bubble when there is room.
 
 ### 🔔 Events
 
-Short notices in the capsule, each can be turned on separately:
+<p align="center">
+  <img src="docs/1.7.5/gallery/events-en.webp" width="854" alt="Battery levels for each earbud and case, VPN, charging and time until the alarm">
+</p>
+
+Choose what to show under **Features → Events**. Individual battery levels appear when the companion app supplies them.
 
 | | | |
 | --- | --- | --- |
@@ -144,9 +147,23 @@ New versions install over old ones; your settings are kept (from 1.6.0 or older 
 | Push left / right | Next / previous track |
 | Tap a ringing timer | Stop the alarm |
 
+### ⏱️ My timers
+
+<p align="center">
+  <img src="docs/1.7.5/gallery/timers-en.webp" width="854" alt="My timers. Two named countdowns with independent controls">
+</p>
+
+Enable **Features → Behavior → Tapping the empty island → My timers**. Tap the idle island, choose My timers, then enter a duration and a name. Start a second timer while the first one runs.
+
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## ⚙️ Settings
+
+<p align="center">
+  <img src="docs/1.7.5/gallery/palette-en.webp" width="854" alt="Custom download card with fill color and glass density controls">
+</p>
+
+Open **Appearance → Color and border → Individual cards**. Select a card and enable “Use a custom appearance”. Choose a fill and border. When glass is enabled, you can also adjust its density.
 
 Four tabs:
 
@@ -170,6 +187,10 @@ Four tabs:
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 🧩 How it works
+
+![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 
 <details>
 <summary>For developers</summary>

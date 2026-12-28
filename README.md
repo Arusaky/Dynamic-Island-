@@ -1,6 +1,6 @@
 <!-- Aurora documentation design; images and links only -->
 <p align="center">
-  <img src="docs/readme-aurora/hero-ru.jpg" width="854" alt="Dynamic Island — Arusaky Studio">
+  <img src="docs/1.7.5/gallery/hero-ru.webp" width="854" alt="Dynamic Island 1.7.5 для Android. Плеер, фонарик и таймер одновременно">
 </p>
 <p align="center">
   <a href="https://github.com/Arusaky/Dynamic-Island-/releases/latest/download/DynamicIsland.apk"><img src="docs/readme-aurora/download-ru.svg" height="43" alt="Скачать APK"></a>&nbsp;
@@ -13,28 +13,23 @@
 
 <div align="center">
 
-# 🏝️ Динамический остров для Android
-
-**Dynamic Island в стиле iPhone над камерой любого Android-смартфона**
-
-Уведомления с ответом · навигатор · оплата · музыка с текстом песен · звонки · таймеры · загрузки · зарядка · фонарик · системные события
+**Динамический остров для Android 8+** · Бесплатно · Без рекламы
 
 [![Версия 1.7.5](https://img.shields.io/badge/%D0%B2%D0%B5%D1%80%D1%81%D0%B8%D1%8F-1.7.5-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 [![Загрузки](https://img.shields.io/github/downloads/Arusaky/Dynamic-Island-/total?style=for-the-badge&label=%D0%B7%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8&color=34C759&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases)
 [![Сборка](https://img.shields.io/github/actions/workflow/status/Arusaky/Dynamic-Island-/android.yml?style=for-the-badge&label=%D1%81%D0%B1%D0%BE%D1%80%D0%BA%D0%B0&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/actions)
-<br>
-![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
-![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
-![Без рекламы](https://img.shields.io/badge/%D1%80%D0%B5%D0%BA%D0%BB%D0%B0%D0%BC%D1%8B-0-black?style=flat-square)
-
-<img src="app/src/main/res/drawable-nodpi/release175_player.webp" width="820" alt="Раскрытый плеер с обложкой и волной воспроизведения">
-
-### [⬇️ Скачать последнюю версию](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 
 [Что нового](#-что-нового-в-175) · [Возможности](#-возможности) · [Установка](#-установка) · [Жесты](#-жесты) · [Настройки](#%EF%B8%8F-настройки) · [Как устроено](#-как-устроено)
 
 </div>
+
+<p align="center">
+  <img src="docs/1.7.5/gallery/replies-ru.webp" width="854" alt="Чат в капле уведомления с кнопками ответа и отметки о прочтении">
+</p>
+
+Читайте сообщения и отвечайте прямо над камерой. Коснитесь капли, чтобы открыть переписку. Если приложение поддерживает быстрые ответы, появится кнопка «Ответить».
+
+**Функции → Уведомления → Вид уведомлений → Жидкое уведомление**
 
 ---
 
@@ -46,7 +41,7 @@
 - Добавлены Quick Share, рейсы, счёт матчей и индикатор GPS. В настройках появились резервные копии и отметки новых функций.
 
 <p align="center">
-  <img src="docs/1.7.5/appearance-ru.webp" width="820" alt="Сводка с быстрыми действиями и фонарик с регулируемым лучом">
+  <img src="docs/1.7.5/gallery/tools-ru.webp" width="854" alt="Сводка с шагами в режиме выреза и фонарик с регулируемой яркостью">
 </p>
 
 Включите **Функции → Дополнительная панель → Сводка** и нажмите на пустой остров. Для выреза выберите **Оформление → Положение и размер → Как вырез**.
@@ -63,10 +58,13 @@
 ## 📱 Возможности
 
 <p align="center">
-  <img src="docs/1.7.5/live-ru.webp" width="820" alt="Рейс, передача Quick Share и счёт матча в капсуле и после раскрытия">
+  <img src="docs/1.7.5/gallery/live-ru.webp" width="854" alt="Номер рейса и выход на посадку, прогресс Quick Share и счёт матча">
 </p>
 
 **Функции → Динамические карточки → Посмотреть примеры**. Нажмите на капсулу, чтобы раскрыть её. Для настоящих карточек нужны данные из совместимых уведомлений.
+
+<details>
+<summary><b>Все карточки и действия</b></summary>
 
 <table>
 <tr><th>Карточка</th><th>В капсуле</th><th>По нажатию</th></tr>
@@ -87,11 +85,17 @@
 <tr><td>⚽ <b>Спорт</b></td><td>Команды и счёт</td><td>Ход матча и последнее событие</td></tr>
 </table>
 
+</details>
+
 Вторая активность появляется в кружке высотой с остров. Нажмите на него, чтобы открыть карточку. Третья активность появится, если её включить в **Функции → Поведение** и на экране хватит места.
 
 ### 🔔 События
 
-Короткие уведомления в капсуле, каждое включается отдельно:
+<p align="center">
+  <img src="docs/1.7.5/gallery/events-ru.webp" width="854" alt="Заряд двух наушников и кейса, VPN, зарядка и время до будильника">
+</p>
+
+В **Функции → События** выберите, какие изменения показывать. Раздельный заряд появится, если приложение наушников передаёт эти данные.
 
 | | | |
 | --- | --- | --- |
@@ -143,9 +147,23 @@
 | Толкнуть влево / вправо | Следующий / предыдущий трек |
 | Нажатие на звонящий таймер | Выключить звонок |
 
+### ⏱️ Мои таймеры
+
+<p align="center">
+  <img src="docs/1.7.5/gallery/timers-ru.webp" width="854" alt="Мои таймеры. Два отсчёта с разными именами и отдельным управлением">
+</p>
+
+Включите **Функции → Поведение → Пустой остров по нажатию → Мои таймеры**. Нажмите на пустой остров, выберите «Мои таймеры», укажите минуты и имя. Следующий таймер можно запустить, пока идёт первый.
+
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## ⚙️ Настройки
+
+<p align="center">
+  <img src="docs/1.7.5/gallery/palette-ru.webp" width="854" alt="Настройка карточки загрузки. Заливка, цвет и плотность стекла">
+</p>
+
+Откройте **Оформление → Цвет и рамка → Карточки по отдельности**. Выберите карточку и включите «Свой вид карточки». Заливку и рамку можно настроить отдельно. При включённом стекле доступна его плотность.
 
 Четыре вкладки:
 
@@ -169,6 +187,10 @@
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
 ## 🧩 Как устроено
+
+![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
+![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 
 <details>
 <summary>Для разработчиков</summary>
