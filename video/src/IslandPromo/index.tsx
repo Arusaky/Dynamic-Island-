@@ -48,7 +48,7 @@ const S = {
 } satisfies Record<string, Shape>;
 
 // ——— Шрифт ———
-const useInter = () => {
+export const useInter = () => {
   const [handle] = React.useState(() => delayRender("Шрифт Inter"));
   React.useEffect(() => {
     const faces = [

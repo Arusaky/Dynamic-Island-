@@ -1,6 +1,7 @@
 @file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -61,7 +62,7 @@ fun ColorsScreen(onBack: () -> Unit) {
         } else IndividualCardPreview(s, kind)
     }) {
         GroupItem(Pos.Single, Icons.Rounded.Layers, title, kind?.title ?: common,
-            color = Tile.Blue, onClick = { choose = true }) { Arrow() }
+            newFeature = NewFeature.CARD_LOOK, color = Tile.Blue, onClick = { choose = true }) { Arrow() }
         if (kind != null) {
             IndividualCardEditor(s, kind)
             return@Page

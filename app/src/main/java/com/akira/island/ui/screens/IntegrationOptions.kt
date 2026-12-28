@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import android.text.format.DateFormat
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
@@ -45,21 +46,21 @@ internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
         GroupToggle(Pos.First, Icons.Rounded.Downloading, tr("Дополнительные карточки Android", "Extra Android cards"),
             tr("Экспериментально. Маршрут или передача без процента, если источник сообщает только тип события.",
                 "Experimental. Route or transfer without a percentage when only the event type is available."),
-            s.structuredCards, color = Tile.Teal) { v -> SettingsRepo.update { copy(structuredCards = v) } }
+            s.structuredCards, newFeature = NewFeature.STRUCTURED_CARDS, color = Tile.Teal) { v -> SettingsRepo.update { copy(structuredCards = v) } }
         GroupToggle(Pos.Middle, Icons.Rounded.SwapVert, "Quick Share",
             tr("Направление и прогресс из совместимых уведомлений", "Direction and progress from supported notifications"),
-            s.quickShare, color = Tile.Teal) { v -> SettingsRepo.update { copy(quickShare = v) } }
+            s.quickShare, newFeature = NewFeature.QUICK_SHARE, color = Tile.Teal) { v -> SettingsRepo.update { copy(quickShare = v) } }
         GroupToggle(Pos.Middle, Icons.Rounded.Flight, tr("Рейсы", "Flights"),
             tr("Номер рейса, статус и выход из уведомлений", "Flight number, status and gate from notifications"),
-            s.autoFlights, color = Tile.Purple) { v -> SettingsRepo.update { copy(autoFlights = v) } }
+            s.autoFlights, newFeature = NewFeature.FLIGHTS, color = Tile.Purple) { v -> SettingsRepo.update { copy(autoFlights = v) } }
         if (s.autoFlights) GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Источник рейсов", "Flight source"),
-            sourceLabel(s.flightApp),
+            sourceLabel(s.flightApp), newFeature = NewFeature.FLIGHT_SOURCE,
             color = Tile.Purple, onClick = { pickFlight = true })
         GroupToggle(Pos.Middle, Icons.Rounded.SportsSoccer, tr("Спортивное табло", "Match score"),
             tr("Команды, счёт и ход матча из уведомлений", "Teams, score and match status from notifications"),
-            s.autoScores, color = Tile.Teal) { v -> SettingsRepo.update { copy(autoScores = v) } }
+            s.autoScores, newFeature = NewFeature.SCORES, color = Tile.Teal) { v -> SettingsRepo.update { copy(autoScores = v) } }
         if (s.autoScores) GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Источник матчей", "Score source"),
-            sourceLabel(s.matchApp),
+            sourceLabel(s.matchApp), newFeature = NewFeature.SCORE_SOURCE,
             color = Tile.Teal, onClick = { pickFlight = false })
         if (s.autoScores) {
             val x by ExtrasRepo.state.collectAsState()
@@ -70,7 +71,7 @@ internal fun IntegrationOptions(s: IslandSettings, onExamples: () -> Unit) {
                         "Experimental. Without a notification, accessibility reads the visible Google score bubble while unlocked. On device only. Requires accessible text.")
                 else tr("Выберите Google или все приложения и разрешите уведомления Google в острове.",
                     "Select Google or all apps and allow Google notifications in the island."),
-                x.pinnedGoogleScore, color = Tile.Teal) { v -> ExtrasRepo.update { copy(pinnedGoogleScore = v) } }
+                x.pinnedGoogleScore, newFeature = NewFeature.GOOGLE_SCORE, color = Tile.Teal) { v -> ExtrasRepo.update { copy(pinnedGoogleScore = v) } }
         }
         GroupItem(Pos.Last, Icons.Rounded.Dashboard, samples,
             tr("Только примеры, без подключения к сервисам", "Examples only, no connected services"),

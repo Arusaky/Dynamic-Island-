@@ -114,17 +114,17 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
                     "С активностью, раскрытый остров и уведомления: ширина {0}%, текст {1}%",
                     "With activity, expanded island and notifications: width {0}%, text {1}%", s.expandedWidthPercent, s.contentScale,
                 ),
-                color = Tile.Purple, onClick = { open(Screen.LOOK) }) { Arrow() }
+                color = Tile.Purple, newFeatures = NewFeature.shape, onClick = { open(Screen.LOOK) }) { Arrow() }
         }
 
         SectionHeader(tr("Цвет и материал", "Color and material"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.FormatColorFill, tr("Цвет и рамка", "Color and border"),
                 tr("Капсула и карточки: заливка, рамка, стекло и кнопки", "Capsule and cards: fill, border, glass and controls"),
-                color = Tile.Orange, onClick = { open(Screen.COLORS) }) { Arrow() }
+                color = Tile.Orange, newFeatures = NewFeature.colors, onClick = { open(Screen.COLORS) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.LibraryMusic, tr("Плеер", "Player"),
                 tr("Стиль, обложка и название песни в капсуле", "Style, artwork and song information in the capsule"),
-                color = Tile.Pink, newFeatures = setOf(NewFeature.PLAYER_GRADIENT), onClick = { open(Screen.PLAYER_LOOK) }) { Arrow() }
+                color = Tile.Pink, newFeatures = NewFeature.player, onClick = { open(Screen.PLAYER_LOOK) }) { Arrow() }
         }
 
         SectionHeader(tr("Шрифт", "Font"))
@@ -137,7 +137,7 @@ fun CapsuleScreen(open: (Screen) -> Unit) {
                 "${s.expandStyle.title} · ${s.durationPercent}%",
                 color = Tile.Blue, newFeatures = NewFeature.expansion, onClick = { open(Screen.ANIM) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.AutoAwesome, tr("Эффекты", "Effects"), effectsSummary(s),
-                color = Tile.Purple, newFeatures = setOf(NewFeature.FOLLOW_VOCALS), onClick = { open(Screen.EFFECTS) }) { Arrow() }
+                color = Tile.Purple, newFeatures = NewFeature.effects, onClick = { open(Screen.EFFECTS) }) { Arrow() }
         }
     }
 }
@@ -202,7 +202,7 @@ fun LookScreen(onBack: () -> Unit) {
             val maxShoulder = (s.heightDp / 2f).toInt().coerceIn(1, 30)
             val shoulder = s.notchTopRadius.coerceIn(0, maxShoulder)
             GroupSlider(Pos.Single, Icons.Rounded.RoundedCorner, tr("Верхние углы выреза", "Notch top corners"), shoulder.toFloat(), 0f..maxShoulder.toFloat(),
-                if (shoulder == 0) tr("Авто", "Auto") else "$shoulder dp", color = Tile.Teal) {
+                if (shoulder == 0) tr("Авто", "Auto") else "$shoulder dp", newFeature = NewFeature.NOTCH_CORNERS, color = Tile.Teal) {
                 v -> SettingsRepo.update { copy(notchTopRadius = v.roundToInt()) }
             }
         }
@@ -241,16 +241,16 @@ fun AnimScreen(onBack: () -> Unit) {
                 tr("Точка в капсуле", "Indicator in the capsule"),
                 tr("Оранжевая при записи звука. Зелёная, когда камера стала недоступна, в том числе по системным причинам.",
                     "Orange during audio capture. Green when a camera becomes unavailable, including for system reasons."),
-                s.sensorStatus, color = Tile.Green) { v -> SettingsRepo.update { copy(sensorStatus = v) } }
+                s.sensorStatus, newFeature = NewFeature.SENSOR_DOTS, color = Tile.Green) { v -> SettingsRepo.update { copy(sensorStatus = v) } }
             if (s.sensorStatus) GroupToggle(Pos.Last, Icons.Rounded.BlurCircular, tr("Слева от камеры", "Left of the camera"),
-                null, s.sensorStatusLeft, color = Tile.Teal) { v -> SettingsRepo.update { copy(sensorStatusLeft = v) } }
+                null, s.sensorStatusLeft, newFeature = NewFeature.SENSOR_LEFT, color = Tile.Teal) { v -> SettingsRepo.update { copy(sensorStatusLeft = v) } }
         }
         GpsSettings()
 
         SectionHeader(tr("Движение", "Motion"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Animation, tr("Стиль раскрытия", "Expansion style"), s.expandStyle.title, color = Tile.Purple,
-                badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT }, newFeatures = NewFeature.expansion,
+                badge = workInProgress.takeIf { s.expandStyle == ExpandStyle.SOFT },
                 onClick = { styleDialog = true })
             if (s.expandStyle != ExpandStyle.INSTANT) GroupSlider(
                 Pos.Middle, Icons.Rounded.Speed, tr("Длительность", "Duration"),
@@ -284,13 +284,6 @@ fun AnimScreen(onBack: () -> Unit) {
     if (styleDialog) {
         ChoiceDialog(tr("Стиль раскрытия", "Expansion style"), ExpandStyle.entries, s.expandStyle, { it.title },
             { v -> SettingsRepo.update { copy(expandStyle = v) } },
-            optionFeature = { style ->
-                when (style) {
-                    ExpandStyle.SOFT -> NewFeature.SOFT_EXPANSION
-                    ExpandStyle.HYPEROS -> NewFeature.HYPEROS_EXPANSION
-                    else -> null
-                }
-            },
             optionBadge = { style -> workInProgress.takeIf { style == ExpandStyle.SOFT } },
         ) { styleDialog = false }
     }
@@ -459,32 +452,41 @@ private fun ArtworkGlowSettings(s: IslandSettings, showSample: (String?) -> Unit
         GroupToggle(if (s.stateGlow) Pos.First else Pos.Single, Icons.Rounded.Flare,
             tr("Свечение событий", "Activity glow"),
             tr("Цвет события заменяет цвет обложки.", "Activity color overrides artwork."),
-            s.stateGlow, color = Tile.Purple) { v ->
+            s.stateGlow, newFeature = NewFeature.ACTIVITY_GLOW, color = Tile.Purple) { v ->
             SettingsRepo.update { copy(stateGlow = v) }
             showSample(if (v) "torch" else null)
         }
         SettingsDisclosure(s.stateGlow, s.reduceEffects) {
             val palette = listOf(0xFF30D158, 0xFFFFD60A, 0xFF64D2FF, 0xFFBF5AF2, 0xFFFF375F, 0xFFFFFFFF)
-            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Фонарик", "Flashlight"), color = Color(s.torchGlowColor))
-            Swatches(palette, s.torchGlowColor) { v -> SettingsRepo.update { copy(torchGlowColor = v) } }
-            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Загрузка", "Download"), color = Color(s.downloadGlowColor))
-            Swatches(palette, s.downloadGlowColor) { v -> SettingsRepo.update { copy(downloadGlowColor = v) } }
-            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Зарядка", "Charging"), color = Color(s.chargingGlowColor))
-            Swatches(palette, s.chargingGlowColor) { v -> SettingsRepo.update { copy(chargingGlowColor = v) } }
-            GroupToggle(Pos.Middle, Icons.Rounded.Flare, "VPN", null, s.vpnGlow, color = Tile.Teal) { v ->
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Фонарик", "Flashlight"), color = Color(s.torchGlowColor), newFeatures = setOf(NewFeature.GLOW_TORCH))
+            Swatches(palette, s.torchGlowColor) { v ->
+                SettingsRepo.featureDiscovery.acknowledge(NewFeature.GLOW_TORCH)
+                SettingsRepo.update { copy(torchGlowColor = v) }
+            }
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Загрузка", "Download"), color = Color(s.downloadGlowColor), newFeatures = setOf(NewFeature.GLOW_DOWNLOAD))
+            Swatches(palette, s.downloadGlowColor) { v ->
+                SettingsRepo.featureDiscovery.acknowledge(NewFeature.GLOW_DOWNLOAD)
+                SettingsRepo.update { copy(downloadGlowColor = v) }
+            }
+            GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Зарядка", "Charging"), color = Color(s.chargingGlowColor), newFeatures = setOf(NewFeature.GLOW_CHARGING))
+            Swatches(palette, s.chargingGlowColor) { v ->
+                SettingsRepo.featureDiscovery.acknowledge(NewFeature.GLOW_CHARGING)
+                SettingsRepo.update { copy(chargingGlowColor = v) }
+            }
+            GroupToggle(Pos.Middle, Icons.Rounded.Flare, "VPN", null, s.vpnGlow, newFeature = NewFeature.GLOW_VPN, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(vpnGlow = v) }
             }
             if (s.vpnGlow) Swatches(palette, s.vpnGlowColor) { v -> SettingsRepo.update { copy(vpnGlowColor = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.Palette, tr("Свечение в приложениях", "App glow"),
-                s.glowApps.size.toString(), color = Color(s.appGlowColor), onClick = { pickGlowApps = true }) { Arrow() }
+                s.glowApps.size.toString(), color = Color(s.appGlowColor), newFeature = NewFeature.GLOW_APPS, onClick = { pickGlowApps = true }) { Arrow() }
             if (s.glowApps.isNotEmpty()) Swatches(palette, s.appGlowColor) { v -> SettingsRepo.update { copy(appGlowColor = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.Flare, tr("Приоритет", "Priority"),
-                s.glowPriority.joinToString(" › ") { names[it].orEmpty() }, color = Tile.Purple, onClick = { order = true }) { Arrow() }
-            GroupToggle(Pos.Middle, Icons.Rounded.Palette, tr("Градиент", "Gradient"), null, s.gradientGlow, color = Tile.Teal) { v ->
+                s.glowPriority.joinToString(" › ") { names[it].orEmpty() }, color = Tile.Purple, newFeature = NewFeature.GLOW_PRIORITY, onClick = { order = true }) { Arrow() }
+            GroupToggle(Pos.Middle, Icons.Rounded.Palette, tr("Градиент", "Gradient"), null, s.gradientGlow, newFeature = NewFeature.GLOW_GRADIENT, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(gradientGlow = v) }
             }
             GroupToggle(Pos.Last, Icons.Rounded.Waves, tr("Пульсация", "Pulse"),
-                null, s.stateGlowPulse, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlowPulse = v) } }
+                null, s.stateGlowPulse, newFeature = NewFeature.GLOW_PULSE, color = Tile.Purple) { v -> SettingsRepo.update { copy(stateGlowPulse = v) } }
         }
     }
     if (s.stateGlow) {
@@ -494,7 +496,7 @@ private fun ArtworkGlowSettings(s: IslandSettings, showSample: (String?) -> Unit
             keys.forEachIndexed { index, key ->
                 GroupItem(when (index) { 0 -> Pos.First; keys.lastIndex -> Pos.Last; else -> Pos.Middle },
                     Icons.Rounded.Flare, names[key].orEmpty(), (extras.eventLights[key] ?: EventLight.DEFAULT).title,
-                    color = Tile.Purple, onClick = { editLight = key; showSample(key) }) { Arrow() }
+                    color = Tile.Purple, newFeature = NewFeature.GLOW_ANIMATION, onClick = { editLight = key; showSample(key) }) { Arrow() }
             }
         }
         SettingsHint(tr("Выберите событие, чтобы увидеть его свечение в примере. «Общие настройки» применяют градиент и пульсацию выше.",

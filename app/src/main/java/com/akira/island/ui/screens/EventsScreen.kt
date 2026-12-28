@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import android.media.AudioManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +45,6 @@ import com.akira.island.core.displayDurationMs
 import com.akira.island.core.Notice
 import com.akira.island.core.PayReady
 import com.akira.island.data.IslandSettings
-import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.Act
 import com.akira.island.island.PreviewScene
@@ -128,7 +128,7 @@ fun EventsScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Outlined.Bolt, strings.getString(R.string.events_charging),
                 strings.getString(R.string.events_charging_hint),
-                s.evCharging, color = Tile.Battery, newFeature = NewFeature.CHARGING_EVENT) { set { copy(evCharging = it) } }
+                s.evCharging, color = Tile.Battery) { set { copy(evCharging = it) } }
             GroupToggle(Pos.Last, Icons.Outlined.BatteryAlert, strings.getString(R.string.events_low_battery),
                 strings.getString(R.string.events_low_battery_hint, LOW_BATTERY_THRESHOLD),
                 s.evLowBattery, color = Tile.Battery) { set { copy(evLowBattery = it) } }
@@ -137,14 +137,12 @@ fun EventsScreen(onBack: () -> Unit) {
         SectionHeader(strings.getString(R.string.events_connections))
         Group {
             GroupToggle(Pos.First, Icons.Outlined.Wifi, strings.getString(R.string.events_wifi), strings.getString(R.string.events_connection_hint),
-                s.evWifi, color = Tile.Connection, newFeature = NewFeature.WIFI_EVENT,
-                newFeatureLabel = strings.getString(R.string.events_new)) { set { copy(evWifi = it) } }
+                s.evWifi, color = Tile.Connection) { set { copy(evWifi = it) } }
             GroupToggle(Pos.Middle, Icons.Outlined.Headphones, strings.getString(R.string.events_headphones),
                 strings.getString(R.string.events_headphones_hint),
-                s.evHeadset, color = Tile.Connection, newFeature = NewFeature.HEADSET_EVENT,
-                newFeatureLabel = strings.getString(R.string.events_new)) { set { copy(evHeadset = it) } }
+                s.evHeadset, color = Tile.Connection) { set { copy(evHeadset = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.Usb, strings.getString(R.string.events_usb), strings.getString(R.string.events_connection_hint),
-                s.evUsb, color = Tile.Connection, newFeature = NewFeature.USB_EVENT) { set { copy(evUsb = it) } }
+                s.evUsb, color = Tile.Connection) { set { copy(evUsb = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.VpnKey, strings.getString(R.string.events_vpn), strings.getString(R.string.events_vpn_hint),
                 s.evVpn, color = Tile.Connection) { on -> set { copy(evVpn = on) } }
             GroupToggle(Pos.Last, Icons.Rounded.WifiTethering, strings.getString(R.string.events_hotspot), strings.getString(R.string.events_hotspot_hint),
@@ -156,7 +154,7 @@ fun EventsScreen(onBack: () -> Unit) {
                 tr("Заряд наушников и кейса", "Earbuds and case"),
                 if (s.earbudApp.isBlank()) tr("Выберите приложение, которое показывает заряд в уведомлении", "Choose an app that reports levels in a notification")
                 else com.akira.island.island.rememberAppShortcut(s.earbudApp).label,
-                color = Tile.Connection, onClick = { pickEarbuds = true })
+                color = Tile.Connection, newFeature = NewFeature.EARBUD_SOURCE, onClick = { pickEarbuds = true })
             if (pickEarbuds) com.akira.island.ui.AppPicker(tr("Приложение наушников", "Headphone app"),
                 setOf(s.earbudApp).filter { it.isNotBlank() }.toSet(), onDismiss = { pickEarbuds = false },
                 onApply = { packages ->
@@ -171,7 +169,7 @@ fun EventsScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.AirplanemodeActive, strings.getString(R.string.events_airplane),
                 strings.getString(R.string.events_on_off_hint),
-                s.evAirplane, color = Tile.Orange, newFeature = NewFeature.AIRPLANE_EVENT) { set { copy(evAirplane = it) } }
+                s.evAirplane, color = Tile.Orange) { set { copy(evAirplane = it) } }
             GroupToggle(Pos.Middle, Icons.Rounded.DoNotDisturbOn, strings.getString(R.string.events_dnd),
                 strings.getString(R.string.events_dnd_hint),
                 s.evDnd, color = Tile.Indigo) { set { copy(evDnd = it) } }
@@ -219,7 +217,7 @@ fun EventsScreen(onBack: () -> Unit) {
                     tr("Авто", "Auto") + " · " + seconds(sample.displayDurationMs(s).toInt())
                 } else s.alarmBannerSeconds.toString() + tr(" с", " s")
                 GroupSlider(Pos.Middle, null, tr("Сколько показывать плашку", "Banner duration"),
-                    s.alarmBannerSeconds.toFloat(), 0f..60f, duration, steps = 11, color = Tile.Orange) { v ->
+                    s.alarmBannerSeconds.toFloat(), 0f..60f, duration, steps = 11, newFeature = NewFeature.ALARM_BANNER, color = Tile.Orange) { v ->
                     set { copy(alarmBannerSeconds = v.roundToInt()) }
                 }
             }

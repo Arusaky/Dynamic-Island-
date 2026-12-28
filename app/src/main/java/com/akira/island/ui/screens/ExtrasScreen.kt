@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -51,7 +52,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
     Page(tr("Дополнительная панель", "Extra controls"), onBack) {
         GroupToggle(Pos.Single, Icons.Rounded.Dashboard, tr("Сводка", "Brief"),
             tr("Часы, шаги и погода на трёх страницах раскрытого пустого острова", "Clock, steps and weather on three pages of the expanded idle island"),
-            s.briefEnabled, color = Tile.Purple) { ExtrasRepo.update { copy(briefEnabled = it) } }
+            s.briefEnabled, newFeature = NewFeature.BRIEF_GESTURES, color = Tile.Purple) { ExtrasRepo.update { copy(briefEnabled = it) } }
         if (s.briefEnabled) {
             GroupItem(Pos.Single, Icons.Rounded.Schedule, tr("Стиль часов", "Clock style"), s.briefClockStyle.title,
                 color = Tile.Purple, onClick = { clockStyle = true })
@@ -82,11 +83,11 @@ fun ExtrasScreen(onBack: () -> Unit) {
             GroupItem(Pos.Middle, Icons.Rounded.Apps, tr("Кнопка VPN", "VPN shortcut"),
                 if (s.vpnPackage.isBlank()) tr("Открыть выбранное приложение", "Open a chosen app")
                 else com.akira.island.island.rememberAppShortcut(s.vpnPackage).label,
-                color = Tile.Teal, onClick = { pickVpn = true })
+                color = Tile.Teal, newFeature = NewFeature.VPN_SHORTCUT, onClick = { pickVpn = true })
             if (s.vpnPackage.isNotBlank()) GroupToggle(Pos.Middle, Icons.Rounded.VpnKey,
                 tr("Управлять VPN", "Control VPN"),
                 tr("Использовать кнопку из уведомления VPN. Если её нет, откроется приложение.",
-                    "Use the VPN notification action when available, otherwise open its app."), s.vpnAction, color = Tile.Teal) {
+                    "Use the VPN notification action when available, otherwise open its app."), s.vpnAction, newFeature = NewFeature.VPN_ACTION, color = Tile.Teal) {
                 ExtrasRepo.update { copy(vpnAction = it) }
             }
             GroupItem(Pos.Middle, Icons.Rounded.PersonAdd, tr("Добавить контакт", "Add contact"), tr("Открывает карточку контакта; до шести", "Opens the contact card; up to six"), color = Tile.Green, onClick = { runCatching { contact.launch(null) }.onFailure { error = tr("Не удалось открыть контакты", "Could not open contacts") } })
@@ -98,7 +99,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
         }
         SectionHeader(tr("Погода", "Weather"))
         GroupToggle(Pos.Single, Icons.Rounded.Cloud, tr("Температура в °F", "Temperature in °F"),
-            if (s.fahrenheit) "°F" else "°C", s.fahrenheit, color = Tile.Teal) {
+            if (s.fahrenheit) "°F" else "°C", s.fahrenheit, newFeature = NewFeature.FAHRENHEIT, color = Tile.Teal) {
             ExtrasRepo.update { copy(fahrenheit = it) }
         }
         GroupToggle(Pos.Single, Icons.Rounded.Cloud, if (s.briefEnabled) tr("Погода в сводке", "Weather in Brief") else tr("Погода в меню острова", "Weather in the island menu"),
@@ -108,7 +109,7 @@ fun ExtrasScreen(onBack: () -> Unit) {
         if (s.weatherEnabled) GroupToggle(Pos.Single, Icons.Rounded.Cloud,
             tr("Температура в капсуле", "Temperature in the capsule"),
             tr("Когда остров свободен. Скорость сети имеет приоритет.", "When idle. Network speed takes priority."),
-            s.compactWeather, color = Tile.Teal) { ExtrasRepo.update { copy(compactWeather = it) } }
+            s.compactWeather, newFeature = NewFeature.COMPACT_WEATHER, color = Tile.Teal) { ExtrasRepo.update { copy(compactWeather = it) } }
         OutlinedTextField(query, { query = it.take(100) }, label = { Text(tr("Город", "City")) }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         TextButton(enabled = !busy && query.trim().length >= 2, onClick = {
             scope.launch {

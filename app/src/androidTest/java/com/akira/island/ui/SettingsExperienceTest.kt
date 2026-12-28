@@ -226,8 +226,8 @@ class SettingsExperienceTest {
         toggleSetting("Замок на экране блокировки", IslandSettings::evLock)
         toggleSetting("Разблокировка устройства", IslandSettings::evUnlock)
         compose.runOnIdle {
-            assertTrue(NewFeature.WIFI_EVENT.name in SettingsRepo.featureDiscovery.seen.value)
-            assertTrue(NewFeature.HEADSET_EVENT.name in SettingsRepo.featureDiscovery.seen.value)
+            assertFalse("WIFI_EVENT" in SettingsRepo.featureDiscovery.seen.value)
+            assertFalse("HEADSET_EVENT" in SettingsRepo.featureDiscovery.seen.value)
         }
         val wifi = compose.runOnIdle { SettingsRepo.current.evWifi }
         val back = compose.onNodeWithContentDescription("Назад")

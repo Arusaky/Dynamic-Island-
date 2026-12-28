@@ -1,3 +1,4 @@
+import { ReleaseFilm } from "./Island175";
 import { Composition, Folder } from "remotion";
 import { HelloWorld } from "./HelloWorld";
 import { IslandPromo, PROMO_FRAMES } from "./IslandPromo";
@@ -9,6 +10,24 @@ import { Title } from "./HelloWorld/Title";
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+      <Composition
+        id="Island175"
+        component={ReleaseFilm}
+        durationInFrames={1620}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ en: false }}
+      />
+      <Composition
+        id="Island175EN"
+        component={ReleaseFilm}
+        durationInFrames={1620}
+        fps={30}
+        width={1080}
+        height={1920}
+        defaultProps={{ en: true }}
+      />
       {/* Промо-ролик «Динамический остров для Android» — вертикальное видео */}
       <Composition
         id="IslandPromo"
@@ -60,7 +79,6 @@ export const RemotionRoot: React.FC = () => {
           titleColor: "#000000",
         }}
       />
-
     </>
   );
 };

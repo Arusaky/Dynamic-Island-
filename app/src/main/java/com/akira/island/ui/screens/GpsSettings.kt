@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +25,7 @@ internal fun GpsSettings() {
     GroupToggle(Pos.Single, Icons.Rounded.MyLocation, tr("Индикатор GPS", "GPS indicator"),
         tr("Синяя точка при работе спутникового GPS. Android требует точную геолокацию и служебное уведомление. Остров не получает координаты.",
             "Blue dot while satellite GPS is active. Android requires precise location and a service notification. No coordinates are requested."),
-        GpsIndicatorService.running(current), color = Tile.Blue) { on ->
+        GpsIndicatorService.running(current), newFeature = NewFeature.GPS, color = Tile.Blue) { on ->
         when {
             !on -> GpsIndicatorService.stop(context)
             !IslandBus.serviceRunning.value || !SettingsRepo.current.enabled -> GpsIndicatorService.status.value = GpsStatus.NO_SERVICE

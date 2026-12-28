@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
@@ -21,6 +22,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.akira.island.core.AlarmInfo
 import com.akira.island.core.BatteryInfo
 import com.akira.island.core.IslandBus
+import com.akira.island.core.MediaInfo
 import com.akira.island.data.*
 import com.akira.island.service.StepRepo
 import com.akira.island.service.WeatherInfo
@@ -76,6 +78,67 @@ class BriefPanelDeviceTest {
         }
     }
     @get:Rule val rules: RuleChain = RuleChain.outerRule(seed).around(compose)
+
+    // Sample the measured island bounds, independent of screen density or animator duration.
+    private fun frames(count: Int, measure: () -> Float): List<Float> = List(count) {
+        compose.mainClock.advanceTimeBy(16)
+        compose.waitForIdle()
+        compose.runOnIdle(measure)
+    }
+
+    private fun showIsland(activity: State<Act>, expanded: Boolean, bounds: (Rect) -> Unit) {
+        val settings = SettingsRepo.current.copy(width = 110, activeWidth = 64, shadow = false,
+            liquidExpand = true, reduceEffects = false, expandStyle = ExpandStyle.FRUIT)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                IslandTheme {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        IslandBody(activity.value, expanded, settings, null, BatteryInfo(78), false, bounds)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun changingBriefPagesAnimatesTheOuterHeight() {
+        compose.runOnIdle { ExtrasRepo.update { copy(briefClockStyle = BriefClockStyle.ANALOG) } }
+        var bounds = Rect.Zero
+        showIsland(mutableStateOf(Act.Idle), true) { bounds = it }
+        val initial = bounds.height
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.onNodeWithTag("brief-next").performClick()
+            val heights = frames(50) { bounds.height }
+            assertTrue(heights.distinct().size > 4)
+            assertTrue(heights.last() < initial)
+            assertTrue(heights.all { it > 0f })
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun compactMusicAndIdleEaseInBothDirections() {
+        val music = Act.MediaA(MediaInfo("test", "", "Song", "Artist", null, null, Color.Cyan,
+            200_000, 30_000, android.os.SystemClock.elapsedRealtime(), 0f, true, true))
+        var bounds = Rect.Zero
+        val current = mutableStateOf<Act>(Act.Idle)
+        showIsland(current, false) { bounds = it }
+        val initial = bounds.width
+        compose.mainClock.autoAdvance = false
+        try {
+            for (activity in listOf(music, Act.Idle)) {
+                compose.runOnUiThread { current.value = activity }
+                val widths = frames(27) { bounds.width }
+                assertTrue(widths.distinct().size > 4)
+                assertTrue(widths.all { it > 0f })
+                if (activity == Act.Idle) assertEquals(initial, widths.last(), 1f)
+                else assertTrue(widths.last() > initial)
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
 
     private fun content(width: Int = 320, scale: Int = 100, fontScale: Float = 1f, actions: List<QuickAction> = emptyList()) {
         compose.runOnUiThread {

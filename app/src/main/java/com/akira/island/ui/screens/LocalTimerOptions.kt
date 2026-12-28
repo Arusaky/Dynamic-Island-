@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import android.app.AlarmManager
 import android.os.Build
 import androidx.compose.material.icons.Icons
@@ -23,7 +24,7 @@ internal fun LocalTimerOptions(s: IslandSettings) {
             if (notifications) tr("Только ближайший, без названия. Видимость задаёт Android.",
                 "Next timer only, without the name. Android controls visibility.")
             else tr("Уведомления недоступны. Сигнал работает отдельно.", "Notifications unavailable. Alarms work independently."),
-            s.timerNotification, color = Tile.Time) { v ->
+            s.timerNotification, newFeature = NewFeature.TIMER_NOTIFICATION, color = Tile.Time) { v ->
             if (v && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(
                     android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 request.launch(android.Manifest.permission.POST_NOTIFICATIONS)

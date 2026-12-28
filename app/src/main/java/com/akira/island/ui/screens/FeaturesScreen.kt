@@ -111,7 +111,7 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
                 color = Tile.Purple, newFeatures = NewFeature.cards, onClick = { open(Screen.CARDS) }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.ChatBubble, tr("Уведомления", "Notifications"),
                 tr("Сообщения приложений с ответом прямо в острове", "App messages with replies right in the island"),
-                color = Tile.Blue, onClick = { open(Screen.NOTIFICATIONS) }) { Arrow() }
+                color = Tile.Blue, newFeatures = NewFeature.messages, onClick = { open(Screen.NOTIFICATIONS) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.NotificationsActive, tr("События", "Events"),
                 tr("Зарядка, Wi-Fi, наушники, оплата, будильник", "Charging, Wi-Fi, headphones, payments, alarm"),
                 color = Tile.Orange, newFeatures = NewFeature.events, onClick = { open(Screen.EVENTS) }) { Arrow() }
@@ -120,26 +120,26 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
         SectionHeader(tr("Управление", "Controls"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.Gesture, tr("Жесты", "Gestures"), tr("Нажатия и свайпы по капсуле", "Taps and swipes on the capsule"),
-                color = Tile.Teal, onClick = { open(Screen.GESTURES) }) { Arrow() }
+                color = Tile.Teal, newFeatures = NewFeature.gestures, onClick = { open(Screen.GESTURES) }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.Tune, tr("Поведение", "Behavior"),
                 tr("Когда показывать и сворачивать остров, виброотклик", "When to show and collapse the island, haptics"),
-                color = Tile.Indigo, onClick = { open(Screen.BEHAVIOR) }) { Arrow() }
+                color = Tile.Indigo, newFeatures = NewFeature.behavior, onClick = { open(Screen.BEHAVIOR) }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.NotificationsOff, tr("Системные плашки", "System banners"),
                 tr("Чтобы звонок, таймер и батарею показывал только остров", "So only the island shows calls, timers and battery"),
                 color = Tile.Red, onClick = { open(Screen.BANNERS) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.Dashboard, tr("Дополнительная панель", "Extra controls"),
                 tr("Ярлыки, громкость, яркость и погода", "Shortcuts, volume, brightness and weather"),
-                color = Tile.Teal, onClick = { open(Screen.EXTRAS) }) { Arrow() }
+                color = Tile.Teal, newFeatures = NewFeature.extras, onClick = { open(Screen.EXTRAS) }) { Arrow() }
         }
 
         SectionHeader(tr("Общие", "General"))
         Group {
             // Значок глобуса и «Language» рядом — язык найдётся, даже если сейчас он непонятен
             GroupItem(Pos.First, Icons.Rounded.Language, languageTitle(), s.language.title,
-                color = Tile.Blue, newFeatures = setOf(NewFeature.TURKISH), onClick = { languageDialog = true }) { Arrow() }
+                color = Tile.Blue, newFeatures = NewFeature.languages, onClick = { languageDialog = true }) { Arrow() }
             GroupItem(Pos.Middle, Icons.Rounded.Save, tr("Резервная копия", "Backup & restore"),
                 tr("Сохранить настройки в файл или восстановить из него", "Save settings to a file or restore them from one"),
-                color = Tile.Green, onClick = { open(Screen.BACKUP) }) { Arrow() }
+                color = Tile.Green, newFeature = NewFeature.BACKUP, onClick = { open(Screen.BACKUP) }) { Arrow() }
             GroupItem(Pos.Last, Icons.Rounded.Restore, tr("Сбросить все настройки", "Reset all settings"),
                 tr("Вернуть всё как было после установки", "Back to how it was after installing"),
                 onClick = { confirmReset = true }, color = Tile.Gray)
@@ -149,7 +149,11 @@ fun FeaturesScreen(open: (Screen) -> Unit) {
     if (languageDialog) {
         ChoiceDialog(languageTitle(), AppLanguage.entries, s.language, { it.title },
             { v -> SettingsRepo.update { copy(language = v) } },
-            optionFeature = { language -> NewFeature.TURKISH.takeIf { language == AppLanguage.TR } },
+            optionFeature = { language -> when (language) {
+                AppLanguage.HU -> NewFeature.HUNGARIAN
+                AppLanguage.ZH -> NewFeature.CHINESE
+                else -> null
+            } },
         ) { languageDialog = false }
     }
 
@@ -215,12 +219,12 @@ fun BehaviorScreen(onBack: () -> Unit) {
             }
             SettingsDisclosure(s.hideIdle || s.idleHideSec > 0, s.reduceEffects) {
                 GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Появление из камеры", "Reveal from camera"),
-                    null, s.cameraReveal, color = Tile.Blue) { v -> SettingsRepo.update { copy(cameraReveal = v) } }
+                    null, s.cameraReveal, newFeature = NewFeature.CAMERA_REVEAL, color = Tile.Blue) { v -> SettingsRepo.update { copy(cameraReveal = v) } }
                 GroupToggle(Pos.Middle, Icons.Rounded.UnfoldLess, tr("Скрытие в камеру", "Retract into camera"),
-                    null, s.cameraRetract, color = Tile.Indigo) { v -> SettingsRepo.update { copy(cameraRetract = v) } }
+                    null, s.cameraRetract, newFeature = NewFeature.CAMERA_RETRACT, color = Tile.Indigo) { v -> SettingsRepo.update { copy(cameraRetract = v) } }
             }
             GroupToggle(Pos.Middle, Icons.Rounded.History, tr("Скрыть из недавних", "Hide from Recents"),
-                tr("Только окно настроек", "Settings window only"), s.hideFromRecents, color = Tile.Indigo) { v ->
+                tr("Только окно настроек", "Settings window only"), s.hideFromRecents, newFeature = NewFeature.RECENTS, color = Tile.Indigo) { v ->
                 SettingsRepo.update { copy(hideFromRecents = v) }
             }
             // В играх и видео: спрятать, оставить над камерой (как на iPhone) или посередине сверху
@@ -239,7 +243,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
         Group {
             GroupToggle(Pos.First, Icons.Rounded.AlarmAdd, tr("Создание будильника", "Create alarms"),
                 tr("Кнопка в раскрытом пустом острове; подтверждение в системных «Часах»", "A shortcut in the expanded idle island; confirm in Clock"),
-                s.showAlarmCreator, color = Tile.Orange) { value -> SettingsRepo.update { copy(showAlarmCreator = value) } }
+                s.showAlarmCreator, newFeature = NewFeature.ALARM_EDITOR, color = Tile.Orange) { value -> SettingsRepo.update { copy(showAlarmCreator = value) } }
             GroupToggle(Pos.Middle, Icons.Rounded.TouchApp, tr("Не закрывать касанием снаружи", "Keep open on outside touch"),
                 tr("Сохранять раскрытую карточку; жесты и автосворачивание по времени сохраняются", "Keep the card expanded; gestures and timed collapse still apply"),
                 s.keepExpandedOnOutsideTouch, color = Tile.Indigo) { value -> SettingsRepo.update { copy(keepExpandedOnOutsideTouch = value) } }
@@ -256,7 +260,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Rounded.LibraryMusic, tr("Совместимость плеера", "Player compatibility"),
                 tr("Если кнопки не работают, отправлять медиаклавиши выбранному плееру. Разрешить перемотку треков известной длины",
                     "If controls fail, send media keys to the selected player. Allow seeking on tracks of known length"),
-                s.preferMediaKeys, color = Tile.Pink) { v -> SettingsRepo.update { copy(preferMediaKeys = v) } }
+                s.preferMediaKeys, newFeature = NewFeature.PLAYER_KEYS, color = Tile.Pink) { v -> SettingsRepo.update { copy(preferMediaKeys = v) } }
             GroupToggle(Pos.Middle, Icons.Rounded.BatteryFull, tr("Заряд в плеере", "Battery in the player"),
                 tr("Процент заряда рядом с эквалайзером раскрытого плеера", "Battery percentage beside the expanded player's equalizer"),
                 s.showPlayerBattery, color = Tile.Green) { value ->
@@ -300,7 +304,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
             GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Раскрывать новые активности", "Expand new activities"),
                 tr("Если экран разблокирован, остров сам покажет новую карточку плеера, загрузки или поездки. Без касания свернётся через 5 секунд.",
                     "While unlocked, the island opens a new player, download or trip card. It collapses after 5 seconds unless touched."),
-                extras.autoExpandActivities, color = Tile.Blue) { v ->
+                extras.autoExpandActivities, newFeature = NewFeature.AUTO_ACTIVITY, color = Tile.Blue) { v ->
                 ExtrasRepo.update { copy(autoExpandActivities = v) }
                 previewScene = PreviewScene.MUSIC
                 expandedPreview = null
@@ -317,14 +321,14 @@ fun BehaviorScreen(onBack: () -> Unit) {
             SettingsDisclosure(s.bubble, s.reduceEffects) {
                 GroupToggle(Pos.Middle, Icons.Rounded.Circle, tr("Третья активность", "Third activity"),
                     tr("Ещё один кружок, если хватает места", "Another small circle when space allows"),
-                    s.thirdActivity, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
+                    s.thirdActivity, newFeature = NewFeature.THIRD_CIRCLE, color = Tile.Purple) { v -> SettingsRepo.update { copy(thirdActivity = v) } }
                 if (s.thirdActivity) GroupToggle(Pos.Middle, Icons.Rounded.Circle,
                     tr("Кружки по обе стороны", "Circles on both sides"),
                     tr("Третий кружок появится с противоположной стороны, если хватит места",
                         "Show the third circle on the opposite side when there is room"),
-                    extras.oppositeBubbles, color = Tile.Purple) { v -> ExtrasRepo.update { copy(oppositeBubbles = v) } }
+                    extras.oppositeBubbles, newFeature = NewFeature.OPPOSITE_SIDES, color = Tile.Purple) { v -> ExtrasRepo.update { copy(oppositeBubbles = v) } }
                 if (s.thirdActivity) GroupSlider(Pos.Middle, Icons.Rounded.Circle, tr("Размер третьего кружка", "Third bubble size"),
-                    s.thirdScale.toFloat(), 65f..130f, "${s.thirdScale}%", steps = 12, color = Tile.Indigo) { value ->
+                    s.thirdScale.toFloat(), 65f..130f, "${s.thirdScale}%", steps = 12, newFeature = NewFeature.THIRD_SIZE, color = Tile.Indigo) { value ->
                     SettingsRepo.update { copy(thirdScale = Math.round(value)) }
                 }
                 GroupItem(Pos.Last, if (s.bubbleSide == BubbleSide.LEFT) Icons.Rounded.AlignHorizontalLeft else Icons.Rounded.AlignHorizontalRight,
@@ -351,7 +355,7 @@ fun BehaviorScreen(onBack: () -> Unit) {
             SettingsDisclosure(s.idleExpand, s.reduceEffects) {
                 QuickAction.entries.forEachIndexed { i, a ->
                     GroupToggle(if (i == QuickAction.entries.lastIndex) Pos.Last else Pos.Middle, a.settingsIcon, a.title,
-                        a.hint, a in s.quickActions, color = Tile.Orange) { v ->
+                        a.hint, a in s.quickActions, newFeature = NewFeature.MY_TIMERS.takeIf { a == QuickAction.MY_TIMERS }, color = Tile.Orange) { v ->
                         previewScene = PreviewScene.IDLE
                         expandedPreview = PreviewScene.IDLE
                         // Keep the user's existing order. Newly enabled buttons go last.
@@ -478,15 +482,15 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
         SectionHeader(tr("Как показывать", "How to show"))
         Group {
             GroupItem(Pos.First, Icons.Rounded.ViewAgenda, tr("Вид уведомлений", "Notification style"),
-                "${s.messageStyle.title} — ${s.messageStyle.hint}", color = Tile.Blue, onClick = { styleDialog = true })
+                "${s.messageStyle.title} — ${s.messageStyle.hint}", color = Tile.Blue, newFeatures = setOf(NewFeature.FLUID_MILK), onClick = { styleDialog = true })
             GroupToggle(Pos.Middle, Icons.Rounded.UnfoldMore, tr("Раскрывать сообщения сразу", "Expand messages on arrival"),
                 tr("Показывать переписку на разблокированном экране. Время показа сохраняется.",
                     "Show the conversation while unlocked. Your display timeout still applies."),
-                extras.autoExpandMessages, color = Tile.Blue) { v -> ExtrasRepo.update { copy(autoExpandMessages = v) } }
+                extras.autoExpandMessages, newFeature = NewFeature.AUTO_MESSAGES, color = Tile.Blue) { v -> ExtrasRepo.update { copy(autoExpandMessages = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.Timelapse, tr("Сколько показывать", "How long to show"),
                 messageTimeLabel(s.messageSeconds), color = Tile.Orange, onClick = { timeDialog = true })
             GroupItem(Pos.Middle, Icons.Rounded.History, tr("История уведомлений", "Notification history"),
-                historyLabel(s.historyMinutes), color = Tile.Indigo, onClick = { historyDialog = true })
+                historyLabel(s.historyMinutes), color = Tile.Indigo, newFeature = NewFeature.CONVERSATIONS, onClick = { historyDialog = true })
             GroupToggle(Pos.Middle, Icons.Rounded.Repeat, tr("Убирать повторы", "Skip repeats"),
                 tr("Пропускать копии одного события внутри приложения. Новое сообщение с тем же текстом останется.",
                     "Skip duplicate events from the same app. New messages with the same text still appear."),
@@ -494,7 +498,7 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
             GroupToggle(Pos.Last, Icons.Rounded.NotificationImportant, tr("Важные уведомления только в Android", "High priority alerts in Android only"),
                 tr("Не показывать плашку острова для каналов высокой важности, даже если Android не показал баннер. Исключение — приложения с правилом «Всегда».",
                     "Skip island banners for high importance channels even if Android shows no banner. Apps set to Always are exempt."),
-                s.systemHighPriority, color = Tile.Indigo) { v -> SettingsRepo.update { copy(systemHighPriority = v) } }
+                s.systemHighPriority, newFeature = NewFeature.HIGH_PRIORITY, color = Tile.Indigo) { v -> SettingsRepo.update { copy(systemHighPriority = v) } }
         }
 
         SectionHeader(tr("Значок уведомления", "Notification icon"))
@@ -502,12 +506,12 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
             GroupItem(Pos.First, Icons.Rounded.ChatBubble, tr("Вид значка", "Icon style"), s.messageIconMode.title,
                 color = Tile.Blue, onClick = { iconDialog = true })
             GroupItem(Pos.Middle, Icons.Rounded.Apps, shapeTitle, shapes[s.notificationShape],
-                color = Tile.Blue, onClick = { shapeDialog = true })
+                newFeature = NewFeature.ICON_SHAPE, color = Tile.Blue, onClick = { shapeDialog = true })
             val positionAvailable = s.messageIconMode != MessageIconMode.NONE && s.messageStyle != MessageStyle.ICON
             GroupToggle(if (positionAvailable) Pos.Middle else Pos.Last, Icons.Rounded.ChatBubble, tr("Значок непрочитанных", "Unread badge"),
                 tr("Нажмите значок, чтобы открыть последнее уведомление. Значок остаётся до удаления уведомления.",
                     "Tap the icon to open the latest notification. It stays until the notification is removed."),
-                s.unreadBadge, color = Tile.Teal) { v ->
+                s.unreadBadge, newFeature = NewFeature.UNREAD, color = Tile.Teal) { v ->
                 SettingsRepo.update { copy(unreadBadge = v) }
                 if (!v) com.akira.island.core.IslandBus.unread.value = emptyList()
             }
@@ -553,7 +557,8 @@ fun NotificationsScreen(onBack: () -> Unit, open: (Screen) -> Unit) {
     }
     if (styleDialog) {
         ChoiceDialog(tr("Вид уведомлений", "Notification style"), MessageStyle.entries, s.messageStyle, { "${it.title} — ${it.hint}" },
-            { v -> SettingsRepo.update { copy(messageStyle = v) } }) { styleDialog = false }
+            { v -> SettingsRepo.update { copy(messageStyle = v) } },
+            optionFeature = { style -> NewFeature.FLUID_MILK.takeIf { style == MessageStyle.MILK } }) { styleDialog = false }
     }
     if (timeDialog) {
         ChoiceDialog(tr("Сколько показывать", "How long to show"), listOf(0, 5, 8, 10, 15, 30, -1), s.messageSeconds, ::messageTimeLabel,

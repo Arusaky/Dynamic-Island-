@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -28,7 +29,7 @@ internal fun LyricsOptions() {
             GroupToggle(Pos.Last, Icons.Rounded.VisibilityOff,
                 tr("Скрывать, если текст не найден", "Hide when lyrics aren't found"),
                 tr("Не показывать «Текст песни не найден» в раскрытом плеере", "Don't show “No lyrics found” in the expanded player"),
-                s.lyricsHideNotFound, color = Tile.Pink) { value -> SettingsRepo.update { copy(lyricsHideNotFound = value) } }
+                s.lyricsHideNotFound, newFeature = NewFeature.HIDE_MISSING_LYRICS, color = Tile.Pink) { value -> SettingsRepo.update { copy(lyricsHideNotFound = value) } }
         }
     }
     SettingsHint(

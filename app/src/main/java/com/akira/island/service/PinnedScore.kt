@@ -97,6 +97,13 @@ internal fun readScoreWindow(window: AccessibilityWindowInfo, screenWidth: Int, 
     }
 }
 
+internal fun scorePollMs(showing: Boolean, misses: Int, saving: Boolean): Long = when {
+    showing -> if (saving) 5_000L else 2_500L
+    saving -> 30_000L
+    misses > 5 -> 15_000L
+    else -> 6_000L
+}
+
 internal fun CoroutineScope.watchPinnedScore(read: () -> Followed.Game?) = launch {
     val unlocked = combine(IslandBus.screenOn, IslandBus.keyguard, IslandBus.locked, IslandBus.overlayVisible) {
             on, keyguard, locked, visible -> on && !keyguard && !locked && visible
@@ -118,7 +125,7 @@ internal fun CoroutineScope.watchPinnedScore(read: () -> Followed.Game?) = launc
                             "", "", "", null, null, System.currentTimeMillis(), null, followed = result)
                     }
                 } else if (++misses >= 2) IslandBus.pinnedScore.value = null
-                delay(if (IslandBus.pinnedScore.value != null) 2_500L else 6_000L)
+                delay(scorePollMs(IslandBus.pinnedScore.value != null, misses, IslandBus.powerSave.value))
             }
         } finally {
             IslandBus.pinnedScore.value = null

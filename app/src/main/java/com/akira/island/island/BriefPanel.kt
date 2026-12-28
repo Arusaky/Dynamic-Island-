@@ -3,6 +3,10 @@
 package com.akira.island.island
 
 import android.text.format.DateFormat
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import com.akira.island.data.ExpandStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -68,17 +72,15 @@ internal fun BriefPanel(
     alarm: AlarmInfo?,
 ) {
     val locked by IslandBus.locked.collectAsState()
-    val steps by StepRepo.count.collectAsState()
-    val weather by WeatherRepo.state.collectAsState()
-    val weatherLoading by WeatherRepo.loading.collectAsState()
-    val weatherError by WeatherRepo.error.collectAsState()
-    val details = briefDetails(extras, locked, steps, weather, now, weatherLoading, weatherError)
+    val animate = !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT
     val pager = rememberPagerState(pageCount = { 3 })
     val scope = rememberCoroutineScope()
     fun turnPage(delta: Int) {
         scope.launch {
             val target = (pager.currentPage + delta).coerceIn(0, 2)
-            if (s.reduceEffects) pager.scrollToPage(target) else pager.animateScrollToPage(target)
+            if (target == pager.currentPage && !pager.isScrollInProgress) return@launch
+            if (animate) pager.animateScrollToPage(target, animationSpec = tween(pageMotionMs(s), easing = ExpoOut))
+            else pager.scrollToPage(target)
         }
     }
     val pageTitles = listOf(tr("Дата и время", "Date and time"), tr("Шаги сегодня", "Steps today"), tr("Погода", "Weather"))
@@ -115,7 +117,11 @@ internal fun BriefPanel(
             }
             VerticalPager(
                 state = pager,
-                modifier = Modifier.fillMaxWidth().height(pageHeight).testTag("brief-pages")
+                // Keep the pager's scroll distance stable during a drag. Animate the
+                // measured outer bounds only after settling on the destination page.
+                modifier = Modifier.fillMaxWidth()
+                    .then(if (animate) Modifier.animateContentSize(tween(pageMotionMs(s), easing = ExpoOut)) else Modifier)
+                    .height(pageHeight).testTag("brief-pages")
                     .pointerInput(pager, direction) {
                         var distance = 0f
                         detectHorizontalDragGestures(
@@ -132,6 +138,12 @@ internal fun BriefPanel(
                 Column(
                     Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true)
                         .onSizeChanged { heights[page] = it.height }.padding(horizontal = 1.dp)
+                        .then(if (animate) Modifier.graphicsLayer {
+                            val distance = kotlin.math.abs(pager.getOffsetDistanceInPages(page)).coerceAtMost(1f)
+                            alpha = 1f - .42f * distance
+                            scaleX = 1f - .055f * distance
+                            scaleY = scaleX
+                        } else Modifier)
                         .clip(RoundedCornerShape(18.dp)).background(Color.White.copy(alpha = 0.06f))
                         .padding(8.dp).testTag("brief-page-$page"),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -139,8 +151,18 @@ internal fun BriefPanel(
                     FitText(pageTitles[page], Tints.Lavender, 13.sp, 9.sp, FontWeight.Medium.island, Modifier.fillMaxWidth())
                     when (page) {
                         0 -> BriefClockPage(s, extras.briefClockStyle, battery, now, time, date, alarm, locked)
-                        1 -> BriefStepsPage(details)
-                        2 -> BriefWeatherPage(details, extras.fahrenheit) { scope.launch { WeatherRepo.refresh() } }
+                        1 -> {
+                            val steps = if (!locked && extras.steps) StepRepo.count.collectAsState().value else null
+                            BriefStepsPage(briefDetails(extras, locked, steps, null, now))
+                        }
+                        2 -> {
+                            val enabled = !locked && extras.weatherEnabled
+                            val weather = if (enabled) WeatherRepo.state.collectAsState().value else null
+                            val loading = enabled && WeatherRepo.loading.collectAsState().value
+                            val error = if (enabled) WeatherRepo.error.collectAsState().value else null
+                            val details = briefDetails(extras, locked, null, weather, now, loading, error)
+                            BriefWeatherPage(details, extras.fahrenheit) { scope.launch { WeatherRepo.refresh() } }
+                        }
                     }
                 }
             }

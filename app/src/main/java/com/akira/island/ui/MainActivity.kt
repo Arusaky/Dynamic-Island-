@@ -144,7 +144,13 @@ class MainActivity : ComponentActivity() {
             }
             IslandTheme(followSystem = true) {
                 AppSystemBars()
-                AppRoot(launcherSettingsRequest)
+                val extras by com.akira.island.data.ExtrasRepo.state.collectAsState()
+                val available = remember(preferences, extras) {
+                    NewFeature.entries.filterTo(mutableSetOf()) { it.available(preferences, extras) }
+                }
+                CompositionLocalProvider(LocalAvailableFeatures provides available) {
+                    AppRoot(launcherSettingsRequest)
+                }
             }
         }
     }

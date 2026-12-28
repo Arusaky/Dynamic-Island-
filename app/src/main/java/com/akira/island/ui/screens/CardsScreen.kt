@@ -60,21 +60,20 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
         Group {
             GroupToggle(Pos.First, Icons.Outlined.MusicNote, strings.getString(R.string.cards_media),
                 strings.getString(R.string.cards_media_hint),
-                s.cardMedia, color = Tile.Music, newFeatures = if (s.cardMedia) emptySet() else setOf(NewFeature.MEDIA_FILTER),
+                s.cardMedia, color = Tile.Music,
             ) { set { copy(cardMedia = it) } }
             SettingsDisclosure(s.cardMedia, s.reduceEffects) {
                 GroupSlider(Pos.Middle, null, tr("Скрывать на паузе через", "Hide when paused after"),
                     s.pausedPlayerSeconds.toFloat(), 5f..300f, s.pausedPlayerSeconds.toString() + tr(" с", " s"),
-                    steps = 58, color = Tile.Music) { value -> set { copy(pausedPlayerSeconds = Math.round(value)) } }
+                    steps = 58, newFeature = NewFeature.PLAYER_TIMEOUT, color = Tile.Music) { value -> set { copy(pausedPlayerSeconds = Math.round(value)) } }
                 GroupToggle(Pos.Middle, Icons.Outlined.Widgets, strings.getString(R.string.cards_filter),
-                    null, s.mediaOnlySelectedApps, color = Tile.Music, newFeature = NewFeature.MEDIA_FILTER) {
+                    null, s.mediaOnlySelectedApps, color = Tile.Music) {
                     set { copy(mediaOnlySelectedApps = it) }
                 }
                 SettingsDisclosure(s.mediaOnlySelectedApps, s.reduceEffects) {
                     GroupItem(Pos.Middle, Icons.Rounded.Apps,
                         strings.getString(R.string.cards_media_apps),
                         strings.getString(R.string.cards_media_selected, s.mediaAllowedApps.size), color = Tile.Music, onClick = {
-                            SettingsRepo.featureDiscovery.acknowledge(NewFeature.MEDIA_FILTER)
                             pickMediaApps = true
                         }) { Arrow() }
                 }
@@ -100,15 +99,15 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
             SettingsDisclosure(s.cardAlarm, s.reduceEffects) {
                 GroupSlider(Pos.Middle, null, tr("До звонка", "Alarm lead time"),
                     s.alarmLeadHours.toFloat(), 1f..24f, s.alarmLeadHours.toString() + tr(" ч", " h"),
-                    steps = 22, color = Tile.Time) { value -> set { copy(alarmLeadHours = Math.round(value)) } }
+                    steps = 22, newFeature = NewFeature.ALARM_LEAD, color = Tile.Time) { value -> set { copy(alarmLeadHours = Math.round(value)) } }
                 GroupSlider(Pos.Middle, null, tr("Скрывать значок через", "Hide alarm icon after"),
                     extras.alarmIconSeconds.toFloat(), 0f..300f,
                     if (extras.alarmIconSeconds == 0) tr("Не скрывать", "Keep visible") else extras.alarmIconSeconds.toString() + tr(" с", " s"),
-                    steps = 59, color = Tile.Time) { v -> ExtrasRepo.update { copy(alarmIconSeconds = Math.round(v)) } }
+                    steps = 59, newFeature = NewFeature.ALARM_TIMEOUT, color = Tile.Time) { v -> ExtrasRepo.update { copy(alarmIconSeconds = Math.round(v)) } }
                 GroupSlider(Pos.Last, null, tr("Поправка времени на острове", "Island alarm offset"),
                     s.alarmDisplayOffset.toFloat(), -120f..120f,
                     (if (s.alarmDisplayOffset > 0) "+" else "") + s.alarmDisplayOffset + tr(" мин", " min"),
-                    steps = 15, color = Tile.Time) { v -> set { copy(alarmDisplayOffset = Math.round(v)) } }
+                    steps = 15, newFeature = NewFeature.ALARM_OFFSET, color = Tile.Time) { v -> set { copy(alarmDisplayOffset = Math.round(v)) } }
             }
         }
 
@@ -146,7 +145,7 @@ fun CardsScreen(onBack: () -> Unit, onInstruction: () -> Unit, onExamples: () ->
             }
             GroupToggle(Pos.Last, Icons.Rounded.Speed, strings.getString(R.string.cards_idle_rate),
                 strings.getString(R.string.cards_idle_rate_hint),
-                s.idleNetworkRate, color = Tile.Teal, newFeature = NewFeature.IDLE_NETWORK_RATE) { set { copy(idleNetworkRate = it) } }
+                s.idleNetworkRate, color = Tile.Teal) { set { copy(idleNetworkRate = it) } }
         }
 
         IntegrationOptions(s, onExamples)

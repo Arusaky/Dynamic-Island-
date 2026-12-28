@@ -14,7 +14,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
-import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.ui.Group
 import com.akira.island.ui.GroupStepSlider
@@ -47,11 +46,11 @@ internal fun MaterialPicker(s: IslandSettings) {
 internal fun CapsuleSizeControls(s: IslandSettings) {
     Group {
         GroupStepSlider(Pos.First, Icons.Rounded.Straighten, tr("Ширина капсулы", "Capsule width"),
-            s.fineWidth ?: s.width * 10, 500..4000, color = Tile.Purple, newFeature = NewFeature.FINE_SIZE) { value ->
+            s.fineWidth ?: s.width * 10, 500..4000, color = Tile.Purple) { value ->
             SettingsRepo.update { copy(width = value / 10, fineWidth = value) }
         }
         GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота капсулы", "Capsule height"),
-            s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { value ->
+            s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink) { value ->
             SettingsRepo.update { withCalibrationHeight(value) }
         }
     }

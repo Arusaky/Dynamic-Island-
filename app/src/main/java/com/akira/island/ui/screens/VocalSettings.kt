@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -34,7 +35,7 @@ internal fun VocalSettings() {
         tr("Полоски реагируют на частоты голоса в общем звуке телефона. Android запросит доступ к микрофону. Приложение использует только спектр воспроизведения. Звук не сохраняется.",
             "Bars react to vocal frequencies in the phone’s output mix. Android asks for microphone permission. Only the playback spectrum is used. No audio is saved."),
         x.followVocals, color = Tile.Teal, badge = tr("Экспериментально", "Experimental"),
-        newFeature = com.akira.island.data.NewFeature.FOLLOW_VOCALS) { checked ->
+        newFeature = NewFeature.FOLLOW_VOCALS) { checked ->
         when {
             !checked -> ExtrasRepo.update { copy(followVocals = false) }
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> enable(true)
@@ -44,7 +45,7 @@ internal fun VocalSettings() {
     if (rejected) SettingsHint(tr("Доступ к аудио не выдан. Режим выключен.", "Audio permission denied. Mode is off."))
     if (x.followVocals) {
         GroupSlider(Pos.Middle, null, tr("Чувствительность", "Sensitivity"),
-            x.vocalSensitivity.toFloat(), 0f..100f, "${x.vocalSensitivity}%", color = Tile.Pink) { value ->
+            x.vocalSensitivity.toFloat(), 0f..100f, "${x.vocalSensitivity}%", newFeature = NewFeature.VOCAL_SENSITIVITY, color = Tile.Pink) { value ->
             ExtrasRepo.update { copy(vocalSensitivity = value.toInt()) }
         }
         SettingsHint(when {

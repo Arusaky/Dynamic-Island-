@@ -16,18 +16,19 @@ class FeatureDiscoveryDeviceTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val preferences = context.getSharedPreferences("feature_discovery_test", Context.MODE_PRIVATE)
         preferences.edit().clear().commit()
+        preferences.edit().putStringSet("seen_new_features", setOf("WIFI_EVENT", "GOOGLE_SCORE")).commit()
         try {
             val discovery = FeatureDiscovery().apply { load(preferences) }
             assertTrue(discovery.seen.value.isEmpty())
 
-            discovery.acknowledge(NewFeature.SOFT_EXPANSION)
-            assertFalse(NewFeature.HYPEROS_EXPANSION.name in discovery.seen.value)
-            discovery.acknowledge(NewFeature.WIFI_EVENT)
-            discovery.acknowledge(NewFeature.SOFT_EXPANSION)
+            discovery.acknowledge(NewFeature.GOOGLE_SCORE)
+            assertFalse(NewFeature.FLIGHTS.name in discovery.seen.value)
+            discovery.acknowledge(NewFeature.EARBUD_SOURCE)
+            discovery.acknowledge(NewFeature.GOOGLE_SCORE)
 
             val reopened = FeatureDiscovery().apply { load(preferences) }
             assertEquals(
-                setOf(NewFeature.SOFT_EXPANSION.name, NewFeature.WIFI_EVENT.name),
+                setOf(NewFeature.GOOGLE_SCORE.name, NewFeature.EARBUD_SOURCE.name),
                 reopened.seen.value,
             )
         } finally {

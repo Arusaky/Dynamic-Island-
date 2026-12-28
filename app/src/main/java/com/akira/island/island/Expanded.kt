@@ -1024,8 +1024,8 @@ private fun IdleExpanded(s: IslandSettings, battery: BatteryInfo) {
         null -> Unit
     }
     val alarm by IslandBus.nextAlarm.collectAsState()
-    // The analog dial and alarm countdown can change between wall-clock minute boundaries.
-    val now = if (extras.briefEnabled || alarm != null) rememberWallNow(1000) else rememberClockMinute()
+    // Clock hands, time text and the alarm label all have minute resolution.
+    val now = rememberClockMinute()
     val time = DateFormat.getTimeFormat(context).format(Date(now))
     // «Пятница, 24 октября» или «Friday, October 24» — на языке острова
     val pattern = when (Lang.code) {

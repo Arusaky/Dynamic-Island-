@@ -6,6 +6,26 @@ Versioning: the second number (1.5, 1.6…) means new and changed features, the 
 
 > Since 1.6.1 the app and the island speak English (Features → General → Language). Earlier versions were in Russian only, so older entries give the Russian label in brackets.
 
+## [1.7.5] — 2026-12-28
+
+### On the island
+- **Fluid Milk notifications** expand from a drop. Read available chat history and reply in place. Choose icon shapes, unread badges, automatic expansion and whether swiping up also dismisses the Android notification.
+- Swipe vertically or horizontally through **Brief**. Tap the clock to change its style. The island resizes smoothly to fit each page.
+- **My timers** supports multiple named timers. Choose an alarm time and repeat days on the island, then confirm in Clock. The flashlight has an adjustable beam and a brightness gauge.
+- Switch players and open quick actions in the player. **Follow Vocals** responds to vocal frequencies and replaces catalog beat data. Live equalizer remains available.
+- Added a third activity, bubbles on opposite sides, a card queue, and game and navigation profiles. The second bubble now matches the capsule height.
+- Quick Share transfers, flights, match scores and individual earbud and case levels appear when supported by the source. Experimental Google pinned scores require accessible text in the floating window.
+
+### Where to find the settings
+- **Appearance** includes a curved notch, individual card styles, animated activity glows, and camera, microphone and GPS indicators.
+- **Features** includes gestures and haptic strength, automatic expansion, camera reveal, Recents visibility, player compatibility and timeout, alarm display offset and timing, compact weather, °F and VPN controls.
+- Export or restore settings and choose whether to include personal data. Chinese and Hungarian are available. Dots identify new settings. Examples preview features without starting real actions.
+
+### Fixes and power use
+- Smoother music and idle transitions, liquid expansion and glass. Refined calls, trips and charging. Improved text fitting, gestures and replies on narrow notification cards.
+- Improved shade handling, synced lyrics, media session controls, payment detection, and recovery of windows and notifications after wake.
+- Brief clocks refresh once a minute. Hidden pages do less work. Score checks slow down when the bubble is absent or Battery Saver is active.
+
 ## [1.7.4] — 2026-12-07
 
 ### New features

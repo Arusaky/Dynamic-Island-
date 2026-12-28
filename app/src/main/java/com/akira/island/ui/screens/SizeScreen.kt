@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -40,7 +41,6 @@ import androidx.compose.ui.unit.dp
 import com.akira.island.core.IslandBus
 import com.akira.island.core.tr
 import com.akira.island.data.IslandSettings
-import com.akira.island.data.NewFeature
 import com.akira.island.data.SettingsRepo
 import com.akira.island.island.rememberHaptic
 import com.akira.island.ui.Group
@@ -107,31 +107,31 @@ fun SizeScreen(onBack: () -> Unit) {
                 GroupStepSlider(
                     Pos.First, Icons.Rounded.SwapHoriz, tr("По горизонтали", "Horizontal"), s.fineOffsetX ?: s.offsetX * 10, -2000..2000,
                     action = tr("Центр", "Center") to { set { copy(offsetX = 0, fineOffsetX = null) } },
-                    color = Tile.Blue, newFeature = NewFeature.FINE_POSITION,
+                    color = Tile.Blue,
                 ) { v -> set { copy(offsetX = v / 10, fineOffsetX = v) } }
                 GroupStepSlider(Pos.Middle, Icons.Rounded.SwapVert, tr("Отступ сверху", "Top offset"),
                     if (s.notch) s.fineNotchOffsetY ?: s.notchOffsetY * 10 else s.fineOffsetY ?: s.offsetY * 10,
-                    if (s.notch) -100..300 else -100..1200, color = Tile.Indigo, newFeature = NewFeature.FINE_POSITION) { v ->
+                    if (s.notch) -100..300 else -100..1200, color = Tile.Indigo) { v ->
                     set { if (notch) copy(notchOffsetY = v / 10, fineNotchOffsetY = v) else copy(offsetY = v / 10, fineOffsetY = v, sizeCenterRemainder = 0) }
                 }
                 GroupToggle(
                     if (s.notch) Pos.Middle else Pos.Last, Icons.Rounded.WaterDrop, tr("Как вырез", "Like a notch"),
                     tr("Верхние углы плавно соединяются с краем экрана при отступе 0 dp",
                         "Curved shoulders meet the screen edge at a top offset of 0 dp"),
-                    s.notch, color = Tile.Teal,
+                    s.notch, newFeature = NewFeature.NOTCH, color = Tile.Teal,
                 ) { v -> set { copy(notch = v) } }
                 if (s.notch) GroupSlider(Pos.Last, Icons.Rounded.WaterDrop, tr("Ширина выреза V / U", "V / U cutout width"),
-                    s.cutoutWidth.coerceIn(18, 90).toFloat(), 18f..90f, "${s.cutoutWidth} dp", steps = 35, color = Tile.Teal) { v ->
+                    s.cutoutWidth.coerceIn(18, 90).toFloat(), 18f..90f, "${s.cutoutWidth} dp", steps = 35, newFeature = NewFeature.CUTOUT_WIDTH, color = Tile.Teal) { v ->
                     set { copy(cutoutWidth = Math.round(v)) }
                 }
             }
             SectionHeader(tr("Размер", "Size"))
             Group {
                 GroupStepSlider(Pos.First, Icons.Rounded.Straighten, tr("Ширина", "Width"), s.fineWidth ?: s.width * 10, 500..4000,
-                    color = Tile.Purple, newFeature = NewFeature.FINE_SIZE) { v ->
+                    color = Tile.Purple) { v ->
                     set { copy(width = v / 10, fineWidth = v) }
                 }
-                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink, newFeature = NewFeature.FINE_SIZE) { v ->
+                GroupStepSlider(Pos.Last, Icons.Rounded.Height, tr("Высота", "Height"), s.fineHeight ?: s.height * 10, 180..900, color = Tile.Pink) { v ->
                     set { withCalibrationHeight(v) }
                 }
             }

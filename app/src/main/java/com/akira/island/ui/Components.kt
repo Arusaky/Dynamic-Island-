@@ -350,13 +350,17 @@ fun GroupItem(
     onClick: (() -> Unit)? = null,
     checked: Boolean? = null,
     newFeatureLabel: String? = null,
+    newFeature: NewFeature? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val enabled = LocalDisclosureActionsEnabled.current
     val action = when {
         onClick == null -> Modifier
         checked != null -> Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = { onClick() })
-        else -> Modifier.clickable(enabled = enabled, onClick = onClick)
+        else -> Modifier.clickable(enabled = enabled) {
+            newFeature?.let(SettingsRepo.featureDiscovery::acknowledge)
+            onClick()
+        }
     }
     Row(
         Modifier
@@ -370,7 +374,7 @@ fun GroupItem(
         Box {
             ItemIcon(icon, color)
             if (newFeatureLabel == null) {
-                NewFeatureDot(newFeatures, Modifier.align(Alignment.TopEnd), announceAsText = true)
+                NewFeatureDot(if (newFeature != null) setOf(newFeature) else newFeatures, Modifier.align(Alignment.TopEnd), announceAsText = true)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -444,6 +448,8 @@ fun GroupToggle(
     }
 }
 
+internal val LocalAvailableFeatures = androidx.compose.runtime.compositionLocalOf { NewFeature.entries.toSet() }
+
 @Composable
 internal fun NewFeatureDot(
     features: Set<NewFeature>,
@@ -454,7 +460,8 @@ internal fun NewFeatureDot(
 ) {
     if (features.isEmpty()) return
     val seen by SettingsRepo.featureDiscovery.seen.collectAsState()
-    if (features.any { it.name !in seen }) {
+    val available = LocalAvailableFeatures.current
+    if (features.any { it in available && it.name !in seen }) {
         if (label != null) {
             Badge(label, modifier, color = Tile.Time)
         } else {
@@ -524,6 +531,7 @@ fun GroupSlider(
     reserveLabel: String? = null,
     accessibilitySteps: Int = steps,
     onAccessibleChange: ((Float) -> Boolean)? = null,
+    newFeature: NewFeature? = null,
     onChange: (Float) -> Unit,
 ) {
     val enabled = LocalDisclosureActionsEnabled.current
@@ -538,6 +546,7 @@ fun GroupSlider(
                     ItemIcon(icon, color)
                     Spacer(Modifier.width(12.dp))
                 }
+                if (newFeature != null) NewFeatureDot(setOf(newFeature), Modifier.padding(end = 6.dp), announceAsText = true)
                 Text(title, color = Ui.Text, style = MaterialTheme.typography.titleMedium)
             }
             SliderValue(label, reserveLabel, Modifier.align(Alignment.CenterVertically))
@@ -555,12 +564,19 @@ fun GroupSlider(
                     progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range, accessibilitySteps)
                 }
                 if (enabled && onAccessibleChange != null) {
-                    setProgress { target -> onAccessibleChange(target.coerceIn(range.start, range.endInclusive)) }
+                    setProgress { target ->
+                        onAccessibleChange(target.coerceIn(range.start, range.endInclusive)).also { changed ->
+                            if (changed) newFeature?.let(SettingsRepo.featureDiscovery::acknowledge)
+                        }
+                    }
                 }
             },
             value = value,
             enabled = enabled,
-            onValueChange = onChange,
+            onValueChange = {
+                newFeature?.let(SettingsRepo.featureDiscovery::acknowledge)
+                onChange(it)
+            },
             valueRange = range,
             steps = steps,
             colors = colors,

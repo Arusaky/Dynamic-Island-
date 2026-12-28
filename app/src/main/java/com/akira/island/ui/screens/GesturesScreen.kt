@@ -1,5 +1,6 @@
 package com.akira.island.ui.screens
 
+import com.akira.island.data.NewFeature
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PanTool
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -72,7 +73,7 @@ fun GesturesScreen(onBack: () -> Unit) {
             }
             GroupToggle(Pos.Middle, Icons.Rounded.KeyboardArrowUp, tr("Свайп вверх удаляет уведомление", "Swipe up to dismiss from Android"),
                 tr("Выключено — сообщение остаётся в шторке", "When off, the message stays in the notification shade"),
-                s.swipeDismissSystem, color = Tile.Orange) { v -> SettingsRepo.update { copy(swipeDismissSystem = v) } }
+                s.swipeDismissSystem, newFeature = NewFeature.DISMISS_SYSTEM, color = Tile.Orange) { v -> SettingsRepo.update { copy(swipeDismissSystem = v) } }
             GroupItem(Pos.Middle, Icons.Rounded.SwapHoriz, tr("Горизонтальный свайп", "Horizontal swipe"), swipeLabel(s.sideSwipe),
                 color = Tile.Purple, onClick = { swipeDialog = true })
             GroupToggle(Pos.Last, Icons.Rounded.TouchApp, tr("Жесты второго кружка", "Activity bubble gestures"),
@@ -85,7 +86,11 @@ fun GesturesScreen(onBack: () -> Unit) {
                 Feedback.entries.forEach { action ->
                     val pos = when (action) { Feedback.TAP -> Pos.First; Feedback.HOLD -> Pos.Middle; Feedback.SWIPE -> Pos.Last }
                     GroupItem(pos, Icons.Rounded.TouchApp, tr(action.ru, action.en), action.level(s).title,
-                        color = Tile.Indigo, onClick = { feedback = action })
+                        color = Tile.Indigo, newFeature = when (action) {
+                            Feedback.TAP -> NewFeature.TAP_FEEDBACK
+                            Feedback.HOLD -> NewFeature.HOLD_FEEDBACK
+                            Feedback.SWIPE -> NewFeature.SWIPE_FEEDBACK
+                        }, onClick = { feedback = action })
                 }
             }
         }

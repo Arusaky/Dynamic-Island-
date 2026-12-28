@@ -13,7 +13,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.akira.island.core.tr
 import com.akira.island.data.CompactTrackInfo
-import com.akira.island.data.NewFeature
 import com.akira.island.data.PlayerStyle
 import com.akira.island.data.SettingsRepo
 import com.akira.island.data.VinylStyle
@@ -50,7 +49,7 @@ fun PlayerAppearanceScreen(onBack: () -> Unit, initiallyExpanded: Boolean = true
                     color = Tile.Purple, onClick = { choice = PlayerChoice.STYLE }) { Arrow() }
                 GroupToggle(Pos.Middle, Icons.Rounded.Gradient, tr("Градиент плеера", "Player gradient"),
                     tr("Цвета обложки и свет, который следует за касанием", "Artwork colors with a glow that follows your touch"),
-                    s.playerGradient, color = Tile.Purple, newFeature = NewFeature.PLAYER_GRADIENT) { enabled ->
+                    s.playerGradient, color = Tile.Purple) { enabled ->
                     SettingsRepo.update { copy(playerGradient = enabled) }
                 }
                 GroupItem(Pos.Last, Icons.Rounded.Album, artworkTitle, artworkLabel(artwork),

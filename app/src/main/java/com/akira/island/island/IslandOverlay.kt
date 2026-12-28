@@ -1312,6 +1312,7 @@ internal fun IslandBody(
             contentAlignment = Alignment.TopCenter,
             transitionSpec = {
                 val resizing = initialState.expanded != targetState.expanded
+                val playerChange = !resizing && initialState.idlePlayerPair(targetState)
                 val softCard = s.softExpansion && (initialState.expanded || targetState.expanded)
                 val turn = pageTurn?.takeIf { !resizing && !targetState.expanded && !s.reduceEffects &&
                     it.from == initialState.activityId && it.to == targetState.activityId }
@@ -1323,6 +1324,7 @@ internal fun IslandBody(
                             fadeIn(tween(ms * 3 / 4))) togetherWith
                             (slideOutHorizontally(tween(ms)) { turn.direction * it / 2 } + fadeOut(tween(ms / 2)))
                     }
+                    playerChange -> playerHandoff(s, targetState.activityId != Act.Idle.id)
                     initialState.expanded && targetState.expanded &&
                         initialState.mediaRecorderPair(targetState) -> {
                         val half = if (s.reduceEffects) 0 else 120
@@ -1343,6 +1345,8 @@ internal fun IslandBody(
                     // A new compact activity can replace the target before the island has finished closing.
                     // Settle without a bounce so the shape cannot shrink through the compact capsule.
                     when {
+                        playerChange && !s.reduceEffects && s.expandStyle != ExpandStyle.INSTANT ->
+                            tween(pageMotionMs(s), easing = ExpoOut)
                         resizing -> expansionSizeSpec(s, opening = targetState.expanded)
                         softCard -> softExpansionSpec(s, resizing)
                         else -> islandSpec(s, settle = !targetState.expanded)
@@ -1354,6 +1358,10 @@ internal fun IslandBody(
             val reportWidth = if (frame == scene && !frame.expanded && onCompactWidth != null)
                 Modifier.onSizeChanged { onCompactWidth(it.width + 2 * shoulderPx) } else Modifier
             val contentMotion = when {
+                // Use a single fade for this handoff. A second liquid alpha would
+                // make the foreground disappear at the midpoint.
+                frames.currentState.expanded == frames.targetState.expanded &&
+                    frames.currentState.idlePlayerPair(frames.targetState) -> Modifier
                 opening != null -> liquidFlow(frame.expanded, opening, viewport, jelly.asState(), s,
                     resizingNotch = frames.currentState.expanded != frames.targetState.expanded,
                     alignCover = act is Act.MediaA && !frame.paired && rotation == 0 && !s.activityQueue)
@@ -1422,6 +1430,25 @@ private fun softContentChange(s: IslandSettings, resizing: Boolean, opening: Boo
     val exit = fadeOut(tween(duration * 2 / 3))
     if (!resizing || !opening) return enter togetherWith exit
     return (enter + slideInVertically(tween(duration, easing = SoftExpansionEasing)) { it / 18 }) togetherWith exit
+}
+
+internal fun pageMotionMs(s: IslandSettings): Int =
+    if (s.expandStyle == ExpandStyle.HYPEROS) quickExpansionDurationMs(s, false)
+    else (255 * motionScale(s)).toInt().coerceIn(165, 380)
+
+private fun Frame.idlePlayerPair(other: Frame) =
+    (activityId == Act.Idle.id && other.activityId.startsWith("media")) ||
+        (other.activityId == Act.Idle.id && activityId.startsWith("media"))
+
+private fun playerHandoff(s: IslandSettings, entering: Boolean): ContentTransform {
+    if (s.reduceEffects) return fadeIn(tween(110)) togetherWith fadeOut(tween(90))
+    val duration = pageMotionMs(s)
+    val direction = if (entering) 1 else -1
+    val enter = fadeIn(tween(duration * 3 / 4, easing = FastOutSlowInEasing)) +
+        scaleIn(tween(duration, easing = ExpoOut), initialScale = .91f) +
+        slideInVertically(tween(duration, easing = ExpoOut)) { direction * it / 9 }
+    val exit = fadeOut(tween(duration / 2)) + scaleOut(tween(duration * 2 / 3), targetScale = .94f)
+    return enter togetherWith exit
 }
 
 private fun Frame.mediaRecorderPair(other: Frame): Boolean {

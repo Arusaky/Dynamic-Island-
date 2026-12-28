@@ -19,56 +19,43 @@
 
 Notifications with reply · navigation · payments · music with lyrics · calls · timers · downloads · charging · flashlight · system events
 
-[![Version 1.7.4](https://img.shields.io/badge/version-1.7.4-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Akira9021/Dynamic-Island-/total?style=for-the-badge&label=downloads&color=34C759&labelColor=1C1B22)](https://github.com/Akira9021/Dynamic-Island-/releases)
-[![Build](https://img.shields.io/github/actions/workflow/status/Akira9021/Dynamic-Island-/android.yml?style=for-the-badge&label=build&labelColor=1C1B22)](https://github.com/Akira9021/Dynamic-Island-/actions)
+[![Version 1.7.5](https://img.shields.io/badge/version-1.7.5-C6C3F7?style=for-the-badge&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Arusaky/Dynamic-Island-/total?style=for-the-badge&label=downloads&color=34C759&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Arusaky/Dynamic-Island-/android.yml?style=for-the-badge&label=build&labelColor=1C1B22)](https://github.com/Arusaky/Dynamic-Island-/actions)
 <br>
 ![Android 8+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?style=flat-square&logo=kotlin&logoColor=white)
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white)
 ![No ads](https://img.shields.io/badge/ads-0-black?style=flat-square)
 
-<img src="app/src/main/res/drawable-nodpi/release174_player.webp" width="820" alt="Waves player with vinyl artwork">
+<img src="app/src/main/res/drawable-nodpi/release175_player.webp" width="820" alt="Expanded player with artwork and a waveform">
 
-### [⬇️ Download the latest version](https://github.com/Akira9021/Dynamic-Island-/releases/latest)
+### [⬇️ Download the latest version](https://github.com/Arusaky/Dynamic-Island-/releases/latest)
 
-[What's new](#-whats-new-in-174) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#%EF%B8%8F-settings) · [How it works](#-how-it-works)
+[What's new](#-whats-new-in-175) · [Features](#-features) · [Installation](#-installation) · [Gestures](#-gestures) · [Settings](#%EF%B8%8F-settings) · [How it works](#-how-it-works)
 
 </div>
 
-> [!NOTE]
-> Since 1.6.1 the app and the island speak English and Russian — switch in Features → General → Language («Функции → Общие → Язык»). Russian labels in brackets are for older versions.
 
 ---
 
-<!-- Aurora preview -->
-### Coming next: 1.7.5 · test features
+## ✨ What's new in 1.7.5
 
-| Third activity | New glow effects | Player controls |
-| --- | --- | --- |
-| When screen space permits | Choose glow colors for charging, downloads and flashlight | Adjust the paused player timeout |
-| **Unread indicators** | **VPN shortcut** | **Alarm** |
-| Notification count badge | Quick access to a VPN app | Adjust the alarm lead time |
+- Expand a notification drop to read the conversation and reply. Switch music players, manage multiple timers and prepare an alarm on the island.
+- Swipe up or down through Brief. The island resizes smoothly. Tap the time to change the clock style.
+- Try the curved notch, a third activity, individual card styles and animated glows. Adjust the flashlight beam and brightness.
+- Added Quick Share, flights, match scores and a GPS indicator. Back up your settings and follow the dots to find new features.
 
-> In development. The final update contents will be confirmed before release.
+<p align="center">
+  <img src="docs/1.7.5/appearance-en.webp" width="820" alt="Brief with quick actions and the adjustable flashlight">
+</p>
 
+Turn on **Features → Extra controls → Brief**, then tap the idle island. For the notch, choose **Appearance → Position and size → Like a notch**.
 
-<p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
-
-## ✨ What's new in 1.7.4
-
-- On first launch, grant permissions, choose an island material and select your activities. Ukrainian is now available throughout setup and the app.
-- Choose a frosted finish and adjust the capsule size and position in 0.1 dp steps. On supported devices, the app uses your Android system palette.
-- Try the Waves player style and vinyl artwork. Drag across the player to move the artwork glow. Save a Spotify track when the player exposes a save action to Android.
-- The experimental equalizer uses track beat data without audio access. When beat data is unavailable, the familiar animation plays.
-- See the weather alongside the timer, stopwatch and flashlight in the expanded island. Wi-Fi, headphones and USB each have a single switch for connection and disconnection events.
-
-<img src="app/src/main/res/drawable-nodpi/release174_appearance.webp" width="820" alt="Light and dark system themes">
-
-[Full release notes](CHANGELOG.en.md)
+[Full release notes](CHANGELOG.en.md) · [Download APK](https://github.com/Arusaky/Dynamic-Island-/releases/latest/download/DynamicIsland.apk)
 
 > [!IMPORTANT]
-> Updates from 1.6.1–1.6.5 use a compatible signing certificate and do not require uninstalling. Android may require you to allow restricted settings and re-enable Accessibility. The final upgrade flow on a physical device still needs verification.
+> Install 1.7.5 over 1.7.4 or 1.7.5-test.1–20 without uninstalling. On a test build, you can save your settings first under **Features → Backup & restore**.
 
 ---
 
@@ -76,9 +63,11 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 
 ## 📱 Features
 
-<div align="center">
-<img src="docs/preview-1.6.1.en.png" width="820" alt="The island: Pay · Hold near reader, Paid with the amount, the alarm and sleep dial, Sent, the new version card, download with percent and Updated">
-</div>
+<p align="center">
+  <img src="docs/1.7.5/live-en.webp" width="820" alt="A flight, a Quick Share transfer and a match score, compact and expanded">
+</p>
+
+**Features → Dynamic cards → See examples**. Tap a capsule to expand it. Real cards use data from supported notifications.
 
 <table>
 <tr><th>Card</th><th>In the capsule</th><th>On tap</th></tr>
@@ -87,16 +76,19 @@ Notifications with reply · navigation · payments · music with lyrics · calls
 <tr><td>⏳ <b>Timer</b></td><td>An hourglass and a countdown, the last 10 seconds in red</td><td>A remaining-time ring around pause, cancel; at the end — an alarm and vibration</td></tr>
 <tr><td>⏱️ <b>Stopwatch</b></td><td>Time</td><td>Pause, reset, stop</td></tr>
 <tr><td>⏰ <b>Clock</b></td><td>A Clock timer or stopwatch — from the notification or, if its notifications are off, from the app's screen; screen recording in red</td><td>Large time, paused state, open the app</td></tr>
-<tr><td>🌙 <b>Alarm</b></td><td>12 hours before it rings: a moon and the wake-up time; when you set an alarm — a "Wake up 7:30 · sleep 8 h 15 min" banner</td><td>An iPhone-style sleep dial: an arc from now to the alarm, the alarm time and how much sleep is left</td></tr>
+<tr><td>🌙 <b>Alarm</b></td><td>By default, 12 hours before it rings: a moon and the wake-up time; when you set an alarm — a "Wake up 7:30 · sleep 8 h 15 min" banner</td><td>An iPhone-style sleep dial: an arc from now to the alarm, the alarm time and how much sleep is left</td></tr>
 <tr><td>⬇️ <b>Downloads</b></td><td>The app icon and a progress ring (Google Play, Telegram…)</td><td>Name, bar and percentage</td></tr>
 <tr><td>🔦 <b>Flashlight</b></td><td>A yellow icon</td><td>A card with a beam like in iOS 18: swipe for brightness (Android 13+), tap to turn off</td></tr>
 <tr><td>🔔 <b>Notifications</b></td><td>A big banner: an avatar with the app badge, the name, the text and Reply / Mark as read buttons</td><td>Reply right inside the island; tap opens the app, swipe up dismisses</td></tr>
 <tr><td>🧭 <b>Navigation, rides, deliveries</b></td><td>The turn arrow and distance, for rides and deliveries — the arrival time</td><td>Where to turn, arrival time, travel time, Open</td></tr>
 <tr><td>⚡ <b>Charging</b></td><td>A bolt, percentage and a battery</td><td>A charge bar</td></tr>
-<tr><td>🕐 <b>Idle island</b></td><td>A small capsule above the camera</td><td>Clock, date, battery, a 1–99 min timer, stopwatch, flashlight</td></tr>
+<tr><td>🕐 <b>Idle island</b></td><td>Capsule or notch around the camera</td><td>Clock, date, battery and shortcuts. Swipe through Brief to see steps and weather</td></tr>
+<tr><td>✈️ <b>Flight</b></td><td>Plane and boarding gate</td><td>Flight number, status and local time when available</td></tr>
+<tr><td>📤 <b>Quick Share</b></td><td>Direction and progress ring</td><td>Percentage and progress bar if provided by the source</td></tr>
+<tr><td>⚽ <b>Sports</b></td><td>Teams and score</td><td>Match status and the latest event</td></tr>
 </table>
 
-If there are two activities — say, music and a timer — the second one moves into a round **bubble** next to the island. Tapping the bubble expands it.
+The second activity appears in a bubble as tall as the capsule. Tap it to open the card. Enable a third activity in **Features → Behavior** to show another bubble when there is room.
 
 ### 🔔 Events
 
@@ -113,7 +105,7 @@ Short notices in the capsule, each can be turned on separately:
 
 ## 📥 Installation
 
-1. Download **`DynamicIsland.apk`** from the [latest release](https://github.com/Akira9021/Dynamic-Island-/releases/latest) page and install it.
+1. Download **`DynamicIsland.apk`** from the [latest release](https://github.com/Arusaky/Dynamic-Island-/releases/latest) page and install it.
 2. Open the app — on Home tap **Open accessibility** («Открыть спец. возможности») and turn on "Dynamic Island" («Динамический остров»).
    > On Android 13+ you'll see "Restricted setting": close it, open **App info → ⋮ → Allow restricted settings** and repeat step 2. The "⋮" menu item only appears after the first attempt.
 3. Home → **Permissions** («Разрешения»): turn on **Notification access** («Доступ к уведомлениям») — without it there's no music, downloads or Clock timers.
@@ -137,7 +129,7 @@ Short notices in the capsule, each can be turned on separately:
 New versions install over old ones; your settings are kept (from 1.6.0 or older — reinstall once, see above).
 
 > [!TIP]
-> You can update right in the island, or with [Obtainium](https://github.com/ImranR98/Obtainium): add `https://github.com/Akira9021/Dynamic-Island-` — the APK in releases is always called `DynamicIsland.apk`.
+> You can update right in the island, or with [Obtainium](https://github.com/ImranR98/Obtainium): add `https://github.com/Arusaky/Dynamic-Island-` — the APK in releases is always called `DynamicIsland.apk`.
 
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
 
@@ -164,14 +156,15 @@ Four tabs:
   - **Lyrics** — in the expanded player.
   - **Gestures** and **Behavior** — when to show and collapse the island, the second-activity circle, haptics, turning the screen on for a call.
   - **System banners** — shortcuts to the Android settings where you turn off the pop-ups of the dialer, Clock and battery, so only the island shows these events.
-  - **Language** — English or Russian, for the app and the island at once (General → Language).
+  - **Extra controls** — Brief, steps, weather and VPN.
+  - **General** — language and settings backups.
 - **Appearance** («Оформление») — how the island looks:
   - **Position and size** — horizontal offset, top offset, width, height and Like a notch; the capsule updates on screen right away.
   - **Size with activity** — how much thicker and wider the capsule with an activity is than the idle one, with a live preview.
-  - **Capsule color** — color, outline (color, thickness, color from artwork) and shadow.
+  - **Color and border** — overall appearance and individual card styles.
   - **Liquid Glass** *(experimental)* — a glass island and cards, glass density.
   - **Island expansion** — style ("Like a Fruit" with a jelly effect, "Spring", "Smooth", "No animation"), duration, elasticity, Reduce effects.
-  - **Effects** — blur, live equalizer, shake, payment waves, artwork glow and battery saving.
+  - **Effects** — blur, live equalizer, Follow Vocals, shake, payment waves, artwork glow and battery saving.
 - **About** («О приложении») — version and updates (an auto-check every 3 hours, Check now, What's new), instructions, navigation diagnostics and the GitHub page button («Страница GitHub») that leads here.
 
 <p><img src="docs/readme-aurora/section-divider.svg" width="854" height="8" alt=""></p>
@@ -190,7 +183,7 @@ Kotlin, Jetpack Compose, Material 3. Requires JDK 17 and Android SDK 35.
 ./gradlew assembleRelease   # app-release-unsigned.apk — CI adds the release signature
 ```
 
-Every push builds an APK in [GitHub Actions](https://github.com/Akira9021/Dynamic-Island-/actions). To release a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts` and the version badge at the top of both READMEs, and add a `## [x.y.z]` section to [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md) — after a push to the default branch the release with the APK and bilingual notes is created automatically. A `v*` tag works too.
+Every push builds an APK in [GitHub Actions](https://github.com/Arusaky/Dynamic-Island-/actions). To release a new version, bump `versionName` and `versionCode` in `app/build.gradle.kts` and the version badge at the top of both READMEs, and add a `## [x.y.z]` section to [CHANGELOG.md](CHANGELOG.md) and [CHANGELOG.en.md](CHANGELOG.en.md) — after a push to the default branch the release with the APK and bilingual notes is created automatically. A `v*` tag works too.
 
 | File | Responsible for |
 | --- | --- |

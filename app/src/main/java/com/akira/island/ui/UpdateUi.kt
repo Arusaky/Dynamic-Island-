@@ -203,9 +203,9 @@ fun NotesDialog(onDismiss: () -> Unit) {
         text = {
             if (notes != null) {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    if (current == "1.7.4") Image(
-                        painterResource(R.drawable.release174_player),
-                        contentDescription = tr("Плеер «Волны» с виниловой обложкой", "Waves player with vinyl artwork"),
+                    if (current == "1.7.5") Image(
+                        painterResource(R.drawable.release175_player),
+                        contentDescription = tr("Раскрытый плеер с обложкой и волной воспроизведения", "Expanded player with artwork and a waveform"),
                         modifier = Modifier.fillMaxWidth().aspectRatio(1000f / 460f),
                     )
                     ReleaseNotes(notes)
