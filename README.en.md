@@ -23,6 +23,13 @@
 
 </div>
 
+---
+
+<p align="center">
+  <a href="https://godonate.ru/@arusaky-studio"><img src="https://img.shields.io/badge/Support%20development-GoDonate-E5092A?style=flat-square&amp;labelColor=1C1B22&amp;logo=githubsponsors&amp;logoColor=white" height="24" alt="Support development · GoDonate"></a><br>
+  <sub>Voluntary one-time donation · Dynamic Island stays free</sub>
+</p>
+
 <p align="center">
   <img src="docs/1.7.5/gallery/replies-en.webp" width="854" alt="Fluid Milk notification with conversation history, Reply and Mark as read">
 </p>

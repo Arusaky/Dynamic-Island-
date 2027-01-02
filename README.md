@@ -23,6 +23,13 @@
 
 </div>
 
+---
+
+<p align="center">
+  <a href="https://godonate.ru/@arusaky-studio"><img src="https://img.shields.io/badge/%D0%9F%D0%BE%D0%B4%D0%B4%D0%B5%D1%80%D0%B6%D0%B0%D1%82%D1%8C%20%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D1%83-GoDonate-E5092A?style=flat-square&amp;labelColor=1C1B22&amp;logo=githubsponsors&amp;logoColor=white" height="24" alt="Поддержать разработку · GoDonate"></a><br>
+  <sub>Добровольный разовый донат · Dynamic Island остаётся бесплатным</sub>
+</p>
+
 <p align="center">
   <img src="docs/1.7.5/gallery/replies-ru.webp" width="854" alt="Чат в капле уведомления с кнопками ответа и отметки о прочтении">
 </p>
